@@ -18,12 +18,13 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Final, Sequence
 
 from marketworld.scenarios.blind_control_admission import PreparedBlindAdmissionV1
+from marketworld.scenarios.blind_client_binding import policy_rng_commitment
 from marketworld.scenarios.blind_control_plan import ARMS, SEED_BLOCKS, BlindPairedPlanV1, BlindStudyCommonV1
 from marketworld.scenarios.bound_policy_core import canonical, digest
 
 ROSTER_VERSION: Final = "marketworld-bound-blind-cohort-roster-v1"
-BURN_VERSION: Final = "marketworld-bound-blind-burned-seed-reuse-registry-v1"
-BURN_RESERVATION_VERSION: Final = "marketworld-bound-blind-seed-burn-reservation-v1"
+BURN_VERSION: Final = "marketworld-bound-blind-burned-market-policy-seed-registry-v1"
+BURN_RESERVATION_VERSION: Final = "marketworld-bound-blind-seed-burn-reservation-v2"
 EVENT_VERSION: Final = "marketworld-bound-blind-census-event-v1"
 VERIFIER_VERSION: Final = "marketworld-bound-blind-independent-verifier-v1"
 VERIFIER_MODULE: Final = "marketworld.evaluation.blind_cohort_independent_verify_v1"
@@ -84,7 +85,7 @@ def _artifact(root: Path, relative: str) -> Path:
 @dataclass(frozen=True, slots=True)
 class PriorBurnRegistryV1:
     """Externally anchored global prior STABLE private seed-reuse burn list."""
-    raw: bytes
+    raw: bytes = field(repr=False)
     expected_sha256: str
 
     def commitments(self) -> tuple[str, ...]:
@@ -145,6 +146,7 @@ def _arm_record(prepared: PreparedBlindAdmissionV1) -> dict[str, Any]:
         "sdk_artifact_sha256": prepared.client_binding.sdk_artifact_sha256,
         "participant_artifact_sha256": prepared.client_binding.participant_artifact_sha256,
         "invocation_sha256": prepared.client_binding.invocation_sha256,
+        "private_policy_rng_commitment": prepared.client_binding.private_policy_rng_commitment,
         "transport_commitment": prepared.transport_commitment,
         "public_contract_core_sha256": prepared.public_contract_core_sha256,
         "admission_commitment": prepared.admission_commitment,
@@ -156,9 +158,9 @@ _ARM_KEYS = frozenset({
     "arm_id", "arm_kind", "seed_slot", "seed_commitment", "pair_commitment", "execution_sha256",
     "source_lock_sha256", "manifest_sha256", "fee_edition_sha256", "bound_config_fingerprint",
     "client_binding_sha256", "sdk_artifact_sha256", "participant_artifact_sha256", "invocation_sha256",
-    "transport_commitment", "public_contract_core_sha256", "admission_commitment", "risk_execution_sha256",
+    "private_policy_rng_commitment", "transport_commitment", "public_contract_core_sha256", "admission_commitment", "risk_execution_sha256",
 })
-_ARM_HASH_KEYS = _ARM_KEYS - {"arm_id", "arm_kind", "seed_slot"}
+_ARM_HASH_KEYS = _ARM_KEYS - {"arm_id", "arm_kind", "seed_slot", "private_policy_rng_commitment"}
 
 
 def _roster_record(
@@ -173,8 +175,8 @@ def _roster_record(
     reuse = c["private_ordered_seed_reuse_commitments"]
     _require(not set(reuse).intersection(prior.commitments()),
              "previously burned raw seed reused, even with a new nonce")
-    reserved_registry_sha = digest(build_burn_registry_bytes(tuple(sorted(set(prior.commitments()) | set(reuse)))))
     role_artifacts: dict[str, tuple[str, str, str]] = {}
+    r_policy_commitments: list[str] = []
     for slot in range(SEED_BLOCKS):
         group = rows[slot * 5:(slot + 1) * 5]
         _require([r.get("arm_kind") for r in group] == list(ARMS),
@@ -188,12 +190,23 @@ def _roster_record(
                      and r["source_lock_sha256"] == common.expected_source_lock_sha256,
                      "private roster arm identity differs from common source/seed")
             kind = r["arm_kind"]
+            if kind == "R":
+                _require(_hash(r["private_policy_rng_commitment"]), "R private policy RNG commitment required")
+                r_policy_commitments.append(r["private_policy_rng_commitment"])
+            else:
+                _require(r["private_policy_rng_commitment"] is None, "non-R arm has private random policy seed")
             identity = (r["sdk_artifact_sha256"], r["participant_artifact_sha256"], r["invocation_sha256"])
             _require(role_artifacts.setdefault(kind, identity) == identity,
                      "strategy/SDK/invocation changed across frozen seed blocks")
         for key in ("pair_commitment", "manifest_sha256"):
             _require(len({r[key] for r in group}) == 1,
                      "same-seed coupled arms must share exact paired stimulus and genesis assets")
+    _require(len(r_policy_commitments) == SEED_BLOCKS and len(set(r_policy_commitments)) == SEED_BLOCKS
+             and not set(r_policy_commitments).intersection(set(prior.commitments()) | set(reuse)),
+             "R policy RNG seed reused within/prior cohort or market-reuse digest collision")
+    reserved_registry_sha = digest(build_burn_registry_bytes(tuple(sorted(
+        set(prior.commitments()) | set(reuse) | set(r_policy_commitments)
+    ))))
     _require(role_artifacts["H"] == role_artifacts["H0"],
              "H/H0 must use the exact same frozen explicit-hold client/invocation")
     for key in ("execution_sha256", "client_binding_sha256", "fee_edition_sha256",
@@ -221,7 +234,7 @@ def _roster_record(
 
 @dataclass(frozen=True, slots=True)
 class BlindCohortRosterV1:
-    raw: bytes
+    raw: bytes = field(repr=False)
     expected_sha256: str
     common: BlindStudyCommonV1
     prior_burn_registry: PriorBurnRegistryV1
@@ -294,7 +307,7 @@ def _common_receipt(
 def _launch_record(roster: BlindCohortRosterV1, value: dict[str, Any]) -> str:
     _require(set(value) == {"version", "roster_sha256", "arm_id", "execution_sha256",
                             "client_binding_sha256", "sdk_artifact_sha256", "participant_artifact_sha256",
-                            "invocation_sha256", "transport_commitment", "admission_commitment",
+                            "invocation_sha256", "private_policy_rng_commitment", "transport_commitment", "admission_commitment",
                             "actual_process_identity_sha256", "isolation_evidence_sha256", "launched_at_ns"}
              and value["version"] == "bound-blind-actual-launch-retention-v1"
              and value["roster_sha256"] == roster.expected_sha256,
@@ -303,7 +316,7 @@ def _launch_record(roster: BlindCohortRosterV1, value: dict[str, Any]) -> str:
     row = roster.row(arm_id)
     _require(all(value[k] == row[k] for k in (
         "execution_sha256", "client_binding_sha256", "sdk_artifact_sha256",
-        "participant_artifact_sha256", "invocation_sha256", "transport_commitment", "admission_commitment",
+        "participant_artifact_sha256", "invocation_sha256", "private_policy_rng_commitment", "transport_commitment", "admission_commitment",
     )) and all(_hash(value[k]) for k in ("actual_process_identity_sha256", "isolation_evidence_sha256"))
              and _int(value["launched_at_ns"], 1), "retained launch identity/actual process differs")
     return arm_id
@@ -372,7 +385,7 @@ def _arm_verified_record(
     _common_receipt(roster, value, ARM_RECEIPT_VERSION)
     _require(set(value) == {
         "version", "roster_sha256", "verifier_identity", "arm_id", "execution_sha256",
-        "launch_receipt_sha256", "retained_receipt_sha256", "artifact_inventory_sha256",
+        "private_policy_rng_commitment", "launch_receipt_sha256", "retained_receipt_sha256", "artifact_inventory_sha256",
         "outcome_evidence_sha256", "verdict", "actual_process_terminated", "independent_process_scope_sha256",
         "independent_http_transcript_sha256", "actual_terminal_receipt_sha256",
         "actual_db_sha256", "actual_decisions", "actual_market_windows", "actual_entrant_actions",
@@ -382,6 +395,7 @@ def _arm_verified_record(
     arm_id = value["arm_id"]
     row = roster.row(arm_id)
     _require(value["execution_sha256"] == row["execution_sha256"]
+             and value["private_policy_rng_commitment"] == row["private_policy_rng_commitment"]
              and value["launch_receipt_sha256"] == launch_sha and value["retained_receipt_sha256"] == retained_sha
              and value["artifact_inventory_sha256"] == retained["artifact_inventory_sha256"]
              and value["outcome_evidence_sha256"] == retained["outcome_evidence_sha256"]
@@ -518,8 +532,10 @@ def _seal_record(roster: BlindCohortRosterV1, state: _Census) -> dict[str, Any]:
                    for v, _ in state.metrics.values())
     _require(complete or state.stop_reason is not None, "incomplete census requires predeclared stop/abort")
     abandoned = [a for a in all_ids if a not in state.launches]
+    r_policy = [roster.row(f"seed-{i+1:02d}:R")["private_policy_rng_commitment"]
+                for i in range(SEED_BLOCKS)]
     burned = tuple(sorted(set(roster.prior_burn_registry.commitments())
-                          | set(roster.common.record()["private_ordered_seed_reuse_commitments"])))
+                          | set(roster.common.record()["private_ordered_seed_reuse_commitments"]) | set(r_policy)))
     burn_raw = build_burn_registry_bytes(burned)
     _require(digest(burn_raw) == roster.record()["reserved_burned_seed_reuse_registry_sha256"],
              "sealed census does not bind previously reserved immutable seed registry")
@@ -541,6 +557,7 @@ def _seal_record(roster: BlindCohortRosterV1, state: _Census) -> dict[str, Any]:
         "reserved_burned_seed_reuse_registry_sha256": digest(burn_raw),
         "burned_study_seed_commitments": roster.common.record()["ordered_seed_commitments"],
         "burned_study_private_seed_reuse_commitments": roster.common.record()["private_ordered_seed_reuse_commitments"],
+        "burned_study_private_R_policy_rng_commitments": r_policy,
         "ranking_eligible": False, "score_eligible": False, "reveal_authorized": False,
     }
 
@@ -700,7 +717,7 @@ class BlindSeedBurnStoreV1:
             _require(set(value) == {
                 "version", "sequence", "previous_reservation_sha256", "prior_registry_sha256",
                 "reserved_registry_sha256", "roster_sha256", "private_census_path_sha256",
-                "reserved_private_seed_reuse_commitments",
+                "reserved_private_seed_reuse_commitments", "reserved_private_R_policy_rng_commitments",
             } and value["version"] == BURN_RESERVATION_VERSION
                      and type(value["sequence"]) is int and value["sequence"] == n
                      and value["previous_reservation_sha256"] == head
@@ -709,11 +726,14 @@ class BlindSeedBurnStoreV1:
                      and _hash(value["private_census_path_sha256"]),
                      "burn reservation hash chain/roster identity differs")
             stable = value["reserved_private_seed_reuse_commitments"]
-            _require(type(stable) is list and len(stable) == SEED_BLOCKS
-                     and all(_hash(v) for v in stable) and len(set(stable)) == SEED_BLOCKS
-                     and not set(stable).intersection(current.commitments()),
-                     "reused private raw seed or invalid burn reservation")
-            next_raw = build_burn_registry_bytes(tuple(sorted(set(current.commitments()) | set(stable))))
+            random = value["reserved_private_R_policy_rng_commitments"]
+            _require(type(stable) is list and type(random) is list
+                     and len(stable) == len(random) == SEED_BLOCKS
+                     and all(_hash(v) for v in (*stable, *random))
+                     and len(set((*stable, *random))) == 2 * SEED_BLOCKS
+                     and not set((*stable, *random)).intersection(current.commitments()),
+                     "reused private market/R seed or invalid burn reservation")
+            next_raw = build_burn_registry_bytes(tuple(sorted(set(current.commitments()) | set(stable) | set(random))))
             _require(digest(next_raw) == value["reserved_registry_sha256"], "burn registry union differs")
             current = PriorBurnRegistryV1(next_raw, digest(next_raw))
             head = digest(raw)
@@ -736,9 +756,10 @@ class BlindSeedBurnStoreV1:
                  and current.expected_sha256 == roster.prior_burn_registry.expected_sha256,
                  "stale external burn registry or already reserved cohort")
         stable = roster.common.record()["private_ordered_seed_reuse_commitments"]
-        _require(not set(stable).intersection(current.commitments()),
-                 "private seed already burned, regardless of new nonce")
-        next_raw = build_burn_registry_bytes(tuple(sorted(set(current.commitments()) | set(stable))))
+        random = [roster.row(f"seed-{i+1:02d}:R")["private_policy_rng_commitment"] for i in range(SEED_BLOCKS)]
+        _require(not set((*stable, *random)).intersection(current.commitments()),
+                 "private market/R seed already burned, regardless of new nonce")
+        next_raw = build_burn_registry_bytes(tuple(sorted(set(current.commitments()) | set(stable) | set(random))))
         _require(digest(next_raw) == roster.record()["reserved_burned_seed_reuse_registry_sha256"],
                  "actual reserved registry differs from external cohort roster")
         raw = canonical({
@@ -747,6 +768,7 @@ class BlindSeedBurnStoreV1:
             "reserved_registry_sha256": digest(next_raw), "roster_sha256": roster.expected_sha256,
             "private_census_path_sha256": _census_path_commitment(census_root),
             "reserved_private_seed_reuse_commitments": stable,
+            "reserved_private_R_policy_rng_commitments": random,
         })
         # The same exclusive next filename is a real lease against competing
         # reservations. Crash after this write burns all eight; never retry them.
@@ -764,7 +786,10 @@ class BlindSeedBurnStoreV1:
                  and value["private_census_path_sha256"] == _census_path_commitment(census_root)
                  and value["reserved_registry_sha256"] == roster.record()["reserved_burned_seed_reuse_registry_sha256"]
                  and value["reserved_private_seed_reuse_commitments"]
-                 == roster.common.record()["private_ordered_seed_reuse_commitments"],
+                 == roster.common.record()["private_ordered_seed_reuse_commitments"]
+                 and value["reserved_private_R_policy_rng_commitments"]
+                 == [roster.row(f"seed-{i+1:02d}:R")["private_policy_rng_commitment"]
+                     for i in range(SEED_BLOCKS)],
                  "actual reservation does not bind this exact one-use private census")
         return raw
 
@@ -942,6 +967,7 @@ class BlindCohortJournalV1:
 
     def reveal(
         self, expected_sealed_head: str, *, paired_private_records: Sequence[bytes],
+        private_r_policy_seed_reveals: Sequence[bytes],
         reveal_authorization_bytes: bytes, external_reveal_authorization_sha256: str,
         independently_verified_seal_bytes: bytes, external_seal_verification_sha256: str,
     ) -> bytes:
@@ -963,7 +989,7 @@ class BlindCohortJournalV1:
             "burn_reservation_sha256": self.reservation_sha256,
             "mode": "complete" if state.sealed["complete_all_40_and_8"] and state.stop_reason is None
                     else "explicit-safe-abort-or-futility",
-            "burn_all_seed_commitments": True,
+            "burn_all_seed_commitments": True, "open_all_committed_R_policy_rng_seeds": True,
         }
         _require(authorization == expected_auth, "explicit exact safe reveal authorization differs")
         seal_receipt = _read(independently_verified_seal_bytes, external_seal_verification_sha256)
@@ -988,18 +1014,27 @@ class BlindCohortJournalV1:
         )
         _require(type(actual) is bytes and actual == independently_verified_seal_bytes,
                  "actual independently verified cohort seal differs")
-        _require(len(paired_private_records) == SEED_BLOCKS, "reveal requires all frozen paired seed records")
-        pairs = []
+        _require(len(paired_private_records) == len(private_r_policy_seed_reveals) == SEED_BLOCKS,
+                 "reveal requires all frozen paired market and R policy seeds, including abandoned")
+        pairs, revealed_random = [], []
         for slot, raw in enumerate(paired_private_records):
             expected = self.roster.row(f"seed-{slot + 1:02d}:H")["pair_commitment"]
             pair = BlindPairedPlanV1.from_bytes(raw, expected, self.roster.common)
             _require(pair.seed_slot == slot, "revealed pair does not match frozen slot")
+            random_seed = private_r_policy_seed_reveals[slot]
+            expected_random = self.roster.row(f"seed-{slot+1:02d}:R")["private_policy_rng_commitment"]
+            _require(type(random_seed) is bytes and policy_rng_commitment(random_seed) == expected_random
+                     and random_seed != pair.seed.to_bytes(32, "big")
+                     and random_seed != bytes.fromhex(pair.nonce_hex),
+                     "R policy seed reveal differs or reused market secret")
             pairs.append(pair.record())
+            revealed_random.append({"seed_slot": slot, "policy_rng_seed_hex": random_seed.hex()})
         return canonical({
             "version": "marketworld-bound-blind-cohort-reveal-v1",
             "roster_sha256": self.roster.expected_sha256, "sealed_census_head_sha256": expected_sealed_head,
             "independent_seal_evidence_sha256": external_seal_verification_sha256,
             "burn_reservation_sha256": self.reservation_sha256,
             "sealed_census": state.sealed, "revealed_private_pairs": pairs,
+            "revealed_R_policy_seeds": revealed_random,
             "ranking_eligible": False, "score_eligible": False,
         })

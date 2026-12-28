@@ -13,7 +13,7 @@ import os
 import time
 from collections.abc import Callable
 from contextlib import closing
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
@@ -62,18 +62,18 @@ DECISIONS = 180
 @dataclass(frozen=True, slots=True)
 class FrozenBlindOperatorInputs:
     """Actual externally precommitted PRIVATE arm inputs, never network data."""
-    common_bytes: bytes
+    common_bytes: bytes = field(repr=False)
     common_sha256: str
     source_lock_bytes: bytes
     source_lock_sha256: str
     source_artifacts: RuntimeArtifactsV1
     expected_source_artifacts: ExpectedRuntimeArtifactsV1
     metric_protocol_sha256: str
-    paired_bytes: bytes
+    paired_bytes: bytes = field(repr=False)
     paired_sha256: str
-    arm_bytes: bytes
+    arm_bytes: bytes = field(repr=False)
     arm_sha256: str
-    manifest_bytes: bytes
+    manifest_bytes: bytes = field(repr=False)
     manifest_sha256: str
     edition_bytes: bytes
     edition_sha256: str
@@ -92,6 +92,8 @@ class FrozenBlindOperatorInputs:
     admission_envelope_bytes: bytes
     admission_commitment: str
     risk_execution_sha256: str
+    expected_private_policy_rng_commitment: str | None = None
+    private_policy_rng_seed: bytes | None = field(default=None, repr=False)
 
 
 def _prepare(inputs: FrozenBlindOperatorInputs) -> PreparedBlindAdmissionV1:
@@ -115,6 +117,8 @@ def _prepare(inputs: FrozenBlindOperatorInputs) -> PreparedBlindAdmissionV1:
         expected_invocation_sha256=inputs.expected_invocation_sha256,
         expected_binding_bytes=inputs.expected_client_binding_bytes,
         expected_binding_sha256=inputs.expected_client_binding_sha256,
+        expected_private_policy_rng_commitment=inputs.expected_private_policy_rng_commitment,
+        private_policy_rng_seed=inputs.private_policy_rng_seed,
     )
     return prepare_blind_admission(
         prepared, client,

@@ -9,6 +9,10 @@ from marketworld.scenarios.runtime_source_lock_v1 import ExpectedRuntimeArtifact
 from marketworld.scenarios.blind_control_plan import (
     BlindStudyCommonV1, ARMS, build_common_bytes, private_seed_commitment, seed_reuse_commitment,
 )
+from marketworld.scenarios.blind_client_binding import (
+    policy_rng_commitment, validate_role_invocation_descriptor, _BASE_ENV_KEYS,
+    R_POLICY_SEED_ENV, R_POLICY_COMMITMENT_ENV,
+)
 from marketworld.scenarios.blind_cohort_census import (
     BlindCohortRosterV1, PriorBurnRegistryV1, VerifierIdentityV1, ZERO_HEAD,
     _Census, _event, _roster_record, _seal_record, build_burn_registry_bytes, replay_census,
@@ -51,7 +55,9 @@ for slot in range(8):
             "execution_sha256": h(aid+"execution"), "fee_edition_sha256": h(aid+"edition"),
             "bound_config_fingerprint": h(aid+"config"), "client_binding_sha256": h(aid+"client"),
             "sdk_artifact_sha256": h(role+"sdk"), "participant_artifact_sha256": h(role+"participant"),
-            "invocation_sha256": h(role+"invocation"), "transport_commitment": h(aid+"transport"),
+            "invocation_sha256": h(role+"invocation"),
+            "private_policy_rng_commitment": h(f"fixture-policy-rng-{slot}") if kind == "R" else None,
+            "transport_commitment": h(aid+"transport"),
             "public_contract_core_sha256": h(aid+"contract"), "admission_commitment": h(aid+"admission"),
             "risk_execution_sha256": h(aid+"risk"),
         })
@@ -75,12 +81,28 @@ denied.append(refuses(lambda: _roster_record(common,prior,verifier,rows[:-1]),"i
 unstable = [dict(r) for r in rows]
 unstable[9]["invocation_sha256"] = h("different-hold")
 denied.append(refuses(lambda: _roster_record(common,prior,verifier,unstable),"different_H_H0_client_rejected"))
+reused_r = [dict(r) for r in rows]
+reused_r[7]["private_policy_rng_commitment"] = reused_r[2]["private_policy_rng_commitment"]
+denied.append(refuses(lambda: _roster_record(common,prior,verifier,reused_r),"duplicate_R_policy_seed"))
+rb = build_burn_registry_bytes((rows[2]["private_policy_rng_commitment"],))
+denied.append(refuses(lambda: _roster_record(common,PriorBurnRegistryV1(rb,digest(rb)),verifier,rows),"previously_burned_R_policy_seed"))
+non_r = [dict(r) for r in rows]
+non_r[0]["private_policy_rng_commitment"] = h("invalid-non-R")
+denied.append(refuses(lambda: _roster_record(common,prior,verifier,non_r),"non_R_rng_forbidden"))
+rng_fixture = b"\x42" * 32  # fixed synthetic bytes, no seed draw
+assert policy_rng_commitment(rng_fixture) == digest(b"marketworld-random-control-v1\x00seed-commitment\x00"+rng_fixture)
+base={"argv":["python","-I","-B","reference_ar.py","--policy","r"],
+      "environment_keys":sorted(_BASE_ENV_KEYS | {R_POLICY_SEED_ENV,R_POLICY_COMMITMENT_ENV})}
+validate_role_invocation_descriptor("R",base)
+denied.append(refuses(lambda: validate_role_invocation_descriptor("A",base),"wrong_role_invocation"))
+denied.append(refuses(lambda: validate_role_invocation_descriptor("R",{**base,"environment_keys":sorted(_BASE_ENV_KEYS)}),"R_rng_keys_missing"))
+denied.append(refuses(lambda: validate_role_invocation_descriptor("H",{**base,"argv":["python","-I","-B","sdk.py","--policy","hold"]}),"hold_rng_keys_forbidden"))
 
 def launch(aid):
     row = roster.row(aid)
     return {"version":"bound-blind-actual-launch-retention-v1","roster_sha256":roster.expected_sha256,
             "arm_id":aid, **{k:row[k] for k in ("execution_sha256","client_binding_sha256","sdk_artifact_sha256",
-                   "participant_artifact_sha256","invocation_sha256","transport_commitment","admission_commitment")},
+                   "participant_artifact_sha256","invocation_sha256","private_policy_rng_commitment","transport_commitment","admission_commitment")},
             "actual_process_identity_sha256":h(aid+"process"),"isolation_evidence_sha256":h(aid+"isolation"),"launched_at_ns":1}
 
 def payload(r):

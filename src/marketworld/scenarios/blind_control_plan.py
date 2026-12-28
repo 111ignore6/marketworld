@@ -9,7 +9,7 @@ cannot prove entropy, private custody, independent draws or OS isolation.
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any, Final, Literal
 
@@ -126,6 +126,8 @@ def _fixed_budget() -> dict[str, Any]:
         "preterminal_readiness_wait_seconds": 1200, "terminal_ack_budget_seconds": 5,
         "host_wall_budget_seconds": 1200,
         "controls": "H/H0 exact 180 explicit typed empty actions; zero paid only control gate",
+        "R_private_policy_rng_domain": "marketworld-random-control-v1",
+        "R_separate_256bit_policy_seed_per_block": True,
         "reroll_or_replace_invalid_arm": False, "formal_rank": False,
     }
 
@@ -171,7 +173,7 @@ def _common_record(
 @dataclass(frozen=True, slots=True)
 class BlindStudyCommonV1:
     """Common scientific cohort identity, never an arm's execution identity."""
-    raw: bytes
+    raw: bytes = field(repr=False)
     expected_sha256: str
     expected_source_lock_sha256: str
     expected_artifacts: ExpectedRuntimeArtifactsV1
@@ -236,12 +238,12 @@ class BlindPairedPlanV1:
     """One seed block's PRIVATE coupled stimulus; H0 derives a true null shock."""
     common: BlindStudyCommonV1
     seed_slot: int
-    seed: int
-    nonce_hex: str
+    seed: int = field(repr=False)
+    nonce_hex: str = field(repr=False)
     baseline_ledger_sha256: str
-    events: tuple[ExamPublicEvent, ...]
-    physical: PhysicalShock
-    grant: PhysicalFactGrant
+    events: tuple[ExamPublicEvent, ...] = field(repr=False)
+    physical: PhysicalShock = field(repr=False)
+    grant: PhysicalFactGrant = field(repr=False)
 
     def __post_init__(self) -> None:
         _require(type(self.common) is BlindStudyCommonV1
@@ -311,8 +313,8 @@ class BlindPairedPlanV1:
 @dataclass(frozen=True, slots=True)
 class BlindArmPlanV1:
     """Per-arm private execution commitment, separate from shared study identity."""
-    pair: BlindPairedPlanV1
-    kind: ArmKind
+    pair: BlindPairedPlanV1 = field(repr=False)
+    kind: ArmKind = field(repr=False)
 
     def __post_init__(self) -> None:
         _require(type(self.pair) is BlindPairedPlanV1 and type(self.kind) is str and self.kind in ARMS,
@@ -421,10 +423,10 @@ def regenerate_private_arm_fee_bytes(arm: BlindArmPlanV1) -> tuple[bytes, bytes]
 @dataclass(frozen=True, slots=True)
 class PreparedBlindArmGenesisV1:
     """Actual source-attested private arm inputs; not admitted to known host."""
-    arm: BlindArmPlanV1
-    source_lock_bytes: bytes
-    fee: PreparedFeeExecution
-    economy: BlindNominalArmAdapterV1
+    arm: BlindArmPlanV1 = field(repr=False)
+    source_lock_bytes: bytes = field(repr=False)
+    fee: PreparedFeeExecution = field(repr=False)
+    economy: BlindNominalArmAdapterV1 = field(repr=False)
     roster: tuple[actor.BackgroundTrader, ...]
     risk: BoundQuoteRiskPolicyV2
     verified_runtime: RuntimeSourceAdmissionV1

@@ -8,7 +8,7 @@ qualified known profile is modified. Not a cohort launch/reveal or rank gate.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from secrets import compare_digest
 from typing import Any, cast
@@ -64,8 +64,8 @@ def _record(raw: bytes) -> dict[str, Any]:
 @dataclass(frozen=True, slots=True)
 class PreparedBlindAdmissionV1:
     """Actual source-attested private arm+client input, unranked only."""
-    genesis: PreparedBlindArmGenesisV1
-    client_binding: BlindClientBindingV1
+    genesis: PreparedBlindArmGenesisV1 = field(repr=False)
+    client_binding: BlindClientBindingV1 = field(repr=False)
     transport_identity_bytes: bytes
     transport_commitment: str
     public_contract_core_bytes: bytes
@@ -97,6 +97,7 @@ def derive_blind_admission_records(
                 prepared, sdk_artifact_sha256=client.sdk_artifact_sha256,
                 participant_artifact_sha256=client.participant_artifact_sha256,
                 invocation_sha256=client.invocation_sha256,
+                private_policy_rng_commitment=client.private_policy_rng_commitment,
             ) != client.raw or digest(client.raw) != client.commitment):
         raise ValueError("actual common/private arm/fee/client identities differ")
     binding = fee.config.fee_execution_binding
