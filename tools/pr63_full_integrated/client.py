@@ -2,8 +2,8 @@
 
 Precommitted policy; no access to operator state or future truth. Uses no RNG.
 """
-import os, time, json, urllib.request, urllib.error, math, hashlib
-from urllib.parse import urlencode
+import os, time, json, http.client, math, hashlib
+from urllib.parse import urlencode, urlsplit
 from collections import defaultdict, deque
 BASE = os.environ["MW_PRODUCT_URL"].rstrip("/")
 TOKEN = os.environ["MW_PRODUCT_ENTRANT_TOKEN"]
@@ -14,7 +14,22 @@ signals = {}
 peak = 0
 def emit(kind, **data):
     print(json.dumps({"kind":kind,**data},separators=(",",":")),flush=True)
-def call(path, method="GET", body=None, auth=True, extra=None):
+ORIGIN = urlsplit(BASE)
+if ORIGIN.scheme not in ("http","https") or not ORIGIN.hostname or ORIGIN.username or ORIGIN.password or ORIGIN.path or ORIGIN.query or ORIGIN.fragment:
+    raise ValueError("expected one exact HTTP(S) origin")
+connection = None
+transport_exceptions = (OSError, http.client.IncompleteRead)
+def close_transport():
+    global connection
+    if connection is not None:
+        connection.close()
+        connection=None
+def call(path, method="GET", body=None, auth=True, extra=None, deadline=None):
+    """One request, one origin, fully drain response before reuse. Never redirects."""
+    global connection
+    if not path.startswith("/") or path.startswith("//"): raise ValueError("expected relative route")
+    timeout=5.0 if deadline is None else min(5.0,deadline-time.monotonic())
+    if timeout<=0: raise TimeoutError("original request deadline elapsed")
     headers={"Accept":"application/json"}
     if auth: headers["Authorization"]="Bearer "+TOKEN
     if extra: headers.update(extra)
@@ -23,22 +38,43 @@ def call(path, method="GET", body=None, auth=True, extra=None):
         data=json.dumps(body,separators=(",",":")).encode()
         headers["Content-Type"]="application/json"
     if method=="POST" and data is None: data=b""
+    cls=http.client.HTTPConnection if ORIGIN.scheme=="http" else http.client.HTTPSConnection
+    if connection is None:
+        connection=cls(ORIGIN.hostname,ORIGIN.port,timeout=timeout)
+    connection.timeout=timeout
+    if connection.sock is not None: connection.sock.settimeout(timeout)
     try:
-        with urllib.request.urlopen(urllib.request.Request(BASE+path,data=data,headers=headers,method=method),timeout=5) as r:
-            raw=r.read(); return r.status,json.loads(raw) if raw else None
-    except urllib.error.HTTPError as e:
-        raw=e.read()
-        try: value=json.loads(raw) if raw else None
-        except ValueError: value=raw.decode(errors="replace")
-        return e.code,value
+        connection.request(method,path,body=data,headers=headers)
+        response=connection.getresponse()
+        code=response.status; raw=response.read()
+        if response.will_close: close_transport()
+        if not raw: return code,None
+        try: value=json.loads(raw)
+        except ValueError:
+            if code<400: raise
+            value=raw.decode(errors="replace")
+        return code,value
+    except BaseException:
+        close_transport()
+        raise
 def wait(path, codes, auth=True, timeout=180):
     limit=time.monotonic()+timeout
+    delay=.025 if path=="/window" else .100
+    last=None
     while time.monotonic()<limit:
-        code,obj=call(path,auth=auth)
-        if code in codes: return obj
-        if code not in (204,409,503): raise RuntimeError((path,code,obj))
-        time.sleep(.025)
-    raise TimeoutError(path)
+        try:
+            code,obj=call(path,auth=auth,deadline=limit)
+            if code in codes: return obj
+            if code not in (204,409,503): raise RuntimeError((path,code,obj))
+            last=(code,obj)
+            if path!="/window": delay=min(.250,delay*1.5)
+            else: delay=.025
+        except transport_exceptions as exc:
+            last=(type(exc).__name__,str(exc))
+            delay=min(.250,max(.025,delay*2))
+        remaining=limit-time.monotonic()
+        if remaining>0: time.sleep(min(delay,remaining))
+    raise TimeoutError((path,last))
 def action_id():
     global counter
     counter+=1
@@ -125,14 +161,23 @@ def choose(w):
             actions.append({"kind":"submit","order_id":action_id(),"instrument_id":s,"side":"buy","price_ticks":ask[0],"quantity":q})
     return actions,{"equity_estimate":equity,"drawdown":dd,"cash_available":cash,"selected":selected,"scores":scoremap,"adverse":sorted(adverse),"reason":"terminal liquidation attempt" if terminal else "scheduled/reference discount rebalance"}
 def retry_pending(path, method="GET", body=None, deadline=None):
-    """Only repeat the exact pending request for a documented dispatch race."""
-    retries=[]
-    while True:
-        code,obj=call(path,method,body)
-        if code!=409 or deadline is None or time.monotonic()>=deadline:
-            return code,obj,retries
-        retries.append({"status":code,"value":obj})
-        time.sleep(.010)
+    """Only documented read/idempotent exact mutation endpoints may retry."""
+    allowed=(method=="GET" and path.startswith("/private-fills?")) or (
+        method=="POST" and (path=="/decision" or path.startswith("/terminal-ack?")))
+    if not allowed or deadline is None: raise ValueError("not a supported pending retry route")
+    retries=[];delay=.010
+    # Body is never recomputed, only byte-identical JSON encoding of same object.
+    while time.monotonic()<deadline:
+        try:
+            code,obj=call(path,method,body,deadline=deadline)
+            if code!=409: return code,obj,retries
+            retries.append({"status":code,"value":obj})
+        except transport_exceptions as exc:
+            retries.append({"status":None,"error":type(exc).__name__+": "+str(exc)})
+            delay=min(.100,max(.020,delay*2))
+        remaining=deadline-time.monotonic()
+        if remaining>0: time.sleep(min(delay,remaining))
+    return None,{"error":"original pending deadline elapsed"},retries
 def receive_pages(w,deadline):
     update=w["execution_updates"]
     snap=update["snapshot"]
@@ -166,7 +211,7 @@ def main():
         w=wait("/window",{200},timeout=180)
         started=time.monotonic()
         if w["round"]<=completed:
-            time.sleep(.015); continue
+            time.sleep(.025); continue
         if w["round"]!=completed+1: raise RuntimeError(("round gap",completed,w["round"]))
         try:
             pages,page_retries=receive_pages(w,started+1.8)
@@ -191,4 +236,6 @@ def main():
     code,ack,retries=retry_pending(path,"POST",deadline=time.monotonic()+1.8)
     emit("ack",status=code,value=ack,digest=digest,retries=retries)
     if code!=200: raise RuntimeError(("terminal ack",code,ack))
-if __name__=="__main__": main()
+if __name__=="__main__":
+    try: main()
+    finally: close_transport()
