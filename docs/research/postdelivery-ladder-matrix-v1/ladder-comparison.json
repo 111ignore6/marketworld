@@ -1,0 +1,1291 @@
+{
+  "n_completed_candidate": 12,
+  "n_matched_cross_profile": 12,
+  "pairs": [
+    {
+      "arm": "cash",
+      "baseline_market": {
+        "empty_either_side": 0,
+        "events": [
+          {
+            "event_id": "director-rumor",
+            "market_window": 9,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": 0.06657674944476333,
+            "sector_volume_next24": 469
+          },
+          {
+            "event_id": "director-correction",
+            "market_window": 17,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -7.353206317809018,
+            "sector_volume_next24": 427
+          },
+          {
+            "event_id": "physical-director-materials",
+            "market_window": 241,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -0.09268046092047733,
+            "sector_volume_next24": 393
+          }
+        ],
+        "immediate_fill_count_missing_quote": 0,
+        "immediate_fill_count_with_quote": 0,
+        "immediate_fills_observed_quote_slippage_bps_notional_weighted": null,
+        "market_turnover_between_first_last_feeds": 239991213,
+        "market_volume_between_first_last_feeds": 72251,
+        "median_fifo_ask_quantity": 4976.0,
+        "median_fifo_bid_quantity": 5177.0,
+        "median_last_price_abs_move_bps": 3.6231884057968955,
+        "median_mid_relative_reference_abs_bps": 3.987240829346206,
+        "median_spread_bps": 16.43047853768741,
+        "n_cells": 14400,
+        "p95_spread_bps": 19.41747572815534,
+        "unchanged_last_price_fraction": 0.40146036161335186
+      },
+      "baseline_success": true,
+      "candidate_market": {
+        "empty_either_side": 0,
+        "events": [
+          {
+            "event_id": "director-rumor",
+            "market_window": 9,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": 0.06657674944476333,
+            "sector_volume_next24": 469
+          },
+          {
+            "event_id": "director-correction",
+            "market_window": 17,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -7.353206317809018,
+            "sector_volume_next24": 427
+          },
+          {
+            "event_id": "physical-director-materials",
+            "market_window": 241,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -0.09268046092047733,
+            "sector_volume_next24": 393
+          }
+        ],
+        "immediate_fill_count_missing_quote": 0,
+        "immediate_fill_count_with_quote": 0,
+        "immediate_fills_observed_quote_slippage_bps_notional_weighted": null,
+        "market_turnover_between_first_last_feeds": 239991213,
+        "market_volume_between_first_last_feeds": 72251,
+        "median_fifo_ask_quantity": 1655.0,
+        "median_fifo_bid_quantity": 1724.0,
+        "median_last_price_abs_move_bps": 3.6231884057968955,
+        "median_mid_relative_reference_abs_bps": 3.987240829346206,
+        "median_spread_bps": 16.43047853768741,
+        "n_cells": 14400,
+        "p95_spread_bps": 19.41747572815534,
+        "unchanged_last_price_fraction": 0.40146036161335186
+      },
+      "candidate_success": true,
+      "exogenous_all_matched": true,
+      "fees_minor_baseline": 0,
+      "fees_minor_candidate": 0,
+      "fees_minor_delta": 0,
+      "fill_count_baseline": 0,
+      "fill_count_candidate": 0,
+      "fill_count_delta": 0,
+      "mark_return_pct_baseline": 0.0,
+      "mark_return_pct_candidate": 0.0,
+      "mark_return_pct_delta": 0.0,
+      "max_observed_drawdown_pct_baseline": 0.0,
+      "max_observed_drawdown_pct_candidate": 0.0,
+      "max_observed_drawdown_pct_delta": 0.0,
+      "plan_commitment_intentionally_distinct": true,
+      "seed": 2026122801,
+      "turnover_pct_baseline": 0.0,
+      "turnover_pct_candidate": 0.0,
+      "turnover_pct_delta": 0.0,
+      "unchanged_exogenous_prefix": {
+        "baseline_ledger_sha256": true,
+        "candidate_ledger_sha256": true,
+        "history_digest": true,
+        "world_digest": true
+      }
+    },
+    {
+      "arm": "a",
+      "baseline_market": {
+        "empty_either_side": 0,
+        "events": [
+          {
+            "event_id": "director-rumor",
+            "market_window": 9,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": 0.060874215980571966,
+            "sector_volume_next24": 1272
+          },
+          {
+            "event_id": "director-correction",
+            "market_window": 17,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -7.353206317809018,
+            "sector_volume_next24": 428
+          },
+          {
+            "event_id": "physical-director-materials",
+            "market_window": 241,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -0.0997696129634712,
+            "sector_volume_next24": 394
+          }
+        ],
+        "immediate_fill_count_missing_quote": 0,
+        "immediate_fill_count_with_quote": 37,
+        "immediate_fills_observed_quote_slippage_bps_notional_weighted": 0.0,
+        "market_turnover_between_first_last_feeds": 311690334,
+        "market_volume_between_first_last_feeds": 89558,
+        "median_fifo_ask_quantity": 4966.0,
+        "median_fifo_bid_quantity": 5191.0,
+        "median_last_price_abs_move_bps": 3.6350418029806875,
+        "median_mid_relative_reference_abs_bps": 4.057618846187161,
+        "median_spread_bps": 16.363264471262017,
+        "n_cells": 14400,
+        "p95_spread_bps": 19.41747572815534,
+        "unchanged_last_price_fraction": 0.4006258692628651
+      },
+      "baseline_success": true,
+      "candidate_market": {
+        "empty_either_side": 0,
+        "events": [
+          {
+            "event_id": "director-rumor",
+            "market_window": 9,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": 0.060874215980571966,
+            "sector_volume_next24": 1272
+          },
+          {
+            "event_id": "director-correction",
+            "market_window": 17,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -7.353206317809018,
+            "sector_volume_next24": 428
+          },
+          {
+            "event_id": "physical-director-materials",
+            "market_window": 241,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -0.0997696129634712,
+            "sector_volume_next24": 394
+          }
+        ],
+        "immediate_fill_count_missing_quote": 0,
+        "immediate_fill_count_with_quote": 37,
+        "immediate_fills_observed_quote_slippage_bps_notional_weighted": 0.0,
+        "market_turnover_between_first_last_feeds": 311690334,
+        "market_volume_between_first_last_feeds": 89558,
+        "median_fifo_ask_quantity": 1652.0,
+        "median_fifo_bid_quantity": 1730.0,
+        "median_last_price_abs_move_bps": 3.6350418029806875,
+        "median_mid_relative_reference_abs_bps": 4.057618846187161,
+        "median_spread_bps": 16.363264471262017,
+        "n_cells": 14400,
+        "p95_spread_bps": 19.41747572815534,
+        "unchanged_last_price_fraction": 0.4006258692628651
+      },
+      "candidate_success": true,
+      "exogenous_all_matched": true,
+      "fees_minor_baseline": 35804,
+      "fees_minor_candidate": 35804,
+      "fees_minor_delta": 0,
+      "fill_count_baseline": 37,
+      "fill_count_candidate": 37,
+      "fill_count_delta": 0,
+      "mark_return_pct_baseline": 0.5243840000000111,
+      "mark_return_pct_candidate": 0.5243840000000111,
+      "mark_return_pct_delta": 0.0,
+      "max_observed_drawdown_pct_baseline": 0.2066272492943999,
+      "max_observed_drawdown_pct_candidate": 0.2066272492943999,
+      "max_observed_drawdown_pct_delta": 0.0,
+      "plan_commitment_intentionally_distinct": true,
+      "seed": 2026122801,
+      "turnover_pct_baseline": 71.635952,
+      "turnover_pct_candidate": 71.635952,
+      "turnover_pct_delta": 0.0,
+      "unchanged_exogenous_prefix": {
+        "baseline_ledger_sha256": true,
+        "candidate_ledger_sha256": true,
+        "history_digest": true,
+        "world_digest": true
+      }
+    },
+    {
+      "arm": "b",
+      "baseline_market": {
+        "empty_either_side": 0,
+        "events": [
+          {
+            "event_id": "director-rumor",
+            "market_window": 9,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": 0.07370738264499133,
+            "sector_volume_next24": 2159
+          },
+          {
+            "event_id": "director-correction",
+            "market_window": 17,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -7.34659431040357,
+            "sector_volume_next24": 2117
+          },
+          {
+            "event_id": "physical-director-materials",
+            "market_window": 241,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -0.09268046092047733,
+            "sector_volume_next24": 1155
+          }
+        ],
+        "immediate_fill_count_missing_quote": 0,
+        "immediate_fill_count_with_quote": 317,
+        "immediate_fills_observed_quote_slippage_bps_notional_weighted": 0.0,
+        "market_turnover_between_first_last_feeds": 798997456,
+        "market_volume_between_first_last_feeds": 252210,
+        "median_fifo_ask_quantity": 4970.0,
+        "median_fifo_bid_quantity": 5179.0,
+        "median_last_price_abs_move_bps": 3.633720930232842,
+        "median_mid_relative_reference_abs_bps": 3.987240829346206,
+        "median_spread_bps": 16.39680262348842,
+        "n_cells": 14400,
+        "p95_spread_bps": 19.41747572815534,
+        "unchanged_last_price_fraction": 0.3983310152990264
+      },
+      "baseline_success": true,
+      "candidate_market": {
+        "empty_either_side": 0,
+        "events": [
+          {
+            "event_id": "director-rumor",
+            "market_window": 9,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": 0.07370738264499133,
+            "sector_volume_next24": 1649
+          },
+          {
+            "event_id": "director-correction",
+            "market_window": 17,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -7.34659431040357,
+            "sector_volume_next24": 1607
+          },
+          {
+            "event_id": "physical-director-materials",
+            "market_window": 241,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -0.09268046092047733,
+            "sector_volume_next24": 1047
+          }
+        ],
+        "immediate_fill_count_missing_quote": 0,
+        "immediate_fill_count_with_quote": 333,
+        "immediate_fills_observed_quote_slippage_bps_notional_weighted": 0.0,
+        "market_turnover_between_first_last_feeds": 688763497,
+        "market_volume_between_first_last_feeds": 214419,
+        "median_fifo_ask_quantity": 1654.0,
+        "median_fifo_bid_quantity": 1726.0,
+        "median_last_price_abs_move_bps": 3.6350418029806875,
+        "median_mid_relative_reference_abs_bps": 3.987240829346206,
+        "median_spread_bps": 16.39680262348842,
+        "n_cells": 14400,
+        "p95_spread_bps": 19.41747572815534,
+        "unchanged_last_price_fraction": 0.3980528511821975
+      },
+      "candidate_success": true,
+      "exogenous_all_matched": true,
+      "fees_minor_baseline": 279329,
+      "fees_minor_candidate": 224217,
+      "fees_minor_delta": -55112,
+      "fill_count_baseline": 317,
+      "fill_count_candidate": 333,
+      "fill_count_delta": 16,
+      "mark_return_pct_baseline": -0.13734899999999772,
+      "mark_return_pct_candidate": -0.05548100000000167,
+      "mark_return_pct_delta": 0.08186799999999606,
+      "max_observed_drawdown_pct_baseline": 0.38723049957097855,
+      "max_observed_drawdown_pct_candidate": 0.2564188560974845,
+      "max_observed_drawdown_pct_delta": -0.13081164347349405,
+      "plan_commitment_intentionally_distinct": true,
+      "seed": 2026122801,
+      "turnover_pct_baseline": 558.972268,
+      "turnover_pct_candidate": 448.746672,
+      "turnover_pct_delta": -110.225596,
+      "unchanged_exogenous_prefix": {
+        "baseline_ledger_sha256": true,
+        "candidate_ledger_sha256": true,
+        "history_digest": true,
+        "world_digest": true
+      }
+    },
+    {
+      "arm": "cash",
+      "baseline_market": {
+        "empty_either_side": 0,
+        "events": [
+          {
+            "event_id": "director-rumor",
+            "market_window": 9,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": 0.059574316575650155,
+            "sector_volume_next24": 632
+          },
+          {
+            "event_id": "director-correction",
+            "market_window": 17,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -7.393514931546028,
+            "sector_volume_next24": 613
+          },
+          {
+            "event_id": "physical-director-materials",
+            "market_window": 241,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -0.13949861294943744,
+            "sector_volume_next24": 612
+          }
+        ],
+        "immediate_fill_count_missing_quote": 0,
+        "immediate_fill_count_with_quote": 0,
+        "immediate_fills_observed_quote_slippage_bps_notional_weighted": null,
+        "market_turnover_between_first_last_feeds": 209223495,
+        "market_volume_between_first_last_feeds": 70929,
+        "median_fifo_ask_quantity": 5859.0,
+        "median_fifo_bid_quantity": 5926.0,
+        "median_last_price_abs_move_bps": 3.4989503149052137,
+        "median_mid_relative_reference_abs_bps": 4.151100041510647,
+        "median_spread_bps": 15.901411878490583,
+        "n_cells": 14400,
+        "p95_spread_bps": 19.42690626517727,
+        "unchanged_last_price_fraction": 0.42767732962447846
+      },
+      "baseline_success": true,
+      "candidate_market": {
+        "empty_either_side": 0,
+        "events": [
+          {
+            "event_id": "director-rumor",
+            "market_window": 9,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": 0.059574316575650155,
+            "sector_volume_next24": 632
+          },
+          {
+            "event_id": "director-correction",
+            "market_window": 17,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -7.393514931546028,
+            "sector_volume_next24": 613
+          },
+          {
+            "event_id": "physical-director-materials",
+            "market_window": 241,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -0.13949861294943744,
+            "sector_volume_next24": 612
+          }
+        ],
+        "immediate_fill_count_missing_quote": 0,
+        "immediate_fill_count_with_quote": 0,
+        "immediate_fills_observed_quote_slippage_bps_notional_weighted": null,
+        "market_turnover_between_first_last_feeds": 209223495,
+        "market_volume_between_first_last_feeds": 70929,
+        "median_fifo_ask_quantity": 1951.0,
+        "median_fifo_bid_quantity": 1974.0,
+        "median_last_price_abs_move_bps": 3.4989503149052137,
+        "median_mid_relative_reference_abs_bps": 4.151100041510647,
+        "median_spread_bps": 15.901411878490583,
+        "n_cells": 14400,
+        "p95_spread_bps": 19.42690626517727,
+        "unchanged_last_price_fraction": 0.42767732962447846
+      },
+      "candidate_success": true,
+      "exogenous_all_matched": true,
+      "fees_minor_baseline": 0,
+      "fees_minor_candidate": 0,
+      "fees_minor_delta": 0,
+      "fill_count_baseline": 0,
+      "fill_count_candidate": 0,
+      "fill_count_delta": 0,
+      "mark_return_pct_baseline": 0.0,
+      "mark_return_pct_candidate": 0.0,
+      "mark_return_pct_delta": 0.0,
+      "max_observed_drawdown_pct_baseline": 0.0,
+      "max_observed_drawdown_pct_candidate": 0.0,
+      "max_observed_drawdown_pct_delta": 0.0,
+      "plan_commitment_intentionally_distinct": true,
+      "seed": 2026122802,
+      "turnover_pct_baseline": 0.0,
+      "turnover_pct_candidate": 0.0,
+      "turnover_pct_delta": 0.0,
+      "unchanged_exogenous_prefix": {
+        "baseline_ledger_sha256": true,
+        "candidate_ledger_sha256": true,
+        "history_digest": true,
+        "world_digest": true
+      }
+    },
+    {
+      "arm": "a",
+      "baseline_market": {
+        "empty_either_side": 0,
+        "events": [
+          {
+            "event_id": "director-rumor",
+            "market_window": 9,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": 0.059574316575650155,
+            "sector_volume_next24": 1379
+          },
+          {
+            "event_id": "director-correction",
+            "market_window": 17,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -7.393514931546028,
+            "sector_volume_next24": 1358
+          },
+          {
+            "event_id": "physical-director-materials",
+            "market_window": 241,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -0.13949861294943744,
+            "sector_volume_next24": 612
+          }
+        ],
+        "immediate_fill_count_missing_quote": 0,
+        "immediate_fill_count_with_quote": 28,
+        "immediate_fills_observed_quote_slippage_bps_notional_weighted": 0.0,
+        "market_turnover_between_first_last_feeds": 273486957,
+        "market_volume_between_first_last_feeds": 90138,
+        "median_fifo_ask_quantity": 5809.0,
+        "median_fifo_bid_quantity": 5961.0,
+        "median_last_price_abs_move_bps": 3.5038542396637062,
+        "median_mid_relative_reference_abs_bps": 4.156275976725521,
+        "median_spread_bps": 15.929908403026683,
+        "n_cells": 14400,
+        "p95_spread_bps": 19.42690626517727,
+        "unchanged_last_price_fraction": 0.42461752433936023
+      },
+      "baseline_success": true,
+      "candidate_market": {
+        "empty_either_side": 0,
+        "events": [
+          {
+            "event_id": "director-rumor",
+            "market_window": 9,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": 0.059574316575650155,
+            "sector_volume_next24": 1379
+          },
+          {
+            "event_id": "director-correction",
+            "market_window": 17,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -7.393514931546028,
+            "sector_volume_next24": 1358
+          },
+          {
+            "event_id": "physical-director-materials",
+            "market_window": 241,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -0.13949861294943744,
+            "sector_volume_next24": 612
+          }
+        ],
+        "immediate_fill_count_missing_quote": 0,
+        "immediate_fill_count_with_quote": 28,
+        "immediate_fills_observed_quote_slippage_bps_notional_weighted": 0.0,
+        "market_turnover_between_first_last_feeds": 273486957,
+        "market_volume_between_first_last_feeds": 90138,
+        "median_fifo_ask_quantity": 1934.0,
+        "median_fifo_bid_quantity": 1986.0,
+        "median_last_price_abs_move_bps": 3.5038542396637062,
+        "median_mid_relative_reference_abs_bps": 4.156275976725521,
+        "median_spread_bps": 15.929908403026683,
+        "n_cells": 14400,
+        "p95_spread_bps": 19.42690626517727,
+        "unchanged_last_price_fraction": 0.42461752433936023
+      },
+      "candidate_success": true,
+      "exogenous_all_matched": true,
+      "fees_minor_baseline": 32159,
+      "fees_minor_candidate": 32159,
+      "fees_minor_delta": 0,
+      "fill_count_baseline": 28,
+      "fill_count_candidate": 28,
+      "fill_count_delta": 0,
+      "mark_return_pct_baseline": 0.38425200000000714,
+      "mark_return_pct_candidate": 0.38425200000000714,
+      "mark_return_pct_delta": 0.0,
+      "max_observed_drawdown_pct_baseline": 0.2383010329643831,
+      "max_observed_drawdown_pct_candidate": 0.2383010329643831,
+      "max_observed_drawdown_pct_delta": 0.0,
+      "plan_commitment_intentionally_distinct": true,
+      "seed": 2026122802,
+      "turnover_pct_baseline": 64.346699,
+      "turnover_pct_candidate": 64.346699,
+      "turnover_pct_delta": 0.0,
+      "unchanged_exogenous_prefix": {
+        "baseline_ledger_sha256": true,
+        "candidate_ledger_sha256": true,
+        "history_digest": true,
+        "world_digest": true
+      }
+    },
+    {
+      "arm": "b",
+      "baseline_market": {
+        "empty_either_side": 0,
+        "events": [
+          {
+            "event_id": "director-rumor",
+            "market_window": 9,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": 0.059574316575650155,
+            "sector_volume_next24": 2142
+          },
+          {
+            "event_id": "director-correction",
+            "market_window": 17,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -7.393514931546028,
+            "sector_volume_next24": 2123
+          },
+          {
+            "event_id": "physical-director-materials",
+            "market_window": 241,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -0.13949861294943744,
+            "sector_volume_next24": 2764
+          }
+        ],
+        "immediate_fill_count_missing_quote": 0,
+        "immediate_fill_count_with_quote": 279,
+        "immediate_fills_observed_quote_slippage_bps_notional_weighted": 0.0,
+        "market_turnover_between_first_last_feeds": 712479662,
+        "market_volume_between_first_last_feeds": 249675,
+        "median_fifo_ask_quantity": 5798.0,
+        "median_fifo_bid_quantity": 5955.0,
+        "median_last_price_abs_move_bps": 3.506311360448322,
+        "median_mid_relative_reference_abs_bps": 4.143360265174145,
+        "median_spread_bps": 15.929908403026683,
+        "n_cells": 14400,
+        "p95_spread_bps": 19.42690626517727,
+        "unchanged_last_price_fraction": 0.4228094575799722
+      },
+      "baseline_success": true,
+      "candidate_market": {
+        "empty_either_side": 0,
+        "events": [
+          {
+            "event_id": "director-rumor",
+            "market_window": 9,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": 0.059574316575650155,
+            "sector_volume_next24": 1817
+          },
+          {
+            "event_id": "director-correction",
+            "market_window": 17,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -7.393514931546028,
+            "sector_volume_next24": 1798
+          },
+          {
+            "event_id": "physical-director-materials",
+            "market_window": 241,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -0.13949861294943744,
+            "sector_volume_next24": 2173
+          }
+        ],
+        "immediate_fill_count_missing_quote": 0,
+        "immediate_fill_count_with_quote": 289,
+        "immediate_fills_observed_quote_slippage_bps_notional_weighted": 0.0,
+        "market_turnover_between_first_last_feeds": 613422555,
+        "market_volume_between_first_last_feeds": 211225,
+        "median_fifo_ask_quantity": 1935.0,
+        "median_fifo_bid_quantity": 1984.0,
+        "median_last_price_abs_move_bps": 3.506311360448322,
+        "median_mid_relative_reference_abs_bps": 4.129671691099901,
+        "median_spread_bps": 15.929908403026683,
+        "n_cells": 14400,
+        "p95_spread_bps": 19.42690626517727,
+        "unchanged_last_price_fraction": 0.4226008344923505
+      },
+      "candidate_success": true,
+      "exogenous_all_matched": true,
+      "fees_minor_baseline": 251462,
+      "fees_minor_candidate": 201934,
+      "fees_minor_delta": -49528,
+      "fill_count_baseline": 279,
+      "fill_count_candidate": 289,
+      "fill_count_delta": 10,
+      "mark_return_pct_baseline": 0.14658299999998903,
+      "mark_return_pct_candidate": 0.19479399999999814,
+      "mark_return_pct_delta": 0.04821100000000911,
+      "max_observed_drawdown_pct_baseline": 0.22708843416331392,
+      "max_observed_drawdown_pct_candidate": 0.15624287649400603,
+      "max_observed_drawdown_pct_delta": -0.07084555766930789,
+      "plan_commitment_intentionally_distinct": true,
+      "seed": 2026122802,
+      "turnover_pct_baseline": 503.171801,
+      "turnover_pct_candidate": 404.125852,
+      "turnover_pct_delta": -99.04594900000001,
+      "unchanged_exogenous_prefix": {
+        "baseline_ledger_sha256": true,
+        "candidate_ledger_sha256": true,
+        "history_digest": true,
+        "world_digest": true
+      }
+    },
+    {
+      "arm": "cash",
+      "baseline_market": {
+        "empty_either_side": 0,
+        "events": [
+          {
+            "event_id": "director-rumor",
+            "market_window": 9,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": 0.1461094745985103,
+            "sector_volume_next24": 617
+          },
+          {
+            "event_id": "director-correction",
+            "market_window": 17,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -7.301027493610432,
+            "sector_volume_next24": 582
+          },
+          {
+            "event_id": "physical-director-materials",
+            "market_window": 241,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -0.16561199331368015,
+            "sector_volume_next24": 543
+          }
+        ],
+        "immediate_fill_count_missing_quote": 0,
+        "immediate_fill_count_with_quote": 0,
+        "immediate_fills_observed_quote_slippage_bps_notional_weighted": null,
+        "market_turnover_between_first_last_feeds": 241944353,
+        "market_volume_between_first_last_feeds": 76404,
+        "median_fifo_ask_quantity": 5154.0,
+        "median_fifo_bid_quantity": 5346.0,
+        "median_last_price_abs_move_bps": 3.3921302578021617,
+        "median_mid_relative_reference_abs_bps": 3.9184952978055243,
+        "median_spread_bps": 15.710919088766692,
+        "n_cells": 14400,
+        "p95_spread_bps": 19.704433497536947,
+        "unchanged_last_price_fraction": 0.414673157162726
+      },
+      "baseline_success": true,
+      "candidate_market": {
+        "empty_either_side": 0,
+        "events": [
+          {
+            "event_id": "director-rumor",
+            "market_window": 9,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": 0.1461094745985103,
+            "sector_volume_next24": 617
+          },
+          {
+            "event_id": "director-correction",
+            "market_window": 17,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -7.301027493610432,
+            "sector_volume_next24": 582
+          },
+          {
+            "event_id": "physical-director-materials",
+            "market_window": 241,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -0.16561199331368015,
+            "sector_volume_next24": 543
+          }
+        ],
+        "immediate_fill_count_missing_quote": 0,
+        "immediate_fill_count_with_quote": 0,
+        "immediate_fills_observed_quote_slippage_bps_notional_weighted": null,
+        "market_turnover_between_first_last_feeds": 241944353,
+        "market_volume_between_first_last_feeds": 76404,
+        "median_fifo_ask_quantity": 1714.0,
+        "median_fifo_bid_quantity": 1781.5,
+        "median_last_price_abs_move_bps": 3.3921302578021617,
+        "median_mid_relative_reference_abs_bps": 3.9184952978055243,
+        "median_spread_bps": 15.710919088766692,
+        "n_cells": 14400,
+        "p95_spread_bps": 19.704433497536947,
+        "unchanged_last_price_fraction": 0.414673157162726
+      },
+      "candidate_success": true,
+      "exogenous_all_matched": true,
+      "fees_minor_baseline": 0,
+      "fees_minor_candidate": 0,
+      "fees_minor_delta": 0,
+      "fill_count_baseline": 0,
+      "fill_count_candidate": 0,
+      "fill_count_delta": 0,
+      "mark_return_pct_baseline": 0.0,
+      "mark_return_pct_candidate": 0.0,
+      "mark_return_pct_delta": 0.0,
+      "max_observed_drawdown_pct_baseline": 0.0,
+      "max_observed_drawdown_pct_candidate": 0.0,
+      "max_observed_drawdown_pct_delta": 0.0,
+      "plan_commitment_intentionally_distinct": true,
+      "seed": 2026122803,
+      "turnover_pct_baseline": 0.0,
+      "turnover_pct_candidate": 0.0,
+      "turnover_pct_delta": 0.0,
+      "unchanged_exogenous_prefix": {
+        "baseline_ledger_sha256": true,
+        "candidate_ledger_sha256": true,
+        "history_digest": true,
+        "world_digest": true
+      }
+    },
+    {
+      "arm": "a",
+      "baseline_market": {
+        "empty_either_side": 0,
+        "events": [
+          {
+            "event_id": "director-rumor",
+            "market_window": 9,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": 0.1461094745985103,
+            "sector_volume_next24": 1969
+          },
+          {
+            "event_id": "director-correction",
+            "market_window": 17,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -7.301027493610432,
+            "sector_volume_next24": 1258
+          },
+          {
+            "event_id": "physical-director-materials",
+            "market_window": 241,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -0.16561199331368015,
+            "sector_volume_next24": 543
+          }
+        ],
+        "immediate_fill_count_missing_quote": 0,
+        "immediate_fill_count_with_quote": 41,
+        "immediate_fills_observed_quote_slippage_bps_notional_weighted": 0.0,
+        "market_turnover_between_first_last_feeds": 313649761,
+        "market_volume_between_first_last_feeds": 95140,
+        "median_fifo_ask_quantity": 5137.5,
+        "median_fifo_bid_quantity": 5358.0,
+        "median_last_price_abs_move_bps": 3.3932813030201903,
+        "median_mid_relative_reference_abs_bps": 3.9215686274518546,
+        "median_spread_bps": 15.710919088766692,
+        "n_cells": 14400,
+        "p95_spread_bps": 19.68503937007874,
+        "unchanged_last_price_fraction": 0.4115438108484006
+      },
+      "baseline_success": true,
+      "candidate_market": {
+        "empty_either_side": 0,
+        "events": [
+          {
+            "event_id": "director-rumor",
+            "market_window": 9,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": 0.1461094745985103,
+            "sector_volume_next24": 1969
+          },
+          {
+            "event_id": "director-correction",
+            "market_window": 17,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -7.301027493610432,
+            "sector_volume_next24": 1258
+          },
+          {
+            "event_id": "physical-director-materials",
+            "market_window": 241,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -0.16561199331368015,
+            "sector_volume_next24": 543
+          }
+        ],
+        "immediate_fill_count_missing_quote": 0,
+        "immediate_fill_count_with_quote": 41,
+        "immediate_fills_observed_quote_slippage_bps_notional_weighted": 0.0,
+        "market_turnover_between_first_last_feeds": 313649761,
+        "market_volume_between_first_last_feeds": 95140,
+        "median_fifo_ask_quantity": 1709.0,
+        "median_fifo_bid_quantity": 1785.0,
+        "median_last_price_abs_move_bps": 3.3932813030201903,
+        "median_mid_relative_reference_abs_bps": 3.9215686274518546,
+        "median_spread_bps": 15.710919088766692,
+        "n_cells": 14400,
+        "p95_spread_bps": 19.68503937007874,
+        "unchanged_last_price_fraction": 0.4115438108484006
+      },
+      "candidate_success": true,
+      "exogenous_all_matched": true,
+      "fees_minor_baseline": 35827,
+      "fees_minor_candidate": 35827,
+      "fees_minor_delta": 0,
+      "fill_count_baseline": 41,
+      "fill_count_candidate": 41,
+      "fill_count_delta": 0,
+      "mark_return_pct_baseline": 0.6493679999999946,
+      "mark_return_pct_candidate": 0.6493679999999946,
+      "mark_return_pct_delta": 0.0,
+      "max_observed_drawdown_pct_baseline": 0.17269578540829444,
+      "max_observed_drawdown_pct_candidate": 0.17269578540829444,
+      "max_observed_drawdown_pct_delta": 0.0,
+      "plan_commitment_intentionally_distinct": true,
+      "seed": 2026122803,
+      "turnover_pct_baseline": 71.698659,
+      "turnover_pct_candidate": 71.698659,
+      "turnover_pct_delta": 0.0,
+      "unchanged_exogenous_prefix": {
+        "baseline_ledger_sha256": true,
+        "candidate_ledger_sha256": true,
+        "history_digest": true,
+        "world_digest": true
+      }
+    },
+    {
+      "arm": "b",
+      "baseline_market": {
+        "empty_either_side": 0,
+        "events": [
+          {
+            "event_id": "director-rumor",
+            "market_window": 9,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": 0.1461094745985103,
+            "sector_volume_next24": 1099
+          },
+          {
+            "event_id": "director-correction",
+            "market_window": 17,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -7.301027493610432,
+            "sector_volume_next24": 1064
+          },
+          {
+            "event_id": "physical-director-materials",
+            "market_window": 241,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -0.16561199331368015,
+            "sector_volume_next24": 1023
+          }
+        ],
+        "immediate_fill_count_missing_quote": 0,
+        "immediate_fill_count_with_quote": 286,
+        "immediate_fills_observed_quote_slippage_bps_notional_weighted": 0.0,
+        "market_turnover_between_first_last_feeds": 749708989,
+        "market_volume_between_first_last_feeds": 231764,
+        "median_fifo_ask_quantity": 5133.0,
+        "median_fifo_bid_quantity": 5369.5,
+        "median_last_price_abs_move_bps": 3.399048266485849,
+        "median_mid_relative_reference_abs_bps": 3.9184952978055243,
+        "median_spread_bps": 15.698587127158556,
+        "n_cells": 14400,
+        "p95_spread_bps": 19.678583142013775,
+        "unchanged_last_price_fraction": 0.4113351877607789
+      },
+      "baseline_success": true,
+      "candidate_market": {
+        "empty_either_side": 0,
+        "events": [
+          {
+            "event_id": "director-rumor",
+            "market_window": 9,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": 0.1461094745985103,
+            "sector_volume_next24": 1099
+          },
+          {
+            "event_id": "director-correction",
+            "market_window": 17,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -7.301027493610432,
+            "sector_volume_next24": 1064
+          },
+          {
+            "event_id": "physical-director-materials",
+            "market_window": 241,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -0.16561199331368015,
+            "sector_volume_next24": 1023
+          }
+        ],
+        "immediate_fill_count_missing_quote": 0,
+        "immediate_fill_count_with_quote": 297,
+        "immediate_fills_observed_quote_slippage_bps_notional_weighted": 0.0,
+        "market_turnover_between_first_last_feeds": 649531703,
+        "market_volume_between_first_last_feeds": 196636,
+        "median_fifo_ask_quantity": 1707.0,
+        "median_fifo_bid_quantity": 1788.0,
+        "median_last_price_abs_move_bps": 3.400204012240504,
+        "median_mid_relative_reference_abs_bps": 3.9184952978055243,
+        "median_spread_bps": 15.698587127158556,
+        "n_cells": 14400,
+        "p95_spread_bps": 19.678583142013775,
+        "unchanged_last_price_fraction": 0.4109874826147427
+      },
+      "candidate_success": true,
+      "exogenous_all_matched": true,
+      "fees_minor_baseline": 253666,
+      "fees_minor_candidate": 203576,
+      "fees_minor_delta": -50090,
+      "fill_count_baseline": 286,
+      "fill_count_candidate": 297,
+      "fill_count_delta": 11,
+      "mark_return_pct_baseline": 0.0951960000000085,
+      "mark_return_pct_candidate": 0.18294299999999097,
+      "mark_return_pct_delta": 0.08774699999998248,
+      "max_observed_drawdown_pct_baseline": 0.23040550392565695,
+      "max_observed_drawdown_pct_candidate": 0.21233358871730612,
+      "max_observed_drawdown_pct_delta": -0.01807191520835083,
+      "plan_commitment_intentionally_distinct": true,
+      "seed": 2026122803,
+      "turnover_pct_baseline": 507.608376,
+      "turnover_pct_candidate": 407.450127,
+      "turnover_pct_delta": -100.15824900000001,
+      "unchanged_exogenous_prefix": {
+        "baseline_ledger_sha256": true,
+        "candidate_ledger_sha256": true,
+        "history_digest": true,
+        "world_digest": true
+      }
+    },
+    {
+      "arm": "cash",
+      "baseline_market": {
+        "empty_either_side": 0,
+        "events": [
+          {
+            "event_id": "director-rumor",
+            "market_window": 9,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": 0.14021897718693999,
+            "sector_volume_next24": 504
+          },
+          {
+            "event_id": "director-correction",
+            "market_window": 17,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -7.221186480021147,
+            "sector_volume_next24": 477
+          },
+          {
+            "event_id": "physical-director-materials",
+            "market_window": 241,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -0.21099880506622593,
+            "sector_volume_next24": 452
+          }
+        ],
+        "immediate_fill_count_missing_quote": 0,
+        "immediate_fill_count_with_quote": 0,
+        "immediate_fills_observed_quote_slippage_bps_notional_weighted": null,
+        "market_turnover_between_first_last_feeds": 224208716,
+        "market_volume_between_first_last_feeds": 60226,
+        "median_fifo_ask_quantity": 4795.0,
+        "median_fifo_bid_quantity": 4917.0,
+        "median_last_price_abs_move_bps": 3.57015351660106,
+        "median_mid_relative_reference_abs_bps": 4.098360655737654,
+        "median_spread_bps": 16.762703169845608,
+        "n_cells": 14400,
+        "p95_spread_bps": 19.36509577603261,
+        "unchanged_last_price_fraction": 0.3908205841446453
+      },
+      "baseline_success": true,
+      "candidate_market": {
+        "empty_either_side": 0,
+        "events": [
+          {
+            "event_id": "director-rumor",
+            "market_window": 9,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": 0.14021897718693999,
+            "sector_volume_next24": 504
+          },
+          {
+            "event_id": "director-correction",
+            "market_window": 17,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -7.221186480021147,
+            "sector_volume_next24": 477
+          },
+          {
+            "event_id": "physical-director-materials",
+            "market_window": 241,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -0.21099880506622593,
+            "sector_volume_next24": 452
+          }
+        ],
+        "immediate_fill_count_missing_quote": 0,
+        "immediate_fill_count_with_quote": 0,
+        "immediate_fills_observed_quote_slippage_bps_notional_weighted": null,
+        "market_turnover_between_first_last_feeds": 224208716,
+        "market_volume_between_first_last_feeds": 60226,
+        "median_fifo_ask_quantity": 1596.0,
+        "median_fifo_bid_quantity": 1639.0,
+        "median_last_price_abs_move_bps": 3.57015351660106,
+        "median_mid_relative_reference_abs_bps": 4.098360655737654,
+        "median_spread_bps": 16.762703169845608,
+        "n_cells": 14400,
+        "p95_spread_bps": 19.36509577603261,
+        "unchanged_last_price_fraction": 0.3908205841446453
+      },
+      "candidate_success": true,
+      "exogenous_all_matched": true,
+      "fees_minor_baseline": 0,
+      "fees_minor_candidate": 0,
+      "fees_minor_delta": 0,
+      "fill_count_baseline": 0,
+      "fill_count_candidate": 0,
+      "fill_count_delta": 0,
+      "mark_return_pct_baseline": 0.0,
+      "mark_return_pct_candidate": 0.0,
+      "mark_return_pct_delta": 0.0,
+      "max_observed_drawdown_pct_baseline": 0.0,
+      "max_observed_drawdown_pct_candidate": 0.0,
+      "max_observed_drawdown_pct_delta": 0.0,
+      "plan_commitment_intentionally_distinct": true,
+      "seed": 2026122804,
+      "turnover_pct_baseline": 0.0,
+      "turnover_pct_candidate": 0.0,
+      "turnover_pct_delta": 0.0,
+      "unchanged_exogenous_prefix": {
+        "baseline_ledger_sha256": true,
+        "candidate_ledger_sha256": true,
+        "history_digest": true,
+        "world_digest": true
+      }
+    },
+    {
+      "arm": "a",
+      "baseline_market": {
+        "empty_either_side": 0,
+        "events": [
+          {
+            "event_id": "director-rumor",
+            "market_window": 9,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": 0.14021897718693999,
+            "sector_volume_next24": 509
+          },
+          {
+            "event_id": "director-correction",
+            "market_window": 17,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -7.221186480021147,
+            "sector_volume_next24": 480
+          },
+          {
+            "event_id": "physical-director-materials",
+            "market_window": 241,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -0.21099880506622593,
+            "sector_volume_next24": 452
+          }
+        ],
+        "immediate_fill_count_missing_quote": 0,
+        "immediate_fill_count_with_quote": 29,
+        "immediate_fills_observed_quote_slippage_bps_notional_weighted": 0.0,
+        "market_turnover_between_first_last_feeds": 288796230,
+        "market_volume_between_first_last_feeds": 77399,
+        "median_fifo_ask_quantity": 4752.0,
+        "median_fifo_bid_quantity": 4951.0,
+        "median_last_price_abs_move_bps": 3.566333808844302,
+        "median_mid_relative_reference_abs_bps": 4.184100418409553,
+        "median_spread_bps": 16.803192606595253,
+        "n_cells": 14400,
+        "p95_spread_bps": 19.36509577603261,
+        "unchanged_last_price_fraction": 0.3907510431154381
+      },
+      "baseline_success": true,
+      "candidate_market": {
+        "empty_either_side": 0,
+        "events": [
+          {
+            "event_id": "director-rumor",
+            "market_window": 9,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": 0.14021897718693999,
+            "sector_volume_next24": 509
+          },
+          {
+            "event_id": "director-correction",
+            "market_window": 17,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -7.221186480021147,
+            "sector_volume_next24": 480
+          },
+          {
+            "event_id": "physical-director-materials",
+            "market_window": 241,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -0.21099880506622593,
+            "sector_volume_next24": 452
+          }
+        ],
+        "immediate_fill_count_missing_quote": 0,
+        "immediate_fill_count_with_quote": 29,
+        "immediate_fills_observed_quote_slippage_bps_notional_weighted": 0.0,
+        "market_turnover_between_first_last_feeds": 288796230,
+        "market_volume_between_first_last_feeds": 77399,
+        "median_fifo_ask_quantity": 1582.0,
+        "median_fifo_bid_quantity": 1650.0,
+        "median_last_price_abs_move_bps": 3.566333808844302,
+        "median_mid_relative_reference_abs_bps": 4.184100418409553,
+        "median_spread_bps": 16.803192606595253,
+        "n_cells": 14400,
+        "p95_spread_bps": 19.36509577603261,
+        "unchanged_last_price_fraction": 0.3907510431154381
+      },
+      "candidate_success": true,
+      "exogenous_all_matched": true,
+      "fees_minor_baseline": 32253,
+      "fees_minor_candidate": 32253,
+      "fees_minor_delta": 0,
+      "fill_count_baseline": 29,
+      "fill_count_candidate": 29,
+      "fill_count_delta": 0,
+      "mark_return_pct_baseline": 0.5464850000000077,
+      "mark_return_pct_candidate": 0.5464850000000077,
+      "mark_return_pct_delta": 0.0,
+      "max_observed_drawdown_pct_baseline": 0.05361011575131247,
+      "max_observed_drawdown_pct_candidate": 0.05361011575131247,
+      "max_observed_drawdown_pct_delta": 0.0,
+      "plan_commitment_intentionally_distinct": true,
+      "seed": 2026122804,
+      "turnover_pct_baseline": 64.534014,
+      "turnover_pct_candidate": 64.534014,
+      "turnover_pct_delta": 0.0,
+      "unchanged_exogenous_prefix": {
+        "baseline_ledger_sha256": true,
+        "candidate_ledger_sha256": true,
+        "history_digest": true,
+        "world_digest": true
+      }
+    },
+    {
+      "arm": "b",
+      "baseline_market": {
+        "empty_either_side": 0,
+        "events": [
+          {
+            "event_id": "director-rumor",
+            "market_window": 9,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": 0.14021897718693999,
+            "sector_volume_next24": 1036
+          },
+          {
+            "event_id": "director-correction",
+            "market_window": 17,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -7.221186480021147,
+            "sector_volume_next24": 1009
+          },
+          {
+            "event_id": "physical-director-materials",
+            "market_window": 241,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -0.21099880506622593,
+            "sector_volume_next24": 1089
+          }
+        ],
+        "immediate_fill_count_missing_quote": 0,
+        "immediate_fill_count_with_quote": 318,
+        "immediate_fills_observed_quote_slippage_bps_notional_weighted": 0.0,
+        "market_turnover_between_first_last_feeds": 779873791,
+        "market_volume_between_first_last_feeds": 224434,
+        "median_fifo_ask_quantity": 4769.0,
+        "median_fifo_bid_quantity": 4947.0,
+        "median_last_price_abs_move_bps": 3.5688793718768874,
+        "median_mid_relative_reference_abs_bps": 3.836562581231995,
+        "median_spread_bps": 16.522098306484924,
+        "n_cells": 14400,
+        "p95_spread_bps": 19.36509577603261,
+        "unchanged_last_price_fraction": 0.38949930458970794
+      },
+      "baseline_success": true,
+      "candidate_market": {
+        "empty_either_side": 0,
+        "events": [
+          {
+            "event_id": "director-rumor",
+            "market_window": 9,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": 0.14021897718693999,
+            "sector_volume_next24": 1036
+          },
+          {
+            "event_id": "director-correction",
+            "market_window": 17,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -7.221186480021147,
+            "sector_volume_next24": 1009
+          },
+          {
+            "event_id": "physical-director-materials",
+            "market_window": 241,
+            "sector": "materials",
+            "sector_last_price_change_pct_next24": -0.21099880506622593,
+            "sector_volume_next24": 936
+          }
+        ],
+        "immediate_fill_count_missing_quote": 0,
+        "immediate_fill_count_with_quote": 327,
+        "immediate_fills_observed_quote_slippage_bps_notional_weighted": 0.0,
+        "market_turnover_between_first_last_feeds": 686051028,
+        "market_volume_between_first_last_feeds": 192577,
+        "median_fifo_ask_quantity": 1588.0,
+        "median_fifo_bid_quantity": 1648.0,
+        "median_last_price_abs_move_bps": 3.5688793718768874,
+        "median_mid_relative_reference_abs_bps": 3.8402457757302777,
+        "median_spread_bps": 16.546018614270942,
+        "n_cells": 14400,
+        "p95_spread_bps": 19.36509577603261,
+        "unchanged_last_price_fraction": 0.3893602225312935
+      },
+      "candidate_success": true,
+      "exogenous_all_matched": true,
+      "fees_minor_baseline": 277557,
+      "fees_minor_candidate": 230665,
+      "fees_minor_delta": -46892,
+      "fill_count_baseline": 318,
+      "fill_count_candidate": 327,
+      "fill_count_delta": 9,
+      "mark_return_pct_baseline": -0.035527999999995785,
+      "mark_return_pct_candidate": 0.02967799999999965,
+      "mark_return_pct_delta": 0.06520599999999543,
+      "max_observed_drawdown_pct_baseline": 0.3288042246351264,
+      "max_observed_drawdown_pct_candidate": 0.2858254474376598,
+      "max_observed_drawdown_pct_delta": -0.04297877719746657,
+      "plan_commitment_intentionally_distinct": true,
+      "seed": 2026122804,
+      "turnover_pct_baseline": 555.430299,
+      "turnover_pct_candidate": 461.621589,
+      "turnover_pct_delta": -93.80871000000002,
+      "unchanged_exogenous_prefix": {
+        "baseline_ledger_sha256": true,
+        "candidate_ledger_sha256": true,
+        "history_digest": true,
+        "world_digest": true
+      }
+    }
+  ],
+  "scope": "full 24-grid research-only baseline vs exact frozen ladder candidate; 4 matched seed x A/B/cash agents; no default promotion; gross depth not available in exact public feed, FIFO explicitly reported; immediate slippage vs observed first quote only; economic event response descriptive and not causal without matched no-event worlds"
+}
