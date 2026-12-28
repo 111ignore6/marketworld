@@ -1,0 +1,19 @@
+# Final guarded Windows paced portable acceptance
+
+[PR56](https://github.com/111ignore6/marketworld/pull/56) exact head 19579b385cd0b294ff8bf27329b3fed06f8d6696, guarded host 2e85e07689dfcf980e0ce253c6f6d599839bd71f and exact paced source attestation 6b1aa4acda23a45228b90ffbbb7b07431734fb8ff4f92fb321246d89d545a39a. This is the guarded delivery candidate, not a formal ranked edition.
+
+Native Windows workflow [52297996959](https://github.com/111ignore6/marketworld/actions/runs/52297996959) build + fresh GREEN, 19 builder tests and Ruff. Fresh Unicode Chinese extraction, embedded runtime with no system Python, legacy Doctor and Start/Batch help, both prior S and paced V1/V2 engineering board read routes. Independent actual V1 short probe exact SHA5490b375be3459f092e2b66b5434c5bf85dc6e5fe6f798c87ee0eddfef90e9bf: duplicate new ID in same batch HTTP409 before any durable entrant action; corrected same-round valid decision HTTP202 with one real fill; most-recent exact retry HTTP202 already_received; reuse previously submitted ID HTTP409 with durable actions still one; corrected fresh ID HTTP202 with one real fill. Exactly two durable accepted entrant actions at logical ticks121/125; third decision pending, live contract200, deliberate partial stop, no completed result or fabricated completion. Actual short probe18.891s. No full 720/180 rerun on this changed source.
+
+Original full independent Windows extracted proof [archive](https://github.com/111ignore6/marketworld/tree/evidence/windows-paced-portable-full-v1/docs/research/windows-paced-portable-full-proof) commit 081d9f0f15d14b2740c05029b5668993ccf194ae, native52296689918, remains exact prior source e307917e...: 120 continuous prehistory,720 actual logical market updates,180 decisions,13 unique fills (8 immediate/5 later passive), independently verified 180 own account/order/fill pages and terminal ACK; actual host325.48s. Prior full native and final guarded short are distinct complementary evidence, not two full tests or blind samples.
+
+Final inner **MarketWorld-paced-product-guarded-win-x64.zip** 21159779 bytes SHA256 637f83f5f9e72c744879b10857609d2690b85973d4ca85e770b325c88d888676. [Native outer artifact](https://github.com/111ignore6/marketworld/actions/runs/52297996959/artifacts/18050623851) 20942901 bytes SHA b784fa7d9b08796f26afcd9faf1d109504a9964962e74c35b6a96a4e9155092a (expires Jan 11 2027). Both CRC verified; selected actual installed sources plus exact Doctor and two boards verified; no raw private DB, tokens, pyc delivered. Every inner ZIP member compared against original full PR54 package: same 1660 entry names, 1655 identical raw member bytes; precisely five changed (two guarded modules, guard quick-start, source manifest, wheel RECORD), no added/removed member. 21 prior legacy launchers/support files byte-identical. Independent native proof artifact18050872805 raw ZIP SHA7a0139d23cd688fdf13d90a3f2781bd71ca78ac3d3dfa81c5c6b6b2a575fcd3d retained here with exact logs.
+
+## User quick start
+
+Extract to a new Windows directory, read PACED-PRODUCT.md, run PowerShell:
+
+```powershell
+.\ProductPacedSession.cmd .\paced-run --profile v2-scripted
+```
+
+Give the independent entrant only the scoped loopback endpoint/token, not private host logs or DB. ProductPacedClient.cmd is a CLI helper. All previous simulator and standard product launchers remain. This known engineering paced profile is accelerated logical, not a wall-clock hour or a formal ranked test. New submit order IDs must be unique across a session including prior rejected submissions; most recently accepted exact whole-decision retry is idempotent, older rounds may be stale. Transport 202 is not an execution fill; inspect actual execution receipts. No arbitrary active operator edits in the frozen exam profile; use the separate free simulator controls. No claim of complete hostile same-user sandbox isolation or general scientific calibration.
