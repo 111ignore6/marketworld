@@ -1,0 +1,18 @@
+{
+  "42-supply_crisis-historical-rate-forecast-receipts.jsonl.gz": {
+    "original_jsonl_sha256": "5f6966b1d99af23d52ebec6925814945c7adac2e9b74f809e53974c1cd8b00bd",
+    "gzip_sha256": "9d07f4d1788aca91eca5496ee64469c86a7e3dee73813095d9491e6a72ee7802"
+  },
+  "42-supply_crisis-trend-forecast-receipts.jsonl.gz": {
+    "original_jsonl_sha256": "3374a072e58c5559ac80027ccf36945ec9e1ae379652b841143f8463b7ea96b9",
+    "gzip_sha256": "8f0e310ca7b4bcb2ef476d6e31412910393506919319d5146efb00803c456696"
+  },
+  "43-information_noise-historical-rate-forecast-receipts.jsonl.gz": {
+    "original_jsonl_sha256": "35018489c95edc558a5769aa6737bc5634a9c758ed7fa86d9382225a903f22c5",
+    "gzip_sha256": "6b34e3e26716236f3d3273ebeaf8a86a1649b22be26b647ba2969fcf463db36b"
+  },
+  "43-information_noise-trend-forecast-receipts.jsonl.gz": {
+    "original_jsonl_sha256": "6d53ef0b4182bd54657806fca2601c4652ce52dd43b2df199ef96fdb0227156c",
+    "gzip_sha256": "265ad76ab1f8850baf572b5f229e735e5c2ab140590e27fbc7552cf808b934ee"
+  }
+}
