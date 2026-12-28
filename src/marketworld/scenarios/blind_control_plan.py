@@ -98,6 +98,8 @@ def _fixed_entitlement() -> dict[str, Any]:
     return {
         "version": "bound-blind-equal-conditional-physical-fact-v1",
         "entrant": ENTRANT, "same_public_projection_protocol": True,
+        "arm_local_http_scope": "bearer-all-state-including-contract-history-feed-depth-status-v1",
+        "untrusted_process_isolation": "external-verified-no-operator-or-cross-arm-access-required",
         "shock_arms": ["A", "B", "R", "H"], "authorized_fact_origin_logical": 265,
         "conditional_entitlement": "one own fact at actual D6/r37 origin iff committed shock exists",
         "baseline_control": "H0 has no physical command, fact or announcement",
