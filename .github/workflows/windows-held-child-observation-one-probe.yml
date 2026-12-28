@@ -1,0 +1,125 @@
+# INERT TEXT TEMPLATE. Owner/root must explicitly approve exactly one hosted
+# Windows no-market native probe before placing under .github/workflows.
+name: Windows same-user held-child command-line observation only
+on:
+  push:
+    branches: [evidence/windows-held-child-observation-one-probe-v1]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  one-held-child:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Exact retained runtime and source preflight, no process/account
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = "$env:RUNNER_TEMP\mw-held-child-observation-v1"
+          if (Test-Path -LiteralPath $root) { throw "fresh fixture root required" }
+          New-Item -ItemType Directory $root | Out-Null
+          $phase = 'retained-artifact-download'
+          try {
+            $outer="$root\retained-portable-artifact.zip"
+            Invoke-WebRequest -Uri "https://api.github.com/repos/111ignore6/marketworld/actions/artifacts/18084405673/zip" -Headers @{Authorization="Bearer $env:GH_TOKEN";Accept="application/vnd.github+json"} -OutFile $outer
+            Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue
+            if ((Get-Item -LiteralPath $outer).Length -ne 50245617 -or (Get-FileHash -LiteralPath $outer -Algorithm SHA256).Hash.ToLowerInvariant() -ne "e3354ce2b0ae707c30691ea2cb1475d5b04367daa7d0440bdb9cb06fecf4bf26") { throw "retained outer archive differs" }
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $z=[IO.Compression.ZipFile]::OpenRead($outer)
+            try { if ($z.Entries.Count -ne 1 -or $z.Entries[0].FullName -ne "MarketWorld-Bound-Preview.zip") { throw "retained outer members differ" } } finally { $z.Dispose() }
+            Expand-Archive -LiteralPath $outer -DestinationPath "$root\retained"
+            $inner="$root\retained\MarketWorld-Bound-Preview.zip"
+            if ((Get-Item -LiteralPath $inner).Length -ne 50457290 -or (Get-FileHash -LiteralPath $inner -Algorithm SHA256).Hash.ToLowerInvariant() -ne "6dac13115fa52c590053c74535f7e7a69414dc44048f5771c7d4fab73414026a") { throw "retained inner differs" }
+            $phase='exact-package-bootstrap-runtime'
+            $boot="$root\bootstrap";New-Item -ItemType Directory $boot | Out-Null
+            $z=[IO.Compression.ZipFile]::OpenRead($inner)
+            try {
+              $member=$z.GetEntry('package-manifest.json')
+              if (-not $member) { throw "manifest absent" }
+              $manifestPath="$boot\package-manifest.json"
+              [IO.Compression.ZipFileExtensions]::ExtractToFile($member,$manifestPath,$false)
+              if ((Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256).Hash.ToLowerInvariant() -ne "69e6b2c2263fd6af1a3fe07134b1b6f83682b0c74e22499dd3374c18a211d1b6") { throw "manifest differs" }
+              $manifest=Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json -AsHashtable
+              if ($manifest.schema -ne 'marketworld-bound-preview-package-v1' -or $manifest.files.Count -ne 1049) { throw "manifest schema differs" }
+              $runtime=@($manifest.files.Keys | Where-Object { $_.StartsWith('participant-runtime/') })
+              if ($runtime.Count -ne 35) { throw "runtime manifest coverage differs" }
+              foreach ($name in $runtime) {
+                $rel=$name.Substring('participant-runtime/'.Length)
+                if ([IO.Path]::IsPathRooted($rel) -or $rel.Contains('\') -or $rel.Contains(':') -or @($rel.Split('/') | Where-Object { $_ -in @('','.','..') }).Count -ne 0) { throw "unsafe runtime member" }
+                $entry=$z.GetEntry($name);if (-not $entry) { throw "runtime member missing" }
+                $target=Join-Path "$boot\participant-runtime" ($rel.Replace('/','\'))
+                New-Item -ItemType Directory (Split-Path -Parent $target) -Force | Out-Null
+                [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$target,$false)
+                if ((Get-Item -LiteralPath $target).Length -ne $manifest.files[$name].bytes -or (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant() -ne $manifest.files[$name].sha256) { throw "runtime member bytes differ" }
+              }
+            } finally { $z.Dispose() }
+            $python="$boot\participant-runtime\python.exe"
+            if ((Get-FileHash -LiteralPath $python -Algorithm SHA256).Hash.ToLowerInvariant() -ne '4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a') { throw "interpreter differs" }
+            $phase='exact-research-source'
+            $p='docs/research/windows-native-no-market-launcher-probe-v1'
+            git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$root\source.zip" 'ba135b0bffa4a0f4ecb4deab8190641030a3b984' "$p/native_launcher.py.txt" "$p/native_windows_api.py.txt" "$p/fixture_worker.py.txt" "$p/source-lock.json"
+            if ($LASTEXITCODE -ne 0) { throw "pinned source archive failed" }
+            Expand-Archive -LiteralPath "$root\source.zip" -DestinationPath "$root\source"
+            $source="$root\source\$p";$lock="$source\source-lock.json"
+            if ((Get-FileHash -LiteralPath $lock -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'f28038a5f073ac1d130c8305f9f8ad9ad6c573c6b9964034f3f35c70a09ed28c') { throw "source lock differs" }
+            foreach ($f in @('native_launcher.py','native_windows_api.py','fixture_worker.py')) { Copy-Item -LiteralPath "$source\$f.txt" -Destination "$source\$f" }
+            $expected=@{'native_launcher.py'='79cf68238b73be6f6e95dfca589a452ed059693f10fe6dac2726c903eda44317';'native_windows_api.py'='6699ce42c9714999dc71b11b3528e88c7fb7a4dab455c735e06c7a372d31cdae';'fixture_worker.py'='843006ac9ef94936250e4f00f280a6cee26d6576270494736e15a763bd495f29'}
+            foreach ($f in $expected.Keys) { if ((Get-FileHash -LiteralPath "$source\$f" -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected[$f]) { throw "pinned native source differs" } }
+
+            $phase='exact-held-child-source'
+            $q='docs/research/windows-native-held-handle-observation-v1'
+            git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$root\held-source.zip" '329415d9a5e33fb70af1a5bbcac0fc70c560f5c1' "$q/held_child_probe.py.txt" "$q/observe_argv.py.txt" "$q/held-child-source-lock.json"
+            if ($LASTEXITCODE -ne 0) { throw "held source archive failed" }
+            Expand-Archive -LiteralPath "$root\held-source.zip" -DestinationPath "$root\held-source"
+            $held="$root\held-source\$q"
+            $heldLock="$held\held-child-source-lock.json"
+            if ((Get-FileHash -LiteralPath $heldLock -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'c98da9158da3fddadc8935405536426a82f8d0ea66a7523223c28eb2eaf6b652') { throw "held source lock differs" }
+            $heldExpected=@{'held_child_probe.py'='56f8eaf48c2f1bf11aa1eb134090b286c892aa39e8de3005f7477464584b6587';'observe_argv.py'='f0fd244acdbf4ee8638d868b243b0af583984dfcc306430ea5fc5951c1115d8e'}
+            foreach ($f in $heldExpected.Keys) {
+              Copy-Item -LiteralPath "$held\$f.txt" -Destination "$held\$f"
+              if ((Get-FileHash -LiteralPath "$held\$f" -Algorithm SHA256).Hash.ToLowerInvariant() -ne $heldExpected[$f]) { throw "pinned held source differs" }
+            }
+            New-Item -ItemType Directory "$root\fixture-parent" | Out-Null
+            @{status='preflight-green';market_started=$false;account_created=$false;source_commit='ba135b0bffa4a0f4ecb4deab8190641030a3b984';source_lock_sha256='f28038a5f073ac1d130c8305f9f8ad9ad6c573c6b9964034f3f35c70a09ed28c';portable_sha256='6dac13115fa52c590053c74535f7e7a69414dc44048f5771c7d4fab73414026a';manifest_sha256='69e6b2c2263fd6af1a3fe07134b1b6f83682b0c74e22499dd3374c18a211d1b6';runtime_members=35;held_source_commit='329415d9a5e33fb70af1a5bbcac0fc70c560f5c1';held_source_lock_sha256='c98da9158da3fddadc8935405536426a82f8d0ea66a7523223c28eb2eaf6b652'} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$root\safe-preflight.json"
+          } catch {
+            Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue
+            @{status='preflight-red';phase=$phase;market_started=$false;account_created=$false;exception_type=$_.Exception.GetType().Name} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$root\safe-preflight.json"
+            exit 1
+          }
+      - name: One same-user held-child observation only (no account or market)
+        shell: pwsh
+        timeout-minutes: 2
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$false
+          $root="$env:RUNNER_TEMP\mw-held-child-observation-v1"
+          $source="$root\source\docs/research/windows-native-no-market-launcher-probe-v1"
+          $held="$root\held-source\docs/research/windows-native-held-handle-observation-v1"
+          $python="$root\bootstrap\participant-runtime\python.exe"
+          $env:PATH="$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue
+          Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue
+          Remove-Item Env:PYTHONHOME -ErrorAction SilentlyContinue
+          & $python -I -B "$held\held_child_probe.py" --native-source "$source" --lock "$held\held-child-source-lock.json" --portable-zip "$root\retained\MarketWorld-Bound-Preview.zip" --fixture-parent "$root\fixture-parent" --output "$root\held-child-proof.json"
+          $code=$LASTEXITCODE
+          @{actual_supervisor_exit_code=$code;market_started=$false;account_created=$false;held_source_commit='329415d9a5e33fb70af1a5bbcac0fc70c560f5c1'} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$root\safe-held-child-exit.json"
+          if ($code -ne 0) { exit $code }
+          $proof=Get-Content -Raw -LiteralPath "$root\held-child-proof.json" | ConvertFrom-Json
+          if ($proof.status -ne 'green' -or $proof.actual_exit_code -ne 0 -or $proof.job_active_processes -ne 0 -or -not $proof.workspace_removed -or -not $proof.marker_absent_before_resume -or -not $proof.native_and_self_raw_equal -or -not $proof.native_and_self_argv_equal -or -not $proof.wrong_expected_rejected) { throw "held-child proof incomplete" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-held-child-observation-safe
+          path: |
+            ${{ runner.temp }}/mw-held-child-observation-v1/safe-preflight.json
+            ${{ runner.temp }}/mw-held-child-observation-v1/safe-held-child-exit.json
+            ${{ runner.temp }}/mw-held-child-observation-v1/held-child-proof.json
+          if-no-files-found: warn
+# No account creation, real market, seed/plan, private credentials, raw cmdline, paths, or logs uploaded.
