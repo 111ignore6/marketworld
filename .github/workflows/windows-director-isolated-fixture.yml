@@ -1,0 +1,35 @@
+name: Windows ephemeral independent identity fixture
+on:
+  workflow_dispatch:
+  push:
+    branches: ["experiment/director-windows-isolated-fixture-v1"]
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Exact source, install
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne "${{ github.sha }}") { throw 'Wrong source' }
+          if ((git rev-parse HEAD^) -ne "ccf1516b8df3931935d7a9fd90eb39aa0f21c2af") { throw 'Wrong parent' }
+          python -m pip install ".[dev,storage-next]"
+          if ($LASTEXITCODE) { throw 'Install failed' }
+      - name: Ephemeral standard-user isolated participant proof
+        shell: pwsh
+        run: |
+          tools/director_information/windows_isolated_fixture.ps1 -Report (Join-Path $env:RUNNER_TEMP 'isolated-proof.json')
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: isolated-participant-${{ github.sha }}
+          path: ${{ runner.temp }}/isolated-proof.json
+          if-no-files-found: warn
