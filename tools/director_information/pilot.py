@@ -162,7 +162,10 @@ class Director:
             )
             news = PublicNews(bid, body["headline"], True, body["industry"], body["signal_bps"])
         elif kind == "correction":
-            require(set(body) == keys | {"corrects_event_id"}, "wrong correction fields")
+            require(
+                set(body) == keys | {"corrects_event_id"},
+                "correction accepts corrects_event_id only; headline generated automatically",
+            )
             key = body["corrects_event_id"]
             require(isinstance(key, str), "wrong correction id")
             target = self.events.get(key)
@@ -219,7 +222,7 @@ class Director:
         self.boundary = True
 
 
-def host(d: Director) -> ThreadingHTTPServer:
+def host(d: Director, participant: Any = None) -> ThreadingHTTPServer:
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_: object) -> None:
             pass
@@ -238,8 +241,16 @@ def host(d: Director) -> ThreadingHTTPServer:
 
         def do_GET(self) -> None:
             with d.lock:
-                if self.path == "/public":
-                    self.response(200, d.projection())
+                if self.path == "/participant/state" and participant is not None:
+                    if not self.auth(d.entrant):
+                        self.response(403, {"error": "forbidden"})
+                        return
+                    self.response(200, participant.state())
+                elif self.path == "/public":
+                    self.response(
+                        200,
+                        participant.public_state() if participant is not None else d.projection(),
+                    )
                 elif self.path == "/entrant":
                     if not self.auth(d.entrant):
                         self.response(403, {"error": "forbidden"})
@@ -254,10 +265,11 @@ def host(d: Director) -> ThreadingHTTPServer:
                     self.response(404, {"error": "not found"})
 
         def do_POST(self) -> None:
-            if self.path != "/operator/events":
+            participant_action = self.path == "/participant/actions" and participant is not None
+            if self.path != "/operator/events" and not participant_action:
                 self.response(404, {"error": "not found"})
                 return
-            if not self.auth(d.operator):
+            if not self.auth(d.entrant if participant_action else d.operator):
                 self.response(403, {"error": "forbidden"})
                 return
             try:
@@ -274,11 +286,28 @@ def host(d: Director) -> ThreadingHTTPServer:
                     return out
 
                 body = json.loads(raw, object_pairs_hook=pairs)
-                with d.lock:
-                    result = d.schedule(body)
-                self.response(201, result)
-            except (ValueError, TypeError, KeyError, TimeoutError, UnicodeError):
-                self.response(409, {"error": "invalid event or boundary"})
+                if participant_action:
+                    status, result = participant.request(body)
+                    self.response(status, result)
+                else:
+                    with d.lock:
+                        result = d.schedule(body)
+                    self.response(201, result)
+            except ValueError as exc:
+                reason = "malformed JSON" if isinstance(exc, json.JSONDecodeError) else str(exc)
+                self.response(
+                    409,
+                    {"error": reason if participant is not None else "invalid event or boundary"},
+                )
+            except (TypeError, KeyError, TimeoutError, UnicodeError):
+                self.response(
+                    409,
+                    {
+                        "error": "malformed event"
+                        if participant is not None
+                        else "invalid event or boundary"
+                    },
+                )
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)

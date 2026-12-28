@@ -27,3 +27,31 @@ At seed 42 private hold matched baseline exactly, private reaction traded F01 10
 
 ## Gaps exposed by actual operator workflow
 The state/revision CAS makes a stale form fail rather than inject at an unintended boundary, but forces operator to refresh then submit; a GUI needs state freshness, explicit effect/release previews and a clear rejection reason (current 409 is deliberately generic). CLI JSON is cumbersome and requires separate credentials; no journal reader UI, actual multi-entrant contest, scoped background-role feed, durable resume, or independent participant transport. Direct user manual sessions are unranked, and broad private truth delivery needs verified macro truth rather than operator free text. Scope is a partial reference-history pilot, no real-time performance qualification. The separate director journal contract and physical economic path must be reviewed together before integration.
+
+## Follow-up: actual manual participant actions (separate research version)
+
+Original PR38 is frozen and its interactive mode is **observe/hold only**. This follow-up adds a different executable:
+\`\`\`
+python tools/director_information/participant_pilot.py director-trading-example --seconds 30
+\`\`\`
+This is an eight-step actual market with an explicit operator/participant input period after each background update; it is **not** the 5-second official cadence. Increase the per-window seconds up to 120 for manual experimentation. Separate role credentials from the launch console into separate shell environments. On the participant shell:
+\`\`\`
+python tools/director_information/client.py http://127.0.0.1:PORT participant-state
+\`\`\`
+This is the complete current scoped snapshot: latest released public world/reference information, live current market quotes, own available/reserved cash and positions, own open orders and up to 16 recent own execution receipts, director messages delivered to this recipient. \`best_bid\` and \`best_ask\` are [price_ticks, first FIFO order's remaining quantity], **not aggregated level depth**. They are null if there is no quote. References are not executions. Fee 5 bps, 1-share unit. Public observer gets quotes/public world and public director messages only, never own account/receipt or targeted private rumor. Truth remains only a verified previously observed reference, not a secret future macro fact.
+
+Copy exact current \`tick\` and \`revision\` from \`participant-state\`, not a previous tick or future quote. Select an observable symbol/side/limit/quantity. Examples (illustrative tick/revision/price; use the actual snapshot):
+\`\`\`
+python tools/director_information/client.py http://127.0.0.1:PORT action --action-json '{"action_id":"buy-1","kind":"submit","expected_tick":3,"expected_revision":473,"order_id":"my-buy","symbol":"F01","side":"buy","limit_ticks":1363,"quantity":10}'
+python tools/director_information/client.py http://127.0.0.1:PORT action --action-json '{"action_id":"cancel-1","kind":"cancel","expected_tick":3,"expected_revision":474,"order_id":"my-buy"}'
+python tools/director_information/client.py http://127.0.0.1:PORT action --action-json '{"action_id":"done-3","kind":"hold","expected_tick":3,"expected_revision":475}'
+\`\`\`
+For cancellation, the order must still be live and visible in own_orders. If filled, choose a different live order or do not cancel. Hold means **explicitly finish this boundary with no additional orders**, even if earlier orders were submitted. It is not equivalent to no request/late request; the journal retains these distinctions. Every action ID is immutable. The exact same body and action ID returns the original receipt, including after revision changes; altering body under a consumed ID fails. A stale tick/revision sends 409 and never reprices or retries automatically. Refresh and choose a new action ID for a newly reasoned order. A 503 pending receipt means retry exactly the same ID/body; do not create a second order. HTTP 200 for submit/cancel is a transport response with an actual engine receipt; check receipt.accepted and receipt.trades. The returned remaining_quantity is based on the actual post-action own-order lookup, not a fabricated fill. Process failures are not treated as a hold.
+
+For operators, use the same operator state/event commands above. A correction must use **exactly** this typed payload, no headline or arbitrary truth:
+\`\`\`json
+{"event_id":"director-retract-1","kind":"correction","audience":"entrant:entrant","industry":"materials","release_tick":5,"expected_tick":4,"expected_revision":844,"corrects_event_id":"director-supply-note"}
+\`\`\`
+The expected revision is illustrative; use the current operator state, which changes when actual participant orders execute. The correction headline is generated from the target. If the original was public, choose public; do not broaden a private correction to public. Target must already have been released and not previously corrected. The first PR38 user tried an extra headline and received opaque 409, while exact fields accepted; the new typed error explains required schema. If a boundary changed, refresh and decide deliberately whether the event remains appropriate, then submit a fresh current expected tick/revision for a future tick.
+
+\`python tools/director_information/participant_acceptance.py OUTPUT\` uses separately launched documented CLI processes, public quote/account and information state to create real limit orders/cancel/hold, and independently regenerates the offline journal and market from the committed commands. It does not invoke a model or give an official rank. The market owner thread executes actions after background matching and only within the current explicit input period, and all requests use separate scoped transport. No async production integration, multi-entrant support, protected process isolation or atomic crash resume. Result/replay is partial and unranked. Operator and participant capability separation is protocol-scoped; the trusted operator who launched the pilot receives both initial credentials, must distribute only the correct role's token.
