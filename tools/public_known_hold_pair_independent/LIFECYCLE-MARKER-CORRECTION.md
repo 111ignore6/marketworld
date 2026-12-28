@@ -1,0 +1,11 @@
+# Exact lifecycle marker correction (source-only)
+
+Independent audit of exact f1733 actual host found that the earlier tightened pure layer had two possible false negatives before any market: SQLite lifecycle advance has accepted/participant/action NULL, and open_hybrid_manager may emit a checkpoint_created marker immediately after a committed advance, including terminal. Actual source `src/marketworld/participants/service.py:RunManager.advance_run,_maybe_checkpoint_after_advance,checkpoint_run` and `src/marketworld/storage/sqlite.py:SQLiteStore.record_checkpoint`; authoritative full recovery checks checkpoint chain/content. The corrected pure layer uses the actual lifecycle shape: accepted/participant/action null, actual until_tick/max_events, response current_tick/status; optional immediate checkpoint at same tick with actual marker base-sequence/hash anchored to immediately prior advance, no trade, state hash/size and response identity, no checkpoint after a formal post-background cut; terminal only one actual advance and at most one such following marker. All original invalid submit/cancel/trade/late/prefix/reference/target guards unchanged. Synthetic fixtures now model real lifecycle shape, not accepted=True pseudo-advance. Positive marker before formal capture plus optional terminal marker accepted; fake accepted flag, wrong base, duplicate terminal marker, late marker, marker trade rejected. Exact actual engine source, seed, fee, policy, target weights and horizons unchanged.
+
+13 local pure focused tests passed; actual no-market CLI output guard retained from b4042b89. None are actual market results. Prior independent actual-like contradictory fixtures remain archived in 61c563339b9151910278019367da492b0dcab9a1. This supersedes all prior external verifier/metrics hash pairs before precommit.
+
+Final exact external frozen bytes:
+- metrics SHA256 72b23955ef336167e39181b87328d5b7dad46dde28adc215e92e9f88c702a770
+- verifier SHA256 2ba88b5efaea90ab69f8aede64e6e13e8a821ce2986e01cdde8fed935481712a
+- metrics test SHA256 952c54178fc97812d400e9f14966a01f1b7cb76898b7b8ff160311a5d35b8700
+- verifier test SHA256 0e1a7ab50d8ba1928d8fff73d67db5f212adf871534ef32322fc2c798773b2ee
