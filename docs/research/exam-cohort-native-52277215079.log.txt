@@ -1,0 +1,408 @@
+﻿2026-12-28T10:36:26.1491010Z Current runner version: '2.338.2'
+2026-12-28T10:36:26.1529575Z ##[group]Runner Image Provisioner
+2026-12-28T10:36:26.1530834Z Hosted Compute Agent
+2026-12-28T10:36:26.1531657Z Version: 20261207.648
+2026-12-28T10:36:26.1532519Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+2026-12-28T10:36:26.1533592Z Build Date: 2026-12-07T12:11:09Z
+2026-12-28T10:36:26.1534564Z Worker ID: {51bd80bf-2ef6-43e0-b7ba-b36e0a498178}
+2026-12-28T10:36:26.1535568Z Region: southcentralus
+2026-12-28T10:36:26.1536462Z Cloud: Azure
+2026-12-28T10:36:26.1537319Z ##[endgroup]
+2026-12-28T10:36:26.1539190Z ##[group]Operating System
+2026-12-28T10:36:26.1540146Z Microsoft Windows Server 2025
+2026-12-28T10:36:26.1541628Z 10.0.26100
+2026-12-28T10:36:26.1542384Z Datacenter
+2026-12-28T10:36:26.1543159Z ##[endgroup]
+2026-12-28T10:36:26.1543944Z ##[group]Runner Image
+2026-12-28T10:36:26.1544804Z Image: windows-2025-vs2026
+2026-12-28T10:36:26.1545673Z Version: 20261213.340.1
+2026-12-28T10:36:26.1548141Z Included Software: https://github.com/actions/runner-images/blob/win25-vs2026/20261213.340/images/windows/Windows2025-VS2026-Readme.md
+2026-12-28T10:36:26.1550773Z Image Release: https://github.com/actions/runner-images/releases/tag/win25-vs2026%2F20261213.340
+2026-12-28T10:36:26.1552332Z ##[endgroup]
+2026-12-28T10:36:26.1554030Z ##[group]GITHUB_TOKEN Permissions
+2026-12-28T10:36:26.1556390Z Contents: read
+2026-12-28T10:36:26.1557293Z Metadata: read
+2026-12-28T10:36:26.1558116Z ##[endgroup]
+2026-12-28T10:36:26.1560948Z Secret source: Actions
+2026-12-28T10:36:26.1562670Z Cache mode: write
+2026-12-28T10:36:26.1563794Z Prepare workflow directory
+2026-12-28T10:36:26.1999428Z Prepare all required actions
+2026-12-28T10:36:26.2098610Z Getting action download info
+2026-12-28T10:36:26.5473756Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-28T10:36:26.6747626Z Download action repository 'actions/setup-python@v5' (SHA:a26af69be951a213d495a4c3e4e4022e16d87065)
+2026-12-28T10:36:26.9574196Z Complete job name: cohort
+2026-12-28T10:36:27.1028277Z ##[group]Run actions/checkout@v4
+2026-12-28T10:36:27.1029501Z with:
+2026-12-28T10:36:27.1030009Z   repository: 111ignore6/marketworld
+2026-12-28T10:36:27.1034569Z   token: ***
+2026-12-28T10:36:27.1034996Z   ssh-strict: true
+2026-12-28T10:36:27.1035431Z   ssh-user: git
+2026-12-28T10:36:27.1035887Z   persist-credentials: true
+2026-12-28T10:36:27.1036358Z   clean: true
+2026-12-28T10:36:27.1036794Z   sparse-checkout-cone-mode: true
+2026-12-28T10:36:27.1037308Z   fetch-depth: 1
+2026-12-28T10:36:27.1037727Z   fetch-tags: false
+2026-12-28T10:36:27.1038167Z   show-progress: true
+2026-12-28T10:36:27.1038687Z   lfs: false
+2026-12-28T10:36:27.1039094Z   submodules: false
+2026-12-28T10:36:27.1039535Z   set-safe-directory: true
+2026-12-28T10:36:27.1040034Z   allow-unsafe-pr-checkout: false
+2026-12-28T10:36:27.1040804Z ##[endgroup]
+2026-12-28T10:36:27.2637933Z Syncing repository: 111ignore6/marketworld
+2026-12-28T10:36:27.2639877Z ##[group]Getting Git version info
+2026-12-28T10:36:27.2640673Z Working directory is 'D:\a\marketworld\marketworld'
+2026-12-28T10:36:27.3361871Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-28T10:36:27.6274195Z git version 2.56.1.windows.2
+2026-12-28T10:36:27.6323249Z ##[endgroup]
+2026-12-28T10:36:27.6344152Z Temporarily overriding HOME='D:\a\_temp\1d40072f-e879-4bee-8ab0-55f70ea5b17c' before making global git config changes
+2026-12-28T10:36:27.6346317Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-28T10:36:27.6355740Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\marketworld\marketworld
+2026-12-28T10:36:27.7002146Z Deleting the contents of 'D:\a\marketworld\marketworld'
+2026-12-28T10:36:27.7008280Z ##[group]Initializing the repository
+2026-12-28T10:36:27.7019405Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\marketworld\marketworld
+2026-12-28T10:36:27.7832593Z Initialized empty Git repository in D:/a/marketworld/marketworld/.git/
+2026-12-28T10:36:27.7883194Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/111ignore6/marketworld
+2026-12-28T10:36:27.8685986Z ##[endgroup]
+2026-12-28T10:36:27.8687373Z ##[group]Disabling automatic garbage collection
+2026-12-28T10:36:27.8694785Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+2026-12-28T10:36:27.9066322Z ##[endgroup]
+2026-12-28T10:36:27.9068044Z ##[group]Setting up auth
+2026-12-28T10:36:27.9069907Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-28T10:36:27.9443890Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-28T10:36:29.3644358Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-28T10:36:29.4062498Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-28T10:36:29.9403019Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-28T10:36:29.9804839Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-28T10:36:30.5488458Z [command]"C:\Program Files\Git\bin\git.exe" config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+2026-12-28T10:36:30.5865075Z ##[endgroup]
+2026-12-28T10:36:30.5865638Z ##[group]Fetching the repository
+2026-12-28T10:36:30.5886027Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +af593f84e3733fb99f8c0582523518293d1cf5fd:refs/remotes/origin/evidence/exam-cohort-registry-research-v1
+2026-12-28T10:36:32.4415663Z From https://github.com/111ignore6/marketworld
+2026-12-28T10:36:32.4416736Z  * [new ref]         af593f84e3733fb99f8c0582523518293d1cf5fd -> origin/evidence/exam-cohort-registry-research-v1
+2026-12-28T10:36:32.4460277Z ##[endgroup]
+2026-12-28T10:36:32.4460899Z ##[group]Determining the checkout info
+2026-12-28T10:36:32.4463617Z ##[endgroup]
+2026-12-28T10:36:32.4473926Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+2026-12-28T10:36:32.4999158Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+2026-12-28T10:36:32.5379506Z ##[group]Checking out the ref
+2026-12-28T10:36:32.5389840Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B evidence/exam-cohort-registry-research-v1 refs/remotes/origin/evidence/exam-cohort-registry-research-v1
+2026-12-28T10:36:32.8856854Z Switched to a new branch 'evidence/exam-cohort-registry-research-v1'
+2026-12-28T10:36:32.8914995Z branch 'evidence/exam-cohort-registry-research-v1' set up to track 'origin/evidence/exam-cohort-registry-research-v1'.
+2026-12-28T10:36:32.8972164Z ##[endgroup]
+2026-12-28T10:36:32.9448473Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+2026-12-28T10:36:32.9792274Z af593f84e3733fb99f8c0582523518293d1cf5fd
+2026-12-28T10:36:33.0339183Z ##[group]Run actions/checkout@v4
+2026-12-28T10:36:33.0339565Z with:
+2026-12-28T10:36:33.0339785Z   ref: f516b1805401a6e2ae4f43676f887b4afdbdd415
+2026-12-28T10:36:33.0340074Z   path: engine
+2026-12-28T10:36:33.0340274Z   repository: 111ignore6/marketworld
+2026-12-28T10:36:33.0343095Z   token: ***
+2026-12-28T10:36:33.0343294Z   ssh-strict: true
+2026-12-28T10:36:33.0343512Z   ssh-user: git
+2026-12-28T10:36:33.0343745Z   persist-credentials: true
+2026-12-28T10:36:33.0343956Z   clean: true
+2026-12-28T10:36:33.0344156Z   sparse-checkout-cone-mode: true
+2026-12-28T10:36:33.0344396Z   fetch-depth: 1
+2026-12-28T10:36:33.0345422Z   fetch-tags: false
+2026-12-28T10:36:33.0345618Z   show-progress: true
+2026-12-28T10:36:33.0345809Z   lfs: false
+2026-12-28T10:36:33.0345984Z   submodules: false
+2026-12-28T10:36:33.0346173Z   set-safe-directory: true
+2026-12-28T10:36:33.0346400Z   allow-unsafe-pr-checkout: false
+2026-12-28T10:36:33.0346638Z ##[endgroup]
+2026-12-28T10:36:33.1554376Z Syncing repository: 111ignore6/marketworld
+2026-12-28T10:36:33.1561057Z ##[group]Getting Git version info
+2026-12-28T10:36:33.1561875Z Working directory is 'D:\a\marketworld\marketworld\engine'
+2026-12-28T10:36:33.2198699Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-28T10:36:33.2553532Z git version 2.56.1.windows.2
+2026-12-28T10:36:33.2602808Z ##[endgroup]
+2026-12-28T10:36:33.2621501Z Temporarily overriding HOME='D:\a\_temp\1eac5948-e844-4b74-b1dd-7f6795fed33f' before making global git config changes
+2026-12-28T10:36:33.2622543Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-28T10:36:33.2631707Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\marketworld\marketworld\engine
+2026-12-28T10:36:33.3010416Z ##[group]Initializing the repository
+2026-12-28T10:36:33.3020652Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\marketworld\marketworld\engine
+2026-12-28T10:36:33.3537486Z Initialized empty Git repository in D:/a/marketworld/marketworld/engine/.git/
+2026-12-28T10:36:33.3600796Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/111ignore6/marketworld
+2026-12-28T10:36:33.4016462Z ##[endgroup]
+2026-12-28T10:36:33.4016900Z ##[group]Disabling automatic garbage collection
+2026-12-28T10:36:33.4027897Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+2026-12-28T10:36:33.4414300Z ##[endgroup]
+2026-12-28T10:36:33.4414768Z ##[group]Setting up auth
+2026-12-28T10:36:33.4426852Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-28T10:36:33.4813924Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-28T10:36:34.1213756Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-28T10:36:34.1608160Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-28T10:36:34.7530139Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-28T10:36:34.7922552Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-28T10:36:35.3633990Z [command]"C:\Program Files\Git\bin\git.exe" config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+2026-12-28T10:36:35.4035264Z ##[endgroup]
+2026-12-28T10:36:35.4035879Z ##[group]Fetching the repository
+2026-12-28T10:36:35.4051788Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin f516b1805401a6e2ae4f43676f887b4afdbdd415
+2026-12-28T10:36:36.4941495Z From https://github.com/111ignore6/marketworld
+2026-12-28T10:36:36.4942199Z  * branch            f516b1805401a6e2ae4f43676f887b4afdbdd415 -> FETCH_HEAD
+2026-12-28T10:36:36.4992152Z ##[endgroup]
+2026-12-28T10:36:36.4992766Z ##[group]Determining the checkout info
+2026-12-28T10:36:36.4995353Z ##[endgroup]
+2026-12-28T10:36:36.5006699Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+2026-12-28T10:36:36.5434908Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+2026-12-28T10:36:36.5807700Z ##[group]Checking out the ref
+2026-12-28T10:36:36.5817798Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force f516b1805401a6e2ae4f43676f887b4afdbdd415
+2026-12-28T10:36:36.9068569Z Note: switching to 'f516b1805401a6e2ae4f43676f887b4afdbdd415'.
+2026-12-28T10:36:36.9069056Z 
+2026-12-28T10:36:36.9069400Z You are in 'detached HEAD' state. You can look around, make experimental
+2026-12-28T10:36:36.9070130Z changes and commit them, and you can discard any commits you make in this
+2026-12-28T10:36:36.9070874Z state without impacting any branches by switching back to a branch.
+2026-12-28T10:36:36.9071268Z 
+2026-12-28T10:36:36.9071515Z If you want to create a new branch to retain commits you create, you may
+2026-12-28T10:36:36.9071963Z do so (now or later) by using -c with the switch command. Example:
+2026-12-28T10:36:36.9072211Z 
+2026-12-28T10:36:36.9072343Z   git switch -c <new-branch-name>
+2026-12-28T10:36:36.9072523Z 
+2026-12-28T10:36:36.9072616Z Or undo this operation with:
+2026-12-28T10:36:36.9072784Z 
+2026-12-28T10:36:36.9072862Z   git switch -
+2026-12-28T10:36:36.9072991Z 
+2026-12-28T10:36:36.9073191Z Turn off this advice by setting config variable advice.detachedHead to false
+2026-12-28T10:36:36.9073484Z 
+2026-12-28T10:36:36.9073800Z HEAD is now at f516b18 research: use high-resolution native monotonic perf counter and strict live response gate
+2026-12-28T10:36:36.9143356Z ##[endgroup]
+2026-12-28T10:36:36.9552196Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+2026-12-28T10:36:36.9888874Z f516b1805401a6e2ae4f43676f887b4afdbdd415
+2026-12-28T10:36:37.0308700Z ##[group]Run actions/setup-python@v5
+2026-12-28T10:36:37.0309045Z with:
+2026-12-28T10:36:37.0309252Z   python-version: 3.12
+2026-12-28T10:36:37.0309480Z   check-latest: false
+2026-12-28T10:36:37.0312193Z   token: ***
+2026-12-28T10:36:37.0312404Z   update-environment: true
+2026-12-28T10:36:37.0312657Z   allow-prereleases: false
+2026-12-28T10:36:37.0312896Z   freethreaded: false
+2026-12-28T10:36:37.0313125Z ##[endgroup]
+2026-12-28T10:36:37.2118318Z ##[group]Installed versions
+2026-12-28T10:36:37.2246567Z (node:8528) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-28T10:36:37.2247288Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-28T10:36:37.2248873Z Successfully set up CPython (3.12.10)
+2026-12-28T10:36:37.2249672Z ##[endgroup]
+2026-12-28T10:36:37.2601987Z ##[group]Run Copy-Item src/marketworld/evaluation/cohort_research.py engine/src/marketworld/evaluation/
+2026-12-28T10:36:37.2603183Z [36;1mCopy-Item src/marketworld/evaluation/cohort_research.py engine/src/marketworld/evaluation/[0m
+2026-12-28T10:36:37.2603881Z [36;1mCopy-Item src/marketworld/evaluation/exam_registry_research.py engine/src/marketworld/evaluation/[0m
+2026-12-28T10:36:37.2604415Z [36;1mCopy-Item tests/test_cohort_research.py engine/tests/[0m
+2026-12-28T10:36:37.2604814Z [36;1mCopy-Item tests/test_exam_registry_research.py engine/tests/[0m
+2026-12-28T10:36:37.2605203Z [36;1mpython -m pip install -e "engine[dev]"[0m
+2026-12-28T10:36:37.3150951Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-28T10:36:37.3151319Z env:
+2026-12-28T10:36:37.3151598Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T10:36:37.3152083Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-12-28T10:36:37.3152594Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T10:36:37.3152981Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T10:36:37.3153347Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T10:36:37.3153637Z ##[endgroup]
+2026-12-28T10:36:42.8346653Z Obtaining file:///D:/a/marketworld/marketworld/engine
+2026-12-28T10:36:42.8415300Z   Installing build dependencies: started
+2026-12-28T10:36:45.9377985Z   Installing build dependencies: finished with status 'done'
+2026-12-28T10:36:45.9393157Z   Checking if build backend supports build_editable: started
+2026-12-28T10:36:46.0030088Z   Checking if build backend supports build_editable: finished with status 'done'
+2026-12-28T10:36:46.0053706Z   Getting requirements to build editable: started
+2026-12-28T10:36:46.2958828Z   Getting requirements to build editable: finished with status 'done'
+2026-12-28T10:36:46.2985494Z   Installing backend dependencies: started
+2026-12-28T10:36:48.0998958Z   Installing backend dependencies: finished with status 'done'
+2026-12-28T10:36:48.1019387Z   Preparing editable metadata (pyproject.toml): started
+2026-12-28T10:36:48.6131403Z   Preparing editable metadata (pyproject.toml): finished with status 'done'
+2026-12-28T10:36:48.9525216Z Collecting fastapi<1,>=0.115 (from marketworld==0.1.0)
+2026-12-28T10:36:49.1845303Z   Downloading fastapi-0.169.1-py3-none-any.whl.metadata (27 kB)
+2026-12-28T10:36:49.3828660Z Collecting pydantic<3,>=2.8 (from marketworld==0.1.0)
+2026-12-28T10:36:49.4025123Z   Downloading pydantic-2.14.4-py3-none-any.whl.metadata (143 kB)
+2026-12-28T10:36:49.5127014Z Collecting uvicorn<1,>=0.30 (from uvicorn[standard]<1,>=0.30->marketworld==0.1.0)
+2026-12-28T10:36:49.5288279Z   Downloading uvicorn-0.58.0-py3-none-any.whl.metadata (6.8 kB)
+2026-12-28T10:36:49.6638830Z Collecting zstandard<1,>=0.23 (from marketworld==0.1.0)
+2026-12-28T10:36:49.6818669Z   Downloading zstandard-0.26.0-cp312-cp312-win_amd64.whl.metadata (3.1 kB)
+2026-12-28T10:36:49.7356309Z Collecting httpx<1,>=0.27 (from marketworld==0.1.0)
+2026-12-28T10:36:49.7522147Z   Downloading httpx-0.29.0-py3-none-any.whl.metadata (7.1 kB)
+2026-12-28T10:36:49.8923907Z Collecting mypy<2,>=1.11 (from marketworld==0.1.0)
+2026-12-28T10:36:49.9141914Z   Downloading mypy-1.20.2-cp312-cp312-win_amd64.whl.metadata (2.4 kB)
+2026-12-28T10:36:49.9815360Z Collecting pytest<9,>=8.3 (from marketworld==0.1.0)
+2026-12-28T10:36:49.9975837Z   Downloading pytest-8.4.2-py3-none-any.whl.metadata (7.7 kB)
+2026-12-28T10:36:50.3529428Z Collecting ruff<1,>=0.6 (from marketworld==0.1.0)
+2026-12-28T10:36:50.3693399Z   Downloading ruff-0.17.8-py3-none-win_amd64.whl.metadata (21 kB)
+2026-12-28T10:36:50.4263186Z Collecting starlette>=1.6.0 (from fastapi<1,>=0.115->marketworld==0.1.0)
+2026-12-28T10:36:50.4425667Z   Downloading starlette-1.11.2-py3-none-any.whl.metadata (6.8 kB)
+2026-12-28T10:36:50.4975015Z Collecting anyio>=4.1.0 (from fastapi<1,>=0.115->marketworld==0.1.0)
+2026-12-28T10:36:50.5138955Z   Downloading anyio-4.16.0-py3-none-any.whl.metadata (4.7 kB)
+2026-12-28T10:36:50.5646716Z Collecting typing-extensions>=4.13.0 (from fastapi<1,>=0.115->marketworld==0.1.0)
+2026-12-28T10:36:50.6006654Z   Downloading typing_extensions-4.16.0-py3-none-any.whl.metadata (3.3 kB)
+2026-12-28T10:36:50.6488684Z Collecting typing-inspection>=0.4.2 (from fastapi<1,>=0.115->marketworld==0.1.0)
+2026-12-28T10:36:50.6650748Z   Downloading typing_inspection-0.4.5-py3-none-any.whl.metadata (2.6 kB)
+2026-12-28T10:36:50.7087050Z Collecting annotated-doc>=0.0.2 (from fastapi<1,>=0.115->marketworld==0.1.0)
+2026-12-28T10:36:50.7248584Z   Downloading annotated_doc-0.0.7-py3-none-any.whl.metadata (6.4 kB)
+2026-12-28T10:36:50.7824898Z Collecting opentelemetry-api>=1.44.0 (from fastapi<1,>=0.115->marketworld==0.1.0)
+2026-12-28T10:36:50.7988520Z   Downloading opentelemetry_api-1.46.2-py3-none-any.whl.metadata (1.5 kB)
+2026-12-28T10:36:50.8509313Z Collecting certifi (from httpx<1,>=0.27->marketworld==0.1.0)
+2026-12-28T10:36:50.8671430Z   Downloading certifi-2026.11.20-py3-none-any.whl.metadata (2.5 kB)
+2026-12-28T10:36:50.9250540Z Collecting httpcore==1.* (from httpx<1,>=0.27->marketworld==0.1.0)
+2026-12-28T10:36:50.9447474Z   Downloading httpcore-1.0.9-py3-none-any.whl.metadata (21 kB)
+2026-12-28T10:36:51.0022936Z Collecting idna (from httpx<1,>=0.27->marketworld==0.1.0)
+2026-12-28T10:36:51.0187639Z   Downloading idna-3.22-py3-none-any.whl.metadata (7.2 kB)
+2026-12-28T10:36:51.0671545Z Collecting h11>=0.16 (from httpcore==1.*->httpx<1,>=0.27->marketworld==0.1.0)
+2026-12-28T10:36:51.0831429Z   Downloading h11-0.16.0-py3-none-any.whl.metadata (8.3 kB)
+2026-12-28T10:36:51.1306845Z Collecting mypy_extensions>=1.0.0 (from mypy<2,>=1.11->marketworld==0.1.0)
+2026-12-28T10:36:51.1875715Z   Downloading mypy_extensions-1.2.0-py3-none-any.whl.metadata (1.1 kB)
+2026-12-28T10:36:51.2100790Z Collecting pathspec>=1.0.0 (from mypy<2,>=1.11->marketworld==0.1.0)
+2026-12-28T10:36:51.2125126Z   Using cached pathspec-1.1.1-py3-none-any.whl.metadata (14 kB)
+2026-12-28T10:36:51.3628642Z Collecting librt>=0.8.0 (from mypy<2,>=1.11->marketworld==0.1.0)
+2026-12-28T10:36:51.3798687Z   Downloading librt-0.17.0-cp312-cp312-win_amd64.whl.metadata (1.4 kB)
+2026-12-28T10:36:51.4306318Z Collecting annotated-types>=0.6.0 (from pydantic<3,>=2.8->marketworld==0.1.0)
+2026-12-28T10:36:51.4467994Z   Downloading annotated_types-0.9.0-py3-none-any.whl.metadata (15 kB)
+2026-12-28T10:36:52.2470299Z Collecting pydantic-core==2.50.5 (from pydantic<3,>=2.8->marketworld==0.1.0)
+2026-12-28T10:36:52.2634988Z   Downloading pydantic_core-2.50.5-cp312-cp312-win_amd64.whl.metadata (6.7 kB)
+2026-12-28T10:36:52.2858813Z Requirement already satisfied: colorama>=0.4 in C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages (from pytest<9,>=8.3->marketworld==0.1.0) (0.4.6)
+2026-12-28T10:36:52.3992951Z Collecting iniconfig>=1 (from pytest<9,>=8.3->marketworld==0.1.0)
+2026-12-28T10:36:52.4172079Z   Downloading iniconfig-2.3.1-py3-none-any.whl.metadata (2.8 kB)
+2026-12-28T10:36:52.4562352Z Requirement already satisfied: packaging>=20 in C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages (from pytest<9,>=8.3->marketworld==0.1.0) (26.4)
+2026-12-28T10:36:52.4569316Z Collecting pluggy<2,>=1.5 (from pytest<9,>=8.3->marketworld==0.1.0)
+2026-12-28T10:36:52.4577252Z   Using cached pluggy-1.7.0-py3-none-any.whl.metadata (5.0 kB)
+2026-12-28T10:36:52.5336514Z Collecting pygments>=2.7.2 (from pytest<9,>=8.3->marketworld==0.1.0)
+2026-12-28T10:36:52.7804313Z   Downloading pygments-2.21.1-py3-none-any.whl.metadata (2.5 kB)
+2026-12-28T10:36:52.8470503Z Requirement already satisfied: click>=7.0 in C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages (from uvicorn<1,>=0.30->uvicorn[standard]<1,>=0.30->marketworld==0.1.0) (8.5.1)
+2026-12-28T10:36:52.9202263Z Collecting httptools>=0.8.0 (from uvicorn[standard]<1,>=0.30->marketworld==0.1.0)
+2026-12-28T10:36:52.9376860Z   Downloading httptools-0.9.0-cp312-cp312-win_amd64.whl.metadata (3.7 kB)
+2026-12-28T10:36:53.0915410Z Collecting python-dotenv>=0.13 (from uvicorn[standard]<1,>=0.30->marketworld==0.1.0)
+2026-12-28T10:36:53.1024108Z   Downloading python_dotenv-1.2.5-py3-none-any.whl.metadata (33 kB)
+2026-12-28T10:36:53.2135132Z Collecting pyyaml>=5.1 (from uvicorn[standard]<1,>=0.30->marketworld==0.1.0)
+2026-12-28T10:36:53.2306345Z   Downloading pyyaml-6.0.5-cp312-cp312-win_amd64.whl.metadata (2.4 kB)
+2026-12-28T10:36:53.5006641Z Collecting watchfiles>=0.20 (from uvicorn[standard]<1,>=0.30->marketworld==0.1.0)
+2026-12-28T10:36:53.5172769Z   Downloading watchfiles-1.3.0-cp310-abi3-win_amd64.whl.metadata (5.0 kB)
+2026-12-28T10:36:54.7221377Z Collecting websockets>=13.0 (from uvicorn[standard]<1,>=0.30->marketworld==0.1.0)
+2026-12-28T10:36:54.7429038Z   Downloading websockets-17.4-cp312-cp312-win_amd64.whl.metadata (6.5 kB)
+2026-12-28T10:36:54.8505290Z Downloading fastapi-0.169.1-py3-none-any.whl (169 kB)
+2026-12-28T10:36:54.9258124Z Downloading httpx-0.29.0-py3-none-any.whl (73 kB)
+2026-12-28T10:36:54.9831056Z Downloading httpcore-1.0.9-py3-none-any.whl (78 kB)
+2026-12-28T10:36:55.0377159Z Downloading mypy-1.20.2-cp312-cp312-win_amd64.whl (10.9 MB)
+2026-12-28T10:36:55.6672621Z    ---------------------------------------- 10.9/10.9 MB 17.5 MB/s  0:00:00
+2026-12-28T10:36:55.6833083Z Downloading pydantic-2.14.4-py3-none-any.whl (494 kB)
+2026-12-28T10:36:55.7447600Z Downloading pydantic_core-2.50.5-cp312-cp312-win_amd64.whl (2.3 MB)
+2026-12-28T10:36:55.8048418Z    ---------------------------------------- 2.3/2.3 MB 31.9 MB/s  0:00:00
+2026-12-28T10:36:55.8207732Z Downloading pytest-8.4.2-py3-none-any.whl (365 kB)
+2026-12-28T10:36:55.8425569Z Using cached pluggy-1.7.0-py3-none-any.whl (27 kB)
+2026-12-28T10:36:55.8586000Z Downloading ruff-0.17.8-py3-none-win_amd64.whl (10.5 MB)
+2026-12-28T10:36:56.0343682Z    ---------------------------------------- 10.5/10.5 MB 59.5 MB/s  0:00:00
+2026-12-28T10:36:56.0506863Z Downloading uvicorn-0.58.0-py3-none-any.whl (89 kB)
+2026-12-28T10:36:56.0832401Z Downloading zstandard-0.26.0-cp312-cp312-win_amd64.whl (541 kB)
+2026-12-28T10:36:56.1064394Z    ---------------------------------------- 541.8/541.8 kB 18.6 MB/s  0:00:00
+2026-12-28T10:36:56.1224484Z Downloading annotated_doc-0.0.7-py3-none-any.whl (5.3 kB)
+2026-12-28T10:36:56.1499970Z Downloading annotated_types-0.9.0-py3-none-any.whl (13 kB)
+2026-12-28T10:36:56.1785912Z Downloading anyio-4.16.0-py3-none-any.whl (134 kB)
+2026-12-28T10:36:56.2141950Z Downloading h11-0.16.0-py3-none-any.whl (37 kB)
+2026-12-28T10:36:56.2479844Z Downloading httptools-0.9.0-cp312-cp312-win_amd64.whl (92 kB)
+2026-12-28T10:36:56.2777037Z Downloading idna-3.22-py3-none-any.whl (70 kB)
+2026-12-28T10:36:56.3088551Z Downloading iniconfig-2.3.1-py3-none-any.whl (7.6 kB)
+2026-12-28T10:36:56.3383351Z Downloading librt-0.17.0-cp312-cp312-win_amd64.whl (139 kB)
+2026-12-28T10:36:56.3702205Z Downloading mypy_extensions-1.2.0-py3-none-any.whl (5.1 kB)
+2026-12-28T10:36:56.4005934Z Downloading opentelemetry_api-1.46.2-py3-none-any.whl (66 kB)
+2026-12-28T10:36:56.4169541Z Using cached pathspec-1.1.1-py3-none-any.whl (57 kB)
+2026-12-28T10:36:56.4338160Z Downloading pygments-2.21.1-py3-none-any.whl (1.3 MB)
+2026-12-28T10:36:56.4649266Z    ---------------------------------------- 1.3/1.3 MB 32.1 MB/s  0:00:00
+2026-12-28T10:36:56.4811145Z Downloading python_dotenv-1.2.5-py3-none-any.whl (25 kB)
+2026-12-28T10:36:56.5115671Z Downloading pyyaml-6.0.5-cp312-cp312-win_amd64.whl (154 kB)
+2026-12-28T10:36:56.5407513Z Downloading starlette-1.11.2-py3-none-any.whl (81 kB)
+2026-12-28T10:36:56.5746646Z Downloading typing_extensions-4.16.0-py3-none-any.whl (45 kB)
+2026-12-28T10:36:56.6049385Z Downloading typing_inspection-0.4.5-py3-none-any.whl (14 kB)
+2026-12-28T10:36:56.6373886Z Downloading watchfiles-1.3.0-cp310-abi3-win_amd64.whl (290 kB)
+2026-12-28T10:36:56.8460075Z Downloading websockets-17.4-cp312-cp312-win_amd64.whl (219 kB)
+2026-12-28T10:36:56.8807484Z Downloading certifi-2026.11.20-py3-none-any.whl (127 kB)
+2026-12-28T10:36:57.0686586Z Building wheels for collected packages: marketworld
+2026-12-28T10:36:57.0784025Z   Building editable for marketworld (pyproject.toml): started
+2026-12-28T10:36:57.1396907Z   Building editable for marketworld (pyproject.toml): finished with status 'done'
+2026-12-28T10:36:57.1417218Z   Created wheel for marketworld: filename=marketworld-0.1.0-py3-none-any.whl size=21814 sha256=0bbeb8a95ad5acd104e20fdff3086baa968afadd463ad31e87509ea768641d74
+2026-12-28T10:36:57.1418925Z   Stored in directory: C:\Users\runneradmin\AppData\Local\Temp\pip-ephem-wheel-cache-rjeq9sit\wheels\32\1e\c8\797c0a7e790e341290beef3a671c1dc706961f5c20d008cea0
+2026-12-28T10:36:57.1467516Z Successfully built marketworld
+2026-12-28T10:36:57.2350934Z Installing collected packages: zstandard, websockets, typing-extensions, ruff, pyyaml, python-dotenv, pygments, pluggy, pathspec, mypy_extensions, iniconfig, idna, httptools, h11, certifi, annotated-types, annotated-doc, uvicorn, typing-inspection, pytest, pydantic-core, opentelemetry-api, librt, httpcore, anyio, watchfiles, starlette, pydantic, mypy, httpx, fastapi, marketworld
+2026-12-28T10:37:06.9667305Z 
+2026-12-28T10:37:06.9704644Z Successfully installed annotated-doc-0.0.7 annotated-types-0.9.0 anyio-4.16.0 certifi-2026.11.20 fastapi-0.169.1 h11-0.16.0 httpcore-1.0.9 httptools-0.9.0 httpx-0.29.0 idna-3.22 iniconfig-2.3.1 librt-0.17.0 marketworld-0.1.0 mypy-1.20.2 mypy_extensions-1.2.0 opentelemetry-api-1.46.2 pathspec-1.1.1 pluggy-1.7.0 pydantic-2.14.4 pydantic-core-2.50.5 pygments-2.21.1 pytest-8.4.2 python-dotenv-1.2.5 pyyaml-6.0.5 ruff-0.17.8 starlette-1.11.2 typing-extensions-4.16.0 typing-inspection-0.4.5 uvicorn-0.58.0 watchfiles-1.3.0 websockets-17.4 zstandard-0.26.0
+2026-12-28T10:37:07.2705062Z ##[group]Run $env:PYTHONPATH = 'src'
+2026-12-28T10:37:07.2705477Z [36;1m$env:PYTHONPATH = 'src'[0m
+2026-12-28T10:37:07.2705886Z [36;1mpython -m unittest discover -s tests -p test_cohort_research.py -v[0m
+2026-12-28T10:37:07.2706326Z [36;1mif ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }[0m
+2026-12-28T10:37:07.2706778Z [36;1mpython -m unittest discover -s tests -p test_exam_registry_research.py -v[0m
+2026-12-28T10:37:07.2707217Z [36;1mif ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }[0m
+2026-12-28T10:37:07.2707549Z [36;1m$root = "$env:RUNNER_TEMP/public-cohort"[0m
+2026-12-28T10:37:07.2707955Z [36;1m$commit = python -m marketworld.evaluation.cohort_research init $root[0m
+2026-12-28T10:37:07.2708367Z [36;1mif ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }[0m
+2026-12-28T10:37:07.2708911Z [36;1mforeach ($arm in @("c01-normal-v2-cash","c01-normal-v2-buy-hold","c02-normal-v2-cash","c02-normal-v2-buy-hold")) {[0m
+2026-12-28T10:37:07.2709687Z [36;1m  python -m marketworld.evaluation.cohort_research run-arm $root --commitment $commit --arm $arm[0m
+2026-12-28T10:37:07.2710209Z [36;1m  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }[0m
+2026-12-28T10:37:07.2710494Z [36;1m}[0m
+2026-12-28T10:37:07.2711024Z [36;1mpython -m marketworld.evaluation.exam_registry_research seal-demo $root --manifest-sha $commit --out "$env:RUNNER_TEMP/public-board.json"[0m
+2026-12-28T10:37:07.2711651Z [36;1mif ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }[0m
+2026-12-28T10:37:07.2712000Z [36;1mGet-Content "$env:RUNNER_TEMP/public-board.json"[0m
+2026-12-28T10:37:07.2782417Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-28T10:37:07.2782758Z env:
+2026-12-28T10:37:07.2783038Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T10:37:07.2783482Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-12-28T10:37:07.2783943Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T10:37:07.2784341Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T10:37:07.2784719Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T10:37:07.2808144Z ##[endgroup]
+2026-12-28T10:37:09.4041126Z test_duplicate (test_cohort_research.CohortTests.test_duplicate) ... ok
+2026-12-28T10:37:09.4045621Z test_exogenous_mismatch (test_cohort_research.CohortTests.test_exogenous_mismatch) ... ok
+2026-12-28T10:37:09.4050391Z test_full_and_tie (test_cohort_research.CohortTests.test_full_and_tie) ... ok
+2026-12-28T10:37:09.4056600Z test_manifest_tamper (test_cohort_research.CohortTests.test_manifest_tamper) ... ok
+2026-12-28T10:37:09.4061002Z test_missing_and_null (test_cohort_research.CohortTests.test_missing_and_null) ... ok
+2026-12-28T10:37:09.4069792Z test_optional_composite (test_cohort_research.CohortTests.test_optional_composite) ... ok
+2026-12-28T10:37:09.4070772Z 
+2026-12-28T10:37:09.4071068Z ----------------------------------------------------------------------
+2026-12-28T10:37:09.4071442Z Ran 6 tests in 0.004s
+2026-12-28T10:37:09.4071577Z 
+2026-12-28T10:37:09.4071658Z OK
+2026-12-28T10:37:09.9510186Z C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+2026-12-28T10:37:09.9511169Z   from starlette.testclient import TestClient as TestClient  # noqa
+2026-12-28T10:37:10.3084734Z test_public_api (test_exam_registry_research.RegistryTests.test_public_api) ... ok
+2026-12-28T10:37:10.3196641Z test_registry_and_gate (test_exam_registry_research.RegistryTests.test_registry_and_gate) ... ok
+2026-12-28T10:37:10.3205032Z test_tamper_and_duplicate (test_exam_registry_research.RegistryTests.test_tamper_and_duplicate) ... ok
+2026-12-28T10:37:10.3205604Z 
+2026-12-28T10:37:10.3206268Z ----------------------------------------------------------------------
+2026-12-28T10:37:10.3206674Z Ran 3 tests in 0.082s
+2026-12-28T10:37:10.3209022Z 
+2026-12-28T10:37:10.3209164Z OK
+2026-12-28T10:38:55.4406253Z verified engineering arm
+2026-12-28T10:40:42.5915244Z verified engineering arm
+2026-12-28T10:42:26.9055462Z verified engineering arm
+2026-12-28T10:44:09.8970694Z verified engineering arm
+2026-12-28T10:45:38.7777863Z {
+2026-12-28T10:45:38.7778752Z   "publication_sha256": "2694f47be62138fd173ed26e73e8b5e3da58c64dbfee1297376c6d157713147f",
+2026-12-28T10:45:38.7779784Z   "receipt_root_sha256": "1ea97836ee203971db51647e244017551122eb46b11b54f836dd57f35b94f6d7",
+2026-12-28T10:45:38.7780747Z   "verified_arms": 4,
+2026-12-28T10:45:38.7781225Z   "ranking_eligible": false
+2026-12-28T10:45:38.7781656Z }
+2026-12-28T10:45:38.9422783Z {"edition_sha256":"1263e11df4271fb2e4ba5fc986949ae713437203f9d77cd0a9ef20c77772b7ec","public_board":{"arms":[{"arm":"c01-normal-v2-cash","behavior":{"accepted":0,"actions":0,"actual_fills":0},"cluster":"c01","entrant":"cash","exogenous_sha256":"3d525c13354f04780f33803e4f7a953e1f50a98ec1eb557ba52360dce9af7ed6","formal_admission_errors":["research quarantine","no formal timing/receipt qualification","no blind cohort/security qualification"],"marked_curve_available":true,"metrics":{"downside_deviation":0.0,"full_liquidation_return":0.0,"marked_return":0.0,"maximum_drawdown":0.0,"period_volatility":0.0,"positive_period_ratio":0.0},"proof_sha256":"035ea1c6dd260c10f64c7743dd5270a16ab447c06a7cdec74c1c77644c9efdd2","ranking_eligible":false,"scene":"normal-v2","score_eligible":false,"seal_sha256":"cfcd069e8446561a2a48f40cf87b5538c0cd56a6ed808fe4a79147fb3cb35db3","status":"verified-engineering","terminal":{"counterfactual_partial_sales_cash_minor":100000000,"full_liquidation_return":0.0,"fully_executable":true,"marked_inventory_executable_fraction":null,"net_counterfactual_sales_minor":0,"residual_marked_value_minor_not_cash":0,"settled_cash_minor_actual":100000000},"timing":{"decision_budget_enforced_for_formal_rank":false,"wall_seconds":62.53933959999998,"window_p95_ms":380.2671999999916}},{"arm":"c01-normal-v2-buy-hold","behavior":{"accepted":21,"actions":21,"actual_fills":21},"cluster":"c01","entrant":"buy-hold","exogenous_sha256":"3d525c13354f04780f33803e4f7a953e1f50a98ec1eb557ba52360dce9af7ed6","formal_admission_errors":["research quarantine","no formal timing/receipt qualification","no blind cohort/security qualification"],"marked_curve_available":true,"metrics":{"downside_deviation":9.390925003745564e-05,"full_liquidation_return":0.01512356,"marked_return":0.016600919999999908,"maximum_drawdown":0.00079193,"period_volatility":0.00021446010061667217,"positive_period_ratio":0.6722222222222223},"proof_sha256":"5c6ac5f62b846ff3b50271a59de7e70fdabe0adb7cec011b3e055ec75936b514","ranking_eligible":false,"scene":"normal-v2","score_eligible":false,"seal_sha256":"58406568228a60c796c5b0ae4f9a411d53aff59692d811a0c8a4424464544f54","status":"verified-engineering","terminal":{"counterfactual_partial_sales_cash_minor":101512356,"full_liquidation_return":0.01512356,"fully_executable":true,"marked_inventory_executable_fraction":1.0,"net_counterfactual_sales_minor":91482998,"residual_marked_value_minor_not_cash":0,"settled_cash_minor_actual":10029358},"timing":{"decision_budget_enforced_for_formal_rank":false,"wall_seconds":63.67905339999999,"window_p95_ms":387.46720000000323}},{"arm":"c02-normal-v2-cash","behavior":{"accepted":0,"actions":0,"actual_fills":0},"cluster":"c02","entrant":"cash","exogenous_sha256":"941964d38cd6788f92a4ff9d206cfefa4e7247a88e5f69f589f757c4ffbd455b","formal_admission_errors":["research quarantine","no formal timing/receipt qualification","no blind cohort/security qualification"],"marked_curve_available":true,"metrics":{"downside_deviation":0.0,"full_liquidation_return":0.0,"marked_return":0.0,"maximum_drawdown":0.0,"period_volatility":0.0,"positive_period_ratio":0.0},"proof_sha256":"c46108b56b3ea1f925f2a781f1d2140173c979decc8e1538a8e917c6c481939f","ranking_eligible":false,"scene":"normal-v2","score_eligible":false,"seal_sha256":"c804234a7c64305066f94ddad49082bdc89d00f2107b2e651f4c99cab3898b8e","status":"verified-engineering","terminal":{"counterfactual_partial_sales_cash_minor":100000000,"full_liquidation_return":0.0,"fully_executable":true,"marked_inventory_executable_fraction":null,"net_counterfactual_sales_minor":0,"residual_marked_value_minor_not_cash":0,"settled_cash_minor_actual":100000000},"timing":{"decision_budget_enforced_for_formal_rank":false,"wall_seconds":63.13106439999996,"window_p95_ms":371.6158999999948}},{"arm":"c02-normal-v2-buy-hold","behavior":{"accepted":23,"actions":23,"actual_fills":23},"cluster":"c02","entrant":"buy-hold","exogenous_sha256":"941964d38cd6788f92a4ff9d206cfefa4e7247a88e5f69f589f757c4ffbd455b","formal_admission_errors":["research quarantine","no formal timing/receipt qualification","no blind cohort/security qualification"],"marked_curve_available":true,"metrics":{"downside_deviation":0.00010200751652296448,"full_liquidation_return":0.01516347,"marked_return":0.016878350000000042,"maximum_drawdown":0.00072383,"period_volatility":0.0002474050811176919,"positive_period_ratio":0.5888888888888889},"proof_sha256":"ad08cd4c2b9c65eb52ab04820d2b5f2971a656f0ea6a1d71d01d1fb4fa80d650","ranking_eligible":false,"scene":"normal-v2","score_eligible":false,"seal_sha256":"74b4932adcb2c30561be3aa0cfa4e3e1e720732c22b9291df409bf446e16ca8e","status":"verified-engineering","terminal":{"counterfactual_partial_sales_cash_minor":101516347,"full_liquidation_return":0.01516347,"fully_executable":true,"marked_inventory_executable_fraction":1.0,"net_counterfactual_sales_minor":91494264,"residual_marked_value_minor_not_cash":0,"settled_cash_minor_actual":10022083},"timing":{"decision_budget_enforced_for_formal_rank":false,"wall_seconds":62.632029300000056,"window_p95_ms":389.39240000001973}}],"composite":null,"dimensions":{"downside_deviation":{"coverage":{"buy-hold":{"available":2,"mean":9.795838328021006e-05,"range":[9.390925003745564e-05,0.00010200751652296448],"required":2},"cash":{"available":2,"mean":0.0,"range":[0.0,0.0],"required":2}},"direction":"lower","engineering_order":{"buy-hold":2,"cash":1}},"full_liquidation_return":{"coverage":{"buy-hold":{"available":2,"mean":0.015143515,"range":[0.01512356,0.01516347],"required":2},"cash":{"available":2,"mean":0.0,"range":[0.0,0.0],"required":2}},"direction":"higher","engineering_order":{"buy-hold":1,"cash":2}},"marked_return":{"coverage":{"buy-hold":{"available":2,"mean":0.016739634999999975,"range":[0.016600919999999908,0.016878350000000042],"required":2},"cash":{"available":2,"mean":0.0,"range":[0.0,0.0],"required":2}},"direction":"higher","engineering_order":{"buy-hold":1,"cash":2}},"maximum_drawdown":{"coverage":{"buy-hold":{"available":2,"mean":0.0007578800000000001,"range":[0.00072383,0.00079193],"required":2},"cash":{"available":2,"mean":0.0,"range":[0.0,0.0],"required":2}},"direction":"lower","engineering_order":{"buy-hold":2,"cash":1}},"period_volatility":{"coverage":{"buy-hold":{"available":2,"mean":0.00023093259086718205,"range":[0.00021446010061667217,0.0002474050811176919],"required":2},"cash":{"available":2,"mean":0.0,"range":[0.0,0.0],"required":2}},"direction":"lower","engineering_order":{"buy-hold":2,"cash":1}},"positive_period_ratio":{"coverage":{"buy-hold":{"available":2,"mean":0.6305555555555555,"range":[0.5888888888888889,0.6722222222222223],"required":2},"cash":{"available":2,"mean":0.0,"range":[0.0,0.0],"required":2}},"direction":"higher","engineering_order":{"buy-hold":1,"cash":2}}},"expected_arms":4,"formal_admission":"blocked","independent_seed_clusters":2,"label":"PUBLIC KNOWN-SEED ENGINEERING DEMO \u2014 NO OFFICIAL RANK","manifest_sha256":"1263e11df4271fb2e4ba5fc986949ae713437203f9d77cd0a9ef20c77772b7ec","matched_blocks":[{"cluster":"c01","matched":true,"scene":"normal-v2"},{"cluster":"c02","matched":true,"scene":"normal-v2"}],"ranking_eligible":false,"schema":"marketworld-engineering-cohort-v1","score_eligible":false,"unavailable_arms":[],"uncertainty":"descriptive range only; no p-values","verified_arms":4},"receipt_root_sha256":"1ea97836ee203971db51647e244017551122eb46b11b54f836dd57f35b94f6d7","schema":"marketworld-exam-registry-research-v1"}
+2026-12-28T10:45:38.9911236Z Post job cleanup.
+2026-12-28T10:45:39.1464957Z (node:1560) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-28T10:45:39.1465745Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-28T10:45:39.1790013Z Post job cleanup.
+2026-12-28T10:45:39.3844092Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-28T10:45:39.4245713Z git version 2.56.1.windows.2
+2026-12-28T10:45:39.4320251Z Temporarily overriding HOME='D:\a\_temp\7c2fe3af-0d55-461e-ba2d-0aeefea6ff2f' before making global git config changes
+2026-12-28T10:45:39.4321521Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-28T10:45:39.4335127Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\marketworld\marketworld\engine
+2026-12-28T10:45:39.4775092Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-28T10:45:39.5171351Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-28T10:45:40.2998515Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-28T10:45:40.3415274Z http.https://github.com/.extraheader
+2026-12-28T10:45:40.3492174Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all http.https://github.com/.extraheader
+2026-12-28T10:45:40.3941201Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-28T10:45:41.0613267Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-28T10:45:41.1063261Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-28T10:45:41.8288322Z Post job cleanup.
+2026-12-28T10:45:42.0672886Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-28T10:45:42.1110598Z git version 2.56.1.windows.2
+2026-12-28T10:45:42.1192042Z Temporarily overriding HOME='D:\a\_temp\f6f82ce9-c714-4d69-9d7f-a8ec4e8b7b98' before making global git config changes
+2026-12-28T10:45:42.1193473Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-28T10:45:42.1206074Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\marketworld\marketworld
+2026-12-28T10:45:42.1716747Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-28T10:45:42.2212139Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-28T10:45:43.2104184Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-28T10:45:43.2504688Z http.https://github.com/.extraheader
+2026-12-28T10:45:43.2561005Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all http.https://github.com/.extraheader
+2026-12-28T10:45:43.3008422Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-28T10:45:43.8761225Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-28T10:45:43.9159138Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-28T10:45:44.6833957Z Cleaning up orphan processes
+2026-12-28T10:45:44.7770756Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-python@v5. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
