@@ -371,6 +371,7 @@ def execute_background_window(
     experimental_large_groups: bool = False,
     maker_quote_anchor_policy: MakerQuoteAnchorPolicy = DEFAULT_MAKER_QUOTE_ANCHOR,
     willingness_policy: WillingnessPolicy = DEFAULT_WILLINGNESS_POLICY,
+    actor_refresh_policy: str = "fixed-roster-v1",
 ) -> BackgroundWindowResult:
     """Cancel existing previous-window orders and submit this window's intent.
 
@@ -381,6 +382,8 @@ def execute_background_window(
     """
     # Larger internal groups are an explicitly selected diagnostic, not a
     # change to the published trial/matrix admission range.
+    if actor_refresh_policy not in ("fixed-roster-v1", "seeded-phase-permutation-v1"):
+        raise ValueError("unknown actor refresh policy")
     max_traders = MAX_GROUP_ACTIONS if experimental_large_groups else 64
     if (type(window) is not int or window < 1 or type(group_traders) is not int
             or type(experimental_large_groups) is not bool
@@ -456,6 +459,13 @@ def execute_background_window(
                         rejected += int(not receipt.accepted)
     for phase in (True, False):
         subset = tuple(trader for trader in roster if (trader.role == "maker") == phase)
+        if actor_refresh_policy == "seeded-phase-permutation-v1":
+            actors = sorted(subset, key=lambda actor: actor.participant_id)
+            label = "maker" if phase else "taker"
+            SeededRandomStreams(seed).stream(
+                f"background-refresh:seeded-phase-permutation-v1:{label}:{window}"
+            ).shuffle(actors)
+            subset = tuple(actors)
         # Each maker can submit at most two intents, each other role one.
         # No transaction may exceed the operator's existing action bound.
         max_phase_traders = MAX_GROUP_ACTIONS // (2 if phase else 1)
