@@ -39,6 +39,13 @@ class PacedHTTPPilotBridge(ProductBridge):
     ticks; it is NOT the delayed-intent profile and does not allow interventions.
     """
 
+    market_window_limit = WINDOWS
+    decision_limit = DECISIONS
+    endpoint_version = VERSION
+    mode_label = MODE
+    model_label = "economic-world-v1"
+    feed_page_size = WINDOWS
+
     def __init__(self, root: Path) -> None:
         self.market_feed: list[dict[str, Any]] = []
         self.decision_evidence: list[dict[str, Any]] = []
@@ -50,10 +57,10 @@ class PacedHTTPPilotBridge(ProductBridge):
         result = super()._status()
         return {
             **result,
-            "mode": MODE,
-            "total_decisions": DECISIONS,
+            "mode": self.mode_label,
+            "total_decisions": self.decision_limit,
             "market_window": len(self.market_feed),
-            "total_market_windows": WINDOWS,
+            "total_market_windows": self.market_window_limit,
         }
 
     def publish_market(
@@ -69,7 +76,7 @@ class PacedHTTPPilotBridge(ProductBridge):
             assert self.clock_anchor_ns is not None
             require(
                 number == len(self.market_feed) + 1
-                and 1 <= number <= WINDOWS
+                and 1 <= number <= self.market_window_limit
                 and tick == OFFSET + number
                 and public["day"] == (number - 1) // 24
                 and public["window"] == (number - 1) % 24
@@ -170,20 +177,20 @@ class PacedHTTPPilotBridge(ProductBridge):
         @app.get("/contract")
         def contract() -> dict[str, Any]:
             return {
-                "version": VERSION,
-                "mode": MODE,
+                "version": self.endpoint_version,
+                "mode": self.mode_label,
                 "research_only": True,
                 "ranking_eligible": False,
                 "score_eligible": False,
-                "market_windows": WINDOWS,
-                "decisions": DECISIONS,
+                "market_windows": self.market_window_limit,
+                "decisions": self.decision_limit,
                 "market_period_seconds": 5,
                 "decision_period_seconds": 20,
                 "decision_budget_seconds": 2,
-                "model": "economic-world-v1",
+                "model": self.model_label,
                 "decision_schema": EconomicDecision.model_json_schema(),
                 "feed": "GET /market-feed?after=<last observed market window>",
-                "terminal": "POST /terminal-ack?completed_rounds=3",
+                "terminal": f"POST /terminal-ack?completed_rounds={self.decision_limit}",
                 "note": (
                     "short actual 60s pilot, synchronous 2s origin execution; "
                     "not real-hour or genuine-LLM claim"
@@ -198,8 +205,8 @@ class PacedHTTPPilotBridge(ProductBridge):
                 return {
                     "after": after,
                     "latest_market_window": len(self.market_feed),
-                    "windows": self.market_feed[after:],
-                    "total_market_windows": WINDOWS,
+                    "windows": self.market_feed[after : after + self.feed_page_size],
+                    "total_market_windows": self.market_window_limit,
                 }
 
         @app.get("/public")
