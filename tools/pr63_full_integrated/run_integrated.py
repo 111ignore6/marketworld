@@ -46,7 +46,7 @@ try:
             args=[sys.executable,"-B","-X","utf8","-m","marketworld.scenarios.paced_http_full_runtime",str(root/"market"),
                 "--profile","v2-scripted","--role-sizing","role-notional-sizing-v1",
                 "--momentum-anchor","prior-traded-close-v1","--aggregate-top-depth",
-                "--private-fill-paging-v1","--terminal-receipt-v2","--expected-plan-sha",pre["plan_commitment"]]
+                "--private-fill-paging-v1","--terminal-receipt-v2","--terminal-failure-retention-v1","--expected-plan-sha",pre["plan_commitment"]]
             host=subprocess.Popen(args,stdout=subprocess.PIPE,stderr=herr,text=True,encoding="utf8")
             line=host.stdout.readline()
             if not line:
@@ -73,8 +73,14 @@ try:
             env={k:os.environ[k] for k in ("SystemRoot","WINDIR","TEMP","TMP") if k in os.environ}
             env.update(MW_PRODUCT_URL=url,MW_PRODUCT_ENTRANT_TOKEN=token)
             child=subprocess.Popen([sys.executable,"-I","-B",str(solver)],cwd=solver.parent,env=env,stdout=trace,stderr=cerr)
-            cc=child.wait(timeout=1200);require(cc==0,f"independent client exited {cc}")
-            hc=host.wait(timeout=180);require(hc==0,f"operator host exited {hc}")
+            cc=child.wait(timeout=1200)
+            # Let the already accepted market progression and its bounded terminal
+            # gate finish. Never supply a missing decision or ACK on the entrant's behalf.
+            checkpoint["client_exit_code"]=cc;write(safe,checkpoint)
+            hc=host.wait(timeout=180)
+            checkpoint["host_exit_code"]=hc;write(safe,checkpoint)
+            require(cc==0,f"independent client exited {cc}")
+            require(hc==0,f"operator host exited {hc}")
         finally:
             for proc in (child,host):
                 if proc is not None and proc.poll() is None:
@@ -96,13 +102,30 @@ except Exception as exc:
     trace=root/"client.jsonl"
     if trace.exists():
         checkpoint["trace_sha256"]=sha(trace)
-        last_round=0;rows=0;last_kind=None
+        last_round=0;rows=0;last_kind=None;accepted_rounds=[];terminal_seen=False;ack_seen=False
         for line in trace.read_text(encoding="utf8",errors="replace").splitlines():
             try:
                 r=json.loads(line);rows+=1;last_kind=r.get("kind")
-                if last_kind=="decision":last_round=r.get("window",{}).get("round",last_round)
+                if last_kind=="decision":
+                    last_round=r.get("window",{}).get("round",last_round)
+                    if r.get("status")==202:accepted_rounds.append(last_round)
+                if last_kind=="terminal":terminal_seen=True
+                if last_kind=="ack" and r.get("status")==200:ack_seen=True
             except ValueError:pass
-        checkpoint.update(trace_rows=rows,last_kind=last_kind,last_round=last_round)
+        checkpoint.update(trace_rows=rows,last_kind=last_kind,last_round=last_round,accepted_round_count=len(set(accepted_rounds)),terminal_seen=terminal_seen,ack_seen=ack_seen)
+    retained=root/"market"/"private-terminal-failure-evidence.json"
+    if retained.exists():
+        checkpoint["private_terminal_failure_sha256"]=sha(retained)
+        try:
+            private=json.loads(retained.read_bytes())
+            valid=(private["terminal_ack"] is False and private["ranking_eligible"] is False and private["score_eligible"] is False and private["retention_protocol"]=="terminal-failure-private-v1")
+            checkpoint["retained_failure_schema_valid"]=valid
+            if valid:checkpoint.update(market_recovery_verified=private["recovery_verified"],market_windows=private["market_windows"],decision_windows=private["decision_windows"])
+        except (ValueError,KeyError,TypeError):checkpoint["retained_failure_schema_valid"]=False
+    db=root/"market"/"full.sqlite3"
+    if db.exists():
+        checkpoint["private_db_sha256"]=sha(db)
+        if checkpoint.get("retained_failure_schema_valid"):checkpoint["private_db_matches_retained_replay"]=checkpoint["private_db_sha256"]==private.get("db_sha256")
     for name in ("host.stderr","client.stderr"):
         p=root/name
         if p.exists():
