@@ -1,0 +1,12 @@
+"""Run one frozen publicly named known-seed information-value cell on unmodified PR35 source."""
+from pathlib import Path
+import json,sys,hashlib
+from marketworld.scenarios.run_unified_research import run_unified_research
+from marketworld.scenarios.research_edition_contract import resolve_profile
+ROOT=Path(__file__).resolve().parent
+seed,arm,out=sys.argv[1:];seed=int(seed);out=Path(out).resolve()
+assert seed in (42,43) and arm in ('informed','placebo','hold')
+assert not out.exists()
+profile=resolve_profile('stochastic-v2',seed=seed,scenario='supply_crisis')
+r=run_unified_research(profile,out,[sys.executable,'-I','-S','-B',str(ROOT/'information_value_policy.py'),arm,str(out.parent/(out.name+'-trace.jsonl'))])
+(out.parent/(out.name+'-report.json')).write_text(json.dumps(r,allow_nan=False))

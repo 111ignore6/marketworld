@@ -1,0 +1,48 @@
+"""Frozen known-seed experiment: same diversified initial exposure, one de-risking sector action."""
+import importlib.util,json,sys
+from pathlib import Path
+p=Path(__file__).resolve().parent/'examples/entrants/economic_baseline.py'
+spec=importlib.util.spec_from_file_location('baseline',p); m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+arm,trace=sys.argv[1:]
+assert arm in ('informed','placebo','hold')
+baseline=m.Baseline('buy-hold',42)
+profiles={}; trigger=None; chosen=None; targets=set(); open_orders=[]
+with open(trace,'x',encoding='utf8') as f:
+ for line in sys.stdin:
+  req=json.loads(line); obs=req['observation']; world=req['world']; n=req['round']
+  for profile in req.get('public_company_profiles',[]):profiles[profile['symbol']]=profile['industry']
+  relevant=[x for x in world['news'] if not x['unverified'] and x['signal_bps']<0 and not x.get('corrects_event_id')]
+  if trigger is None and relevant:
+   assert len(relevant)==1
+   trigger=n
+   # Both active arms see only same event occurrence/timing; control uses predeclared
+   # technology target independent of the released affected industry, not future truth.
+   chosen=(relevant[0]['industry'] if arm=='informed' else 'technology') if arm!='hold' else None
+   if chosen is not None:
+    targets={k for k,v in profiles.items() if v==chosen};assert len(targets)==4
+  if trigger is None or arm=='hold':
+   reply=baseline.decide(req)
+  else:
+   pos={p['instrument_id']:p for p in obs['account']['positions']}
+   action=[]
+   if n<trigger+6:
+    for sym in sorted(targets):
+     # Cancel own still-reserved sale before retrying. Never assume a fill or funds.
+     if sym in pos and pos[sym]['quantity']>pos[sym]['available_quantity']:
+      for s,oid in open_orders:
+       if s==sym:action.append({'kind':'cancel','order_id':oid})
+      continue
+     quote=next(q for q in obs['instruments'] if q['instrument_id']==sym)
+     available=pos.get(sym,{}).get('available_quantity',0)
+     if available>0 and quote['best_bid'] and not quote['trading_halted']:
+      bid,depth=quote['best_bid'];qty=min(depth,available)
+      if qty:
+       oid=f'info-sell-{n}-{sym}';action.append({'kind':'submit','order_id':oid,'instrument_id':sym,'side':'sell','price_ticks':bid,'quantity':qty})
+       open_orders.append((sym,oid))
+   assert len(action)<=req['max_actions']
+   reply={'protocol':req['protocol'],'round':n,'observed_revision':obs['market_revision'],'actions':action}
+  # The operator trace records published news + synthetic participant's own intents only.
+  # No private world, full account or counterparty identifiers.
+  rec={'round':n,'day':world['day'],'window':world['window'],'news':world['news'],'trigger':trigger,'chosen':chosen,'actions':reply['actions'],'own_prior_accepted':sum(x.get('accepted',False) for x in req['previous_receipts']),'own_prior_receipt_count':len(req['previous_receipts'])}
+  f.write(json.dumps(rec,separators=(',',':'))+'\n');f.flush()
+  print(json.dumps(reply,separators=(',',':')),flush=True)

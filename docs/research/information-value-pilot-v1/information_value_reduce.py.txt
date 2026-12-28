@@ -1,0 +1,39 @@
+"""Independent post-run reduction: no full private report or account export."""
+import hashlib,json,sys
+from pathlib import Path
+from marketworld.scenarios.network_world import generate_network_world
+from marketworld.scenarios.economic_world import WorldConfig
+from marketworld.scenarios.research_schedule import schedule_commitment
+root=Path(sys.argv[1]);out=[]
+def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+for seed in (42,43):
+ w=generate_network_world(WorldConfig(seed=seed,scenario='supply_crisis'),schedule_version='stochastic-shock-v1-research')
+ e=w.private_events[0];proj=schedule_commitment(w)['public_projection_sha256'];syms={f.symbol for f in w.firms if f.industry==e.industry}
+ info=[]
+ for day in range(30):
+  v=w.trading[day*6];d=[x for x in v.disclosures if x.symbol in syms]
+  assert len(d)==4 and all(x.published_day==day and x.effective_day==day-2 for x in d)
+  info.append({'publication_day':day,'financial_effective_day':day-2,'sector_profit_minor':sum(x.income_minor for x in d),'sector_revenue_minor':sum(x.revenue_minor for x in d),'sector_reference_sum':sum(t for sym,t in v.reference_ticks if sym in syms)})
+ reports={};traces={}
+ for arm in ('hold','informed','placebo'):
+  p=root/f'{seed}-{arm}-report.json';t=root/f'{seed}-{arm}-trace.jsonl';r=json.loads(p.read_text());tr=[json.loads(l) for l in t.open()]
+  assert len(tr)==180 and [x['round'] for x in tr]==list(range(1,181))
+  assert r['recovery_verified'] and r['research_only'] and not r['ranking_eligible'] and r['public_projection_sha256']==proj
+  assert r['research_terminal_liquidation']['fully_executable']
+  reports[arm]=(r,sha(p),sha(t));traces[arm]=tr
+ n=next(x['round'] for x in traces['hold'] if x['trigger'] is not None)
+ assert traces['hold'][:n-1]==traces['informed'][:n-1]==traces['placebo'][:n-1]
+ assert n==e.release_day*6+e.release_window+1
+ h=reports['hold'][0]['research_terminal_liquidation']
+ data=[]
+ for arm,(r,reportsha,tracesha) in reports.items():
+  l=r['research_terminal_liquidation'];m=r['research_metrics'];tr=traces[arm]
+  sold=[a for row in tr for a in row['actions'] if a.get('side')=='sell']
+  soldsyms={a['instrument_id'] for a in sold}
+  assert soldsyms.isdisjoint({p['instrument_id'] for p in l['positions']})
+  sale_cash=l['settled_cash_minor_actual']-h['settled_cash_minor_actual']
+  terminal_sale=sum(p['net_proceeds_minor'] for p in h['positions'] if p['instrument_id'] in soldsyms)
+  delta=l['full_liquidation_equity_minor']-h['full_liquidation_equity_minor']
+  data.append({'arm':arm,'report_sha256':reportsha,'trace_sha256':tracesha,'public_projection_sha256':proj,'mark_return':m['total_return'],'liquidation_return':l['full_liquidation_return'],'max_drawdown':m['maximum_drawdown'],'entrant_actions':r['entrant_actions'],'entrant_fills':r['entrant_fills_on_actions'],'accepted':r['entrant_accepted'],'background_fills':r['background_fills_on_actions'],'remaining_position_count':len(l['positions']),'sold_symbols':sorted(soldsyms),'sale_intent_count':len(sold),'sale_intent_notional_minor':sum(a['price_ticks']*a['quantity'] for a in sold),'sale_net_cash_delta_vs_hold':sale_cash,'hold_same_sector_terminal_net_minor':terminal_sale,'total_executable_equity_delta_vs_hold':delta,'other_position_path_effect_minor':delta-(sale_cash-terminal_sale),'db_bytes':r['database_bytes'],'wall_seconds':r['wall_seconds'],'replay_verified':True})
+ out.append({'seed':seed,'matched_pre_news_rounds':n-1,'public_release_round':n,'public_news':traces['hold'][n-1]['news'],'retrospective_operator_only':{'effective_day':e.effective_day,'duration_days':e.duration_days,'capacity_bps':e.capacity_bps,'NOT_available_at_decision':True},'public_disclosure_series':info,'arms':data})
+print(json.dumps(out,indent=2,allow_nan=False))

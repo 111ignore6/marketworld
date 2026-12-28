@@ -1,0 +1,636 @@
+[
+  {
+    "seed": 42,
+    "matched_pre_news_rounds": 81,
+    "public_release_round": 82,
+    "public_news": [
+      {
+        "event_id": "32a717376f0e48b04ceefaa1",
+        "headline": "Energy producers disclose production disruption",
+        "unverified": false,
+        "industry": "energy",
+        "signal_bps": -833,
+        "corrects_event_id": null
+      }
+    ],
+    "retrospective_operator_only": {
+      "effective_day": 11,
+      "duration_days": 11,
+      "capacity_bps": 2644,
+      "NOT_available_at_decision": true
+    },
+    "public_disclosure_series": [
+      {
+        "publication_day": 0,
+        "financial_effective_day": -2,
+        "sector_profit_minor": 2299132,
+        "sector_revenue_minor": 4574856,
+        "sector_reference_sum": 18540
+      },
+      {
+        "publication_day": 1,
+        "financial_effective_day": -1,
+        "sector_profit_minor": 2313812,
+        "sector_revenue_minor": 4600398,
+        "sector_reference_sum": 18563
+      },
+      {
+        "publication_day": 2,
+        "financial_effective_day": 0,
+        "sector_profit_minor": 2295571,
+        "sector_revenue_minor": 4568585,
+        "sector_reference_sum": 18586
+      },
+      {
+        "publication_day": 3,
+        "financial_effective_day": 1,
+        "sector_profit_minor": 2281007,
+        "sector_revenue_minor": 4543275,
+        "sector_reference_sum": 18611
+      },
+      {
+        "publication_day": 4,
+        "financial_effective_day": 2,
+        "sector_profit_minor": 2287333,
+        "sector_revenue_minor": 4554271,
+        "sector_reference_sum": 18634
+      },
+      {
+        "publication_day": 5,
+        "financial_effective_day": 3,
+        "sector_profit_minor": 2275987,
+        "sector_revenue_minor": 4534477,
+        "sector_reference_sum": 18656
+      },
+      {
+        "publication_day": 6,
+        "financial_effective_day": 4,
+        "sector_profit_minor": 2267670,
+        "sector_revenue_minor": 4520028,
+        "sector_reference_sum": 18678
+      },
+      {
+        "publication_day": 7,
+        "financial_effective_day": 5,
+        "sector_profit_minor": 2300828,
+        "sector_revenue_minor": 4577788,
+        "sector_reference_sum": 18704
+      },
+      {
+        "publication_day": 8,
+        "financial_effective_day": 6,
+        "sector_profit_minor": 2289635,
+        "sector_revenue_minor": 4558323,
+        "sector_reference_sum": 18727
+      },
+      {
+        "publication_day": 9,
+        "financial_effective_day": 7,
+        "sector_profit_minor": 2255929,
+        "sector_revenue_minor": 4499559,
+        "sector_reference_sum": 18749
+      },
+      {
+        "publication_day": 10,
+        "financial_effective_day": 8,
+        "sector_profit_minor": 2317299,
+        "sector_revenue_minor": 4606475,
+        "sector_reference_sum": 18775
+      },
+      {
+        "publication_day": 11,
+        "financial_effective_day": 9,
+        "sector_profit_minor": 2287786,
+        "sector_revenue_minor": 4555062,
+        "sector_reference_sum": 18797
+      },
+      {
+        "publication_day": 12,
+        "financial_effective_day": 10,
+        "sector_profit_minor": 2253111,
+        "sector_revenue_minor": 4494659,
+        "sector_reference_sum": 18820
+      },
+      {
+        "publication_day": 13,
+        "financial_effective_day": 11,
+        "sector_profit_minor": 2263019,
+        "sector_revenue_minor": 4511945,
+        "sector_reference_sum": 18841
+      },
+      {
+        "publication_day": 14,
+        "financial_effective_day": 12,
+        "sector_profit_minor": 900177,
+        "sector_revenue_minor": 2137718,
+        "sector_reference_sum": 18785
+      },
+      {
+        "publication_day": 15,
+        "financial_effective_day": 13,
+        "sector_profit_minor": 902737,
+        "sector_revenue_minor": 2142194,
+        "sector_reference_sum": 18732
+      },
+      {
+        "publication_day": 16,
+        "financial_effective_day": 14,
+        "sector_profit_minor": 869089,
+        "sector_revenue_minor": 2083546,
+        "sector_reference_sum": 18677
+      },
+      {
+        "publication_day": 17,
+        "financial_effective_day": 15,
+        "sector_profit_minor": 887609,
+        "sector_revenue_minor": 2115802,
+        "sector_reference_sum": 18623
+      },
+      {
+        "publication_day": 18,
+        "financial_effective_day": 16,
+        "sector_profit_minor": 873245,
+        "sector_revenue_minor": 2090800,
+        "sector_reference_sum": 18566
+      },
+      {
+        "publication_day": 19,
+        "financial_effective_day": 17,
+        "sector_profit_minor": 900888,
+        "sector_revenue_minor": 2138933,
+        "sector_reference_sum": 18512
+      },
+      {
+        "publication_day": 20,
+        "financial_effective_day": 18,
+        "sector_profit_minor": 927562,
+        "sector_revenue_minor": 2185427,
+        "sector_reference_sum": 18458
+      },
+      {
+        "publication_day": 21,
+        "financial_effective_day": 19,
+        "sector_profit_minor": 847651,
+        "sector_revenue_minor": 2046236,
+        "sector_reference_sum": 18402
+      },
+      {
+        "publication_day": 22,
+        "financial_effective_day": 20,
+        "sector_profit_minor": 792850,
+        "sector_revenue_minor": 1950917,
+        "sector_reference_sum": 18343
+      },
+      {
+        "publication_day": 23,
+        "financial_effective_day": 21,
+        "sector_profit_minor": 793835,
+        "sector_revenue_minor": 1952634,
+        "sector_reference_sum": 18283
+      },
+      {
+        "publication_day": 24,
+        "financial_effective_day": 22,
+        "sector_profit_minor": 757390,
+        "sector_revenue_minor": 1889105,
+        "sector_reference_sum": 18222
+      },
+      {
+        "publication_day": 25,
+        "financial_effective_day": 23,
+        "sector_profit_minor": 2280201,
+        "sector_revenue_minor": 4541847,
+        "sector_reference_sum": 18245
+      },
+      {
+        "publication_day": 26,
+        "financial_effective_day": 24,
+        "sector_profit_minor": 2185293,
+        "sector_revenue_minor": 4376573,
+        "sector_reference_sum": 18263
+      },
+      {
+        "publication_day": 27,
+        "financial_effective_day": 25,
+        "sector_profit_minor": 2329886,
+        "sector_revenue_minor": 4628352,
+        "sector_reference_sum": 18289
+      },
+      {
+        "publication_day": 28,
+        "financial_effective_day": 26,
+        "sector_profit_minor": 2243358,
+        "sector_revenue_minor": 4477760,
+        "sector_reference_sum": 18309
+      },
+      {
+        "publication_day": 29,
+        "financial_effective_day": 27,
+        "sector_profit_minor": 2288297,
+        "sector_revenue_minor": 4555969,
+        "sector_reference_sum": 18333
+      }
+    ],
+    "arms": [
+      {
+        "arm": "hold",
+        "report_sha256": "2d6b4f18a2decddb32f125db49700bb6af6e33a29f5b4438847fb6f2c9ce91dd",
+        "trace_sha256": "450f910a94488d23a110897fb45034c620d2fad84518f10614c82fa61593e686",
+        "public_projection_sha256": "9389be5e32961d4ee033100e2ddb3e77ab10c3ab39b377c6ca7470a5bf7cd068",
+        "mark_return": 0.002726110000000004,
+        "liquidation_return": 0.00139806,
+        "max_drawdown": 0.005723169819779491,
+        "entrant_actions": 21,
+        "entrant_fills": 21,
+        "accepted": 21,
+        "background_fills": 6910,
+        "remaining_position_count": 20,
+        "sold_symbols": [],
+        "sale_intent_count": 0,
+        "sale_intent_notional_minor": 0,
+        "sale_net_cash_delta_vs_hold": 0,
+        "hold_same_sector_terminal_net_minor": 0,
+        "total_executable_equity_delta_vs_hold": 0,
+        "other_position_path_effect_minor": 0,
+        "db_bytes": 3497984,
+        "wall_seconds": 37.83641641600002,
+        "replay_verified": true
+      },
+      {
+        "arm": "informed",
+        "report_sha256": "9b065f0223891510a3ef05c7426853f9541ccf4597e66c90f35ddbbf3089bf99",
+        "trace_sha256": "cd9eb9fe425f0d2a665cac81e3add1af0913c3ac56c0063d74af7f9d5675552f",
+        "public_projection_sha256": "9389be5e32961d4ee033100e2ddb3e77ab10c3ab39b377c6ca7470a5bf7cd068",
+        "mark_return": 0.00502432999999991,
+        "liquidation_return": 0.00385899,
+        "max_drawdown": 0.002630264638631368,
+        "entrant_actions": 25,
+        "entrant_fills": 25,
+        "accepted": 25,
+        "background_fills": 6917,
+        "remaining_position_count": 16,
+        "sold_symbols": [
+          "F02",
+          "F07",
+          "F12",
+          "F17"
+        ],
+        "sale_intent_count": 4,
+        "sale_intent_notional_minor": 18052653,
+        "sale_net_cash_delta_vs_hold": 18043628,
+        "hold_same_sector_terminal_net_minor": 17797535,
+        "total_executable_equity_delta_vs_hold": 246093,
+        "other_position_path_effect_minor": 0,
+        "db_bytes": 3502080,
+        "wall_seconds": 37.37648192300003,
+        "replay_verified": true
+      },
+      {
+        "arm": "placebo",
+        "report_sha256": "1c242165dcfebbc2af12c67e8f0db94fc651a6d9a3b7f709cd58288cfeabf59c",
+        "trace_sha256": "4fdebd84d163ca6ca9eadc8f6bdcf7f59c23dc3f4b90c733aa553045f0baf3cc",
+        "public_projection_sha256": "9389be5e32961d4ee033100e2ddb3e77ab10c3ab39b377c6ca7470a5bf7cd068",
+        "mark_return": 0.003343799999999897,
+        "liquidation_return": 0.00218572,
+        "max_drawdown": 0.005428964391829841,
+        "entrant_actions": 27,
+        "entrant_fills": 27,
+        "accepted": 27,
+        "background_fills": 6899,
+        "remaining_position_count": 16,
+        "sold_symbols": [
+          "F04",
+          "F09",
+          "F14",
+          "F19"
+        ],
+        "sale_intent_count": 6,
+        "sale_intent_notional_minor": 18044201,
+        "sale_net_cash_delta_vs_hold": 18035182,
+        "hold_same_sector_terminal_net_minor": 17956416,
+        "total_executable_equity_delta_vs_hold": 78766,
+        "other_position_path_effect_minor": 0,
+        "db_bytes": 3497984,
+        "wall_seconds": 36.85790988299982,
+        "replay_verified": true
+      }
+    ]
+  },
+  {
+    "seed": 43,
+    "matched_pre_news_rounds": 80,
+    "public_release_round": 81,
+    "public_news": [
+      {
+        "event_id": "1c6d9eb738120682bb5e3cf4",
+        "headline": "Energy producers disclose production disruption",
+        "unverified": false,
+        "industry": "energy",
+        "signal_bps": -2436,
+        "corrects_event_id": null
+      }
+    ],
+    "retrospective_operator_only": {
+      "effective_day": 9,
+      "duration_days": 7,
+      "capacity_bps": 2748,
+      "NOT_available_at_decision": true
+    },
+    "public_disclosure_series": [
+      {
+        "publication_day": 0,
+        "financial_effective_day": -2,
+        "sector_profit_minor": 1941983,
+        "sector_revenue_minor": 3838091,
+        "sector_reference_sum": 15013
+      },
+      {
+        "publication_day": 1,
+        "financial_effective_day": -1,
+        "sector_profit_minor": 1916495,
+        "sector_revenue_minor": 3793676,
+        "sector_reference_sum": 15032
+      },
+      {
+        "publication_day": 2,
+        "financial_effective_day": 0,
+        "sector_profit_minor": 1948275,
+        "sector_revenue_minor": 3849036,
+        "sector_reference_sum": 15052
+      },
+      {
+        "publication_day": 3,
+        "financial_effective_day": 1,
+        "sector_profit_minor": 1943127,
+        "sector_revenue_minor": 3840081,
+        "sector_reference_sum": 15071
+      },
+      {
+        "publication_day": 4,
+        "financial_effective_day": 2,
+        "sector_profit_minor": 1941051,
+        "sector_revenue_minor": 3836475,
+        "sector_reference_sum": 15092
+      },
+      {
+        "publication_day": 5,
+        "financial_effective_day": 3,
+        "sector_profit_minor": 1929101,
+        "sector_revenue_minor": 3815633,
+        "sector_reference_sum": 15111
+      },
+      {
+        "publication_day": 6,
+        "financial_effective_day": 4,
+        "sector_profit_minor": 1927109,
+        "sector_revenue_minor": 3812147,
+        "sector_reference_sum": 15130
+      },
+      {
+        "publication_day": 7,
+        "financial_effective_day": 5,
+        "sector_profit_minor": 1933741,
+        "sector_revenue_minor": 3823720,
+        "sector_reference_sum": 15150
+      },
+      {
+        "publication_day": 8,
+        "financial_effective_day": 6,
+        "sector_profit_minor": 1924059,
+        "sector_revenue_minor": 3806865,
+        "sector_reference_sum": 15169
+      },
+      {
+        "publication_day": 9,
+        "financial_effective_day": 7,
+        "sector_profit_minor": 1939377,
+        "sector_revenue_minor": 3833550,
+        "sector_reference_sum": 15189
+      },
+      {
+        "publication_day": 10,
+        "financial_effective_day": 8,
+        "sector_profit_minor": 1919609,
+        "sector_revenue_minor": 3799085,
+        "sector_reference_sum": 15208
+      },
+      {
+        "publication_day": 11,
+        "financial_effective_day": 9,
+        "sector_profit_minor": 1933889,
+        "sector_revenue_minor": 3823967,
+        "sector_reference_sum": 15227
+      },
+      {
+        "publication_day": 12,
+        "financial_effective_day": 10,
+        "sector_profit_minor": 730241,
+        "sector_revenue_minor": 1725543,
+        "sector_reference_sum": 15180
+      },
+      {
+        "publication_day": 13,
+        "financial_effective_day": 11,
+        "sector_profit_minor": 736703,
+        "sector_revenue_minor": 1736802,
+        "sector_reference_sum": 15132
+      },
+      {
+        "publication_day": 14,
+        "financial_effective_day": 12,
+        "sector_profit_minor": 718291,
+        "sector_revenue_minor": 1704701,
+        "sector_reference_sum": 15083
+      },
+      {
+        "publication_day": 15,
+        "financial_effective_day": 13,
+        "sector_profit_minor": 718313,
+        "sector_revenue_minor": 1704768,
+        "sector_reference_sum": 15035
+      },
+      {
+        "publication_day": 16,
+        "financial_effective_day": 14,
+        "sector_profit_minor": 724075,
+        "sector_revenue_minor": 1714778,
+        "sector_reference_sum": 14988
+      },
+      {
+        "publication_day": 17,
+        "financial_effective_day": 15,
+        "sector_profit_minor": 715939,
+        "sector_revenue_minor": 1700594,
+        "sector_reference_sum": 14940
+      },
+      {
+        "publication_day": 18,
+        "financial_effective_day": 16,
+        "sector_profit_minor": 726913,
+        "sector_revenue_minor": 1719686,
+        "sector_reference_sum": 14893
+      },
+      {
+        "publication_day": 19,
+        "financial_effective_day": 17,
+        "sector_profit_minor": 1924439,
+        "sector_revenue_minor": 3807479,
+        "sector_reference_sum": 14911
+      },
+      {
+        "publication_day": 20,
+        "financial_effective_day": 18,
+        "sector_profit_minor": 1906749,
+        "sector_revenue_minor": 3776694,
+        "sector_reference_sum": 14929
+      },
+      {
+        "publication_day": 21,
+        "financial_effective_day": 19,
+        "sector_profit_minor": 1936157,
+        "sector_revenue_minor": 3827954,
+        "sector_reference_sum": 14949
+      },
+      {
+        "publication_day": 22,
+        "financial_effective_day": 20,
+        "sector_profit_minor": 1937533,
+        "sector_revenue_minor": 3830311,
+        "sector_reference_sum": 14968
+      },
+      {
+        "publication_day": 23,
+        "financial_effective_day": 21,
+        "sector_profit_minor": 1921155,
+        "sector_revenue_minor": 3801756,
+        "sector_reference_sum": 14986
+      },
+      {
+        "publication_day": 24,
+        "financial_effective_day": 22,
+        "sector_profit_minor": 1932109,
+        "sector_revenue_minor": 3820855,
+        "sector_reference_sum": 15005
+      },
+      {
+        "publication_day": 25,
+        "financial_effective_day": 23,
+        "sector_profit_minor": 1931685,
+        "sector_revenue_minor": 3820107,
+        "sector_reference_sum": 15025
+      },
+      {
+        "publication_day": 26,
+        "financial_effective_day": 24,
+        "sector_profit_minor": 1965013,
+        "sector_revenue_minor": 3878212,
+        "sector_reference_sum": 15045
+      },
+      {
+        "publication_day": 27,
+        "financial_effective_day": 25,
+        "sector_profit_minor": 1913423,
+        "sector_revenue_minor": 3788327,
+        "sector_reference_sum": 15064
+      },
+      {
+        "publication_day": 28,
+        "financial_effective_day": 26,
+        "sector_profit_minor": 1917427,
+        "sector_revenue_minor": 3795292,
+        "sector_reference_sum": 15083
+      },
+      {
+        "publication_day": 29,
+        "financial_effective_day": 27,
+        "sector_profit_minor": 1923805,
+        "sector_revenue_minor": 3806431,
+        "sector_reference_sum": 15102
+      }
+    ],
+    "arms": [
+      {
+        "arm": "hold",
+        "report_sha256": "dca35946909d2158f243aba54f5c8318369e9405037f00ffb2fd394db1424194",
+        "trace_sha256": "37d53a6b9dd459f3c474792a67786fd87ed078ee728851b09102f4e8ad8cff99",
+        "public_projection_sha256": "2493a7db0f0b4cbeb0ca6b7577f1b0057ad50a71f8df608bb67115482259b132",
+        "mark_return": 0.007572240000000008,
+        "liquidation_return": 0.00591524,
+        "max_drawdown": 0.007434305877555482,
+        "entrant_actions": 23,
+        "entrant_fills": 23,
+        "accepted": 23,
+        "background_fills": 7194,
+        "remaining_position_count": 20,
+        "sold_symbols": [],
+        "sale_intent_count": 0,
+        "sale_intent_notional_minor": 0,
+        "sale_net_cash_delta_vs_hold": 0,
+        "hold_same_sector_terminal_net_minor": 0,
+        "total_executable_equity_delta_vs_hold": 0,
+        "other_position_path_effect_minor": 0,
+        "db_bytes": 3522560,
+        "wall_seconds": 37.62127849100011,
+        "replay_verified": true
+      },
+      {
+        "arm": "informed",
+        "report_sha256": "2b68d65637d6f459085d4006bfd4704b144a7c5acc2b4f26f07d30d3273f3ff6",
+        "trace_sha256": "2164b0563393f5093d5e6484115c912637fc75da2cfd846eecd7ffdda426401b",
+        "public_projection_sha256": "2493a7db0f0b4cbeb0ca6b7577f1b0057ad50a71f8df608bb67115482259b132",
+        "mark_return": 0.002023040000000087,
+        "liquidation_return": 0.00067368,
+        "max_drawdown": 0.00705481865433598,
+        "entrant_actions": 27,
+        "entrant_fills": 27,
+        "accepted": 27,
+        "background_fills": 7198,
+        "remaining_position_count": 16,
+        "sold_symbols": [
+          "F02",
+          "F07",
+          "F12",
+          "F17"
+        ],
+        "sale_intent_count": 4,
+        "sale_intent_notional_minor": 17552562,
+        "sale_net_cash_delta_vs_hold": 17543788,
+        "hold_same_sector_terminal_net_minor": 18067944,
+        "total_executable_equity_delta_vs_hold": -524156,
+        "other_position_path_effect_minor": 0,
+        "db_bytes": 3522560,
+        "wall_seconds": 37.77661868700011,
+        "replay_verified": true
+      },
+      {
+        "arm": "placebo",
+        "report_sha256": "6e462ba0b07c6a687ed7848b47bd8d2af1d5bd0ece73afab5083c804fc8268ce",
+        "trace_sha256": "c6ac8756ba3cfd2b25019ed9b98843d5afc8704f71f02744308e6d26065ebfbb",
+        "public_projection_sha256": "2493a7db0f0b4cbeb0ca6b7577f1b0057ad50a71f8df608bb67115482259b132",
+        "mark_return": 0.007594469999999909,
+        "liquidation_return": 0.0063216,
+        "max_drawdown": 0.007781888384121816,
+        "entrant_actions": 28,
+        "entrant_fills": 28,
+        "accepted": 28,
+        "background_fills": 7194,
+        "remaining_position_count": 16,
+        "sold_symbols": [
+          "F04",
+          "F09",
+          "F14",
+          "F19"
+        ],
+        "sale_intent_count": 5,
+        "sale_intent_notional_minor": 18043466,
+        "sale_net_cash_delta_vs_hold": 18034447,
+        "hold_same_sector_terminal_net_minor": 17993811,
+        "total_executable_equity_delta_vs_hold": 40636,
+        "other_position_path_effect_minor": 0,
+        "db_bytes": 3518464,
+        "wall_seconds": 38.28114457299989,
+        "replay_verified": true
+      }
+    ]
+  }
+]
