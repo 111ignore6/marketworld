@@ -1,0 +1,297 @@
+{
+  "schema": "director-first-user-observation-v1",
+  "source": "2f8a261cb507e2b6414170fe8bff6b4038fbcb6d",
+  "known_public_seed": 42,
+  "mode": "interactive",
+  "scope": "Independent first-use, no source viewed before operator/participant decisions, no paid model. Actual documented launcher and client subprocesses with role-scoped tokens; credentials omitted.",
+  "initial_attempts": [
+    "First separate command client import error (README assumes install); source PYTHONPATH corrected; loopback client refused across command environments despite escalation. First launcher exited0 without intervention.",
+    "Same-command child processes worked but first user harness misread state response wrapper; no event admitted, harness exited1 after controller finished."
+  ],
+  "events": [
+    {
+      "id": "director-private-fixture",
+      "audience": "entrant:entrant",
+      "kind": "rumor",
+      "admitted_tick": 1,
+      "revision": 104,
+      "release_tick": 3,
+      "signal_bps": -2000,
+      "status": 201
+    },
+    {
+      "id": "director-public-fixture",
+      "audience": "public",
+      "kind": "rumor",
+      "admitted_tick": 2,
+      "release_tick": 4,
+      "signal_bps": 1500,
+      "status": 201
+    }
+  ],
+  "denials": [
+    {
+      "case": "duplicate event ID",
+      "status": 409,
+      "error": "invalid event or boundary"
+    },
+    {
+      "case": "entrant actor attempts event",
+      "status": 403,
+      "error": "forbidden"
+    },
+    {
+      "case": "private correction",
+      "tick": 3,
+      "revision": 473,
+      "release_tick": 5,
+      "request_fields": [
+        "event_id",
+        "kind",
+        "audience",
+        "industry",
+        "release_tick",
+        "expected_tick",
+        "expected_revision",
+        "corrects_event_id",
+        "headline"
+      ],
+      "status": 409,
+      "error": "invalid event or boundary"
+    },
+    {
+      "case": "same-tick late release",
+      "tick": 4,
+      "status": 409,
+      "error": "invalid event or boundary"
+    },
+    {
+      "case": "public correction",
+      "tick": 5,
+      "revision": 874,
+      "release_tick": 7,
+      "status": 409,
+      "error": "invalid event or boundary"
+    }
+  ],
+  "scoped_actual_responses": [
+    {
+      "entrant": {
+        "director_news": [
+          {
+            "corrects_event_id": null,
+            "event_id": "director-private-fixture",
+            "headline": "Unconfirmed supplier note: materials bottleneck may worsen.",
+            "industry": "materials",
+            "release_tick": 3,
+            "signal_bps": -2000,
+            "unverified": true
+          }
+        ],
+        "revision": 473,
+        "status": 200,
+        "tick": 3
+      },
+      "public": {
+        "director_news": [],
+        "revision": 473,
+        "status": 200,
+        "tick": 3
+      }
+    },
+    {
+      "entrant": {
+        "director_news": [
+          {
+            "corrects_event_id": null,
+            "event_id": "director-private-fixture",
+            "headline": "Unconfirmed supplier note: materials bottleneck may worsen.",
+            "industry": "materials",
+            "release_tick": 3,
+            "signal_bps": -2000,
+            "unverified": true
+          },
+          {
+            "corrects_event_id": null,
+            "event_id": "director-public-fixture",
+            "headline": "Unconfirmed public distributor report of possible materials demand surge.",
+            "industry": "materials",
+            "release_tick": 4,
+            "signal_bps": 1500,
+            "unverified": true
+          }
+        ],
+        "revision": 671,
+        "status": 200,
+        "tick": 4
+      },
+      "public": {
+        "director_news": [
+          {
+            "corrects_event_id": null,
+            "event_id": "director-public-fixture",
+            "headline": "Unconfirmed public distributor report of possible materials demand surge.",
+            "industry": "materials",
+            "release_tick": 4,
+            "signal_bps": 1500,
+            "unverified": true
+          }
+        ],
+        "revision": 671,
+        "status": 200,
+        "tick": 4
+      }
+    },
+    {
+      "entrant": {
+        "director_news": [
+          {
+            "corrects_event_id": null,
+            "event_id": "director-private-fixture",
+            "headline": "Unconfirmed supplier note: materials bottleneck may worsen.",
+            "industry": "materials",
+            "release_tick": 3,
+            "signal_bps": -2000,
+            "unverified": true
+          },
+          {
+            "corrects_event_id": null,
+            "event_id": "director-public-fixture",
+            "headline": "Unconfirmed public distributor report of possible materials demand surge.",
+            "industry": "materials",
+            "release_tick": 4,
+            "signal_bps": 1500,
+            "unverified": true
+          }
+        ],
+        "revision": 874,
+        "status": 200,
+        "tick": 5
+      },
+      "public": {
+        "director_news": [
+          {
+            "corrects_event_id": null,
+            "event_id": "director-public-fixture",
+            "headline": "Unconfirmed public distributor report of possible materials demand surge.",
+            "industry": "materials",
+            "release_tick": 4,
+            "signal_bps": 1500,
+            "unverified": true
+          }
+        ],
+        "revision": 874,
+        "status": 200,
+        "tick": 5
+      }
+    },
+    {
+      "entrant": {
+        "director_news": [
+          {
+            "corrects_event_id": null,
+            "event_id": "director-private-fixture",
+            "headline": "Unconfirmed supplier note: materials bottleneck may worsen.",
+            "industry": "materials",
+            "release_tick": 3,
+            "signal_bps": -2000,
+            "unverified": true
+          },
+          {
+            "corrects_event_id": null,
+            "event_id": "director-public-fixture",
+            "headline": "Unconfirmed public distributor report of possible materials demand surge.",
+            "industry": "materials",
+            "release_tick": 4,
+            "signal_bps": 1500,
+            "unverified": true
+          }
+        ],
+        "revision": 1076,
+        "status": 200,
+        "tick": 6
+      },
+      "public": {
+        "director_news": [
+          {
+            "corrects_event_id": null,
+            "event_id": "director-public-fixture",
+            "headline": "Unconfirmed public distributor report of possible materials demand surge.",
+            "industry": "materials",
+            "release_tick": 4,
+            "signal_bps": 1500,
+            "unverified": true
+          }
+        ],
+        "revision": 1076,
+        "status": 200,
+        "tick": 6
+      }
+    },
+    {
+      "entrant": {
+        "director_news": [
+          {
+            "corrects_event_id": null,
+            "event_id": "director-private-fixture",
+            "headline": "Unconfirmed supplier note: materials bottleneck may worsen.",
+            "industry": "materials",
+            "release_tick": 3,
+            "signal_bps": -2000,
+            "unverified": true
+          },
+          {
+            "corrects_event_id": null,
+            "event_id": "director-public-fixture",
+            "headline": "Unconfirmed public distributor report of possible materials demand surge.",
+            "industry": "materials",
+            "release_tick": 4,
+            "signal_bps": 1500,
+            "unverified": true
+          }
+        ],
+        "revision": 1278,
+        "status": 200,
+        "tick": 7
+      },
+      "public": {
+        "director_news": [
+          {
+            "corrects_event_id": null,
+            "event_id": "director-public-fixture",
+            "headline": "Unconfirmed public distributor report of possible materials demand surge.",
+            "industry": "materials",
+            "release_tick": 4,
+            "signal_bps": 1500,
+            "unverified": true
+          }
+        ],
+        "revision": 1278,
+        "status": 200,
+        "tick": 7
+      }
+    }
+  ],
+  "terminal": {
+    "exit": 0,
+    "companies": 20,
+    "backgrounds": 100,
+    "timeline_rows": 1590,
+    "database_bytes": 704512,
+    "database_sha256": "6abd257e820e110ed961b6269ed040918b6a2afe26fdf414290d7c00dbbd09a3",
+    "journal_head": "60e18879372e1d525789ed307a1ba8a5d1aa0e8c2309e345b0a9dcae270986a6",
+    "journal_rows": 13,
+    "accepted": 2,
+    "released": 2,
+    "boundaries": 8,
+    "closed": 1,
+    "recovered_read_only": true,
+    "entrant_actions": 0,
+    "partial": true,
+    "research_only": true,
+    "official_report": false
+  },
+  "participant_decision": "Unverified private adverse materials rumor suggests caution/cash hold at tick3; contradictory public positive rumor at tick4 does not justify reversing without corroboration. Actual interactive entrypoint only exposes news/tick/revision and automatically holds, so independent participant cannot enter orders, inspect quotes/account or execute chosen policy. No causal profitability or meaningful decision differentiation demonstrated.",
+  "operator_ux": "Refresh state CAS then submit raw JSON; rejection generic 409, correction schema not discoverable from README example. No consequence preview, role selection beyond single entrant, action controls, correction exact template, or actual early factual truth. Public rumor uses artificial signal, not physical causal intervention.",
+  "journal_gap": "Actual accepted journal rows contain event audience/tick/revision/news, released rows only event ID/tick, not independent per-recipient delivered bytes, committed run ID, trusted admission/apply payload and independent engine-effect receipt. The separate journal contract is not integrated. No official comparison or rank."
+}
