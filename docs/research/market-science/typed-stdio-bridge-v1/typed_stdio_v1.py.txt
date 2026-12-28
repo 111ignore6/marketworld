@@ -1,0 +1,598 @@
+"""Opt-in private typed IPC broker fixture, no market or sandbox claim.
+
+Trusted operator binds one child pipe pair to one arm-local HTTP origin and
+bearer. Child never receives the URL/bearer or arbitrary forwarding ability.
+Only frozen blind SDK semantics are reused; this is a NEW transport identity.
+External supervisor must authenticate process, source, clock, channel, transcript
+and actual host semantics. No LPAC/egress/user permissions implemented here.
+"""
+from __future__ import annotations
+
+import argparse
+import collections
+import contextlib
+import hashlib
+import os
+import sys
+import http.client
+import types
+import json
+import queue
+import re
+import struct
+import threading
+import time
+from pathlib import Path
+from typing import Any, BinaryIO
+from urllib.parse import parse_qsl, urlencode, urlsplit
+
+VERSION = "marketworld-typed-stdio-blind-research-v1"
+SDK_SHA256 = "44d645af2b7f6cdf6f1c30559c6c80364dc53d899393443cbbf83d97c46fd29f"
+MAX_REQUEST = 65536
+MAX_RESPONSE = 16 * 1024 * 1024
+MAX_SEQUENCE = 100000
+MAX_EVENTS = 100000
+MAX_TRANSCRIPT_BYTES = 64 * 1024 * 1024
+MAX_TOTAL_FRAME_BYTES = 512 * 1024 * 1024
+MAX_MUTATION_SUCCESS = 65536
+MAX_PRIVATE_LOG_BYTES = 256 * 1024 * 1024
+AR_SHA256 = "b497c04a626b3991e47a8756cb6789c249842d38f9f60f2739e8577182b371ed"
+MAX_REPLAY = 8
+MAX_MUTATION_FORWARDS = 64
+MAX_TIMEOUT_MS = 5000
+PROTOCOL = "marketworld-economic-window-v1"
+ZERO = "0" * 64
+QUERY_FIELDS = {
+    ("GET", "/contract"): (), ("GET", "/history"): (), ("GET", "/window"): (),
+    ("GET", "/status"): (), ("GET", "/terminal"): (),
+    ("POST", "/ready"): (), ("POST", "/decision"): (),
+    ("GET", "/market-feed"): ("after",), ("GET", "/market-depth"): ("after",),
+    ("GET", "/private-fills"): ("snapshot_id", "round", "observed_revision", "sequence", "trade_index"),
+    ("POST", "/terminal-ack"): ("completed_rounds", "terminal_sha256"),
+}
+
+class IPCRejected(ValueError):
+    """Generic terminal transport failure; no credentials, URLs or payload text."""
+
+def require(ok: bool) -> None:
+    if not ok:
+        raise IPCRejected("typed IPC request rejected") from None
+
+def canonical(value: object) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+                      allow_nan=False).encode("ascii")
+
+def hash_bytes(raw: bytes) -> str:
+    return hashlib.sha256(raw).hexdigest()
+
+def digest(value: object) -> str:
+    return hash_bytes(canonical(value))
+
+def hex64(value: object) -> bool:
+    return type(value) is str and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+def integer(value: object, minimum: int = 0, maximum: int = 2**63-1) -> bool:
+    return type(value) is int and minimum <= value <= maximum
+
+def keys(value: Any, expected: set[str]) -> None:
+    require(type(value) is dict and set(value) == expected)
+
+def _unique(items: list[tuple[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for k, v in items:
+        require(k not in out)
+        out[k] = v
+    return out
+
+def parse(raw: bytes, limit: int) -> dict[str, Any]:
+    require(type(raw) is bytes and 0 < len(raw) <= limit)
+    try:
+        v = json.loads(raw.decode("ascii"), object_pairs_hook=_unique)
+        require(type(v) is dict and canonical(v) == raw)
+        return v
+    except (ValueError, TypeError, RecursionError, OverflowError, UnicodeError):
+        raise IPCRejected("typed IPC request rejected") from None
+
+def read_frame(stream: BinaryIO, limit: int, *, clean_eof: bool = False) -> bytes | None:
+    def exact(n: int) -> bytes:
+        out = bytearray()
+        while len(out) < n:
+            part = stream.read(n-len(out))
+            if not part:
+                break
+            out.extend(part)
+        return bytes(out)
+    header = exact(4)
+    if not header and clean_eof:
+        return None
+    require(len(header) == 4)
+    size = struct.unpack(">I", header)[0]
+    require(0 < size <= limit)
+    raw = exact(size)
+    require(len(raw) == size)
+    return raw
+
+def write_frame(stream: BinaryIO, raw: bytes, limit: int) -> None:
+    require(type(raw) is bytes and 0 < len(raw) <= limit)
+    data = struct.pack(">I",len(raw)) + raw
+    # Buffered write may be partial on a pipe. Never assume full completion.
+    view = memoryview(data)
+    while view:
+        n = stream.write(view)
+        require(type(n) is int and 0 < n <= len(view))
+        view = view[n:]
+    stream.flush()
+
+def _id(value: object, maxlen: int) -> bool:
+    # Existing frozen A/B/R identifiers are ASCII; this research tier does not
+    # admit arbitrary Unicode/control characters accepted by other transports.
+    return type(value) is str and 1 <= len(value) <= maxlen and re.fullmatch(r"[A-Za-z0-9_.:-]+",value) is not None
+
+def _decision(body: Any) -> None:
+    keys(body, {"protocol","round","observed_revision","actions"})
+    require(body["protocol"] == PROTOCOL and integer(body["round"],1,180)
+            and integer(body["observed_revision"]) and type(body["actions"]) is list and len(body["actions"]) <= 16)
+    for a in body["actions"]:
+        require(type(a) is dict and a.get("kind") in ("submit","cancel"))
+        if a["kind"] == "submit":
+            keys(a,{"kind","order_id","instrument_id","side","price_ticks","quantity"})
+            require(_id(a["instrument_id"],128) and a["side"] in ("buy","sell")
+                    and integer(a["price_ticks"],1,2**31-1) and integer(a["quantity"],1,2**31-1))
+        else:
+            keys(a,{"kind","order_id"})
+        require(_id(a["order_id"],96))
+
+def _route(method: Any, route: Any, query: Any, body: Any) -> str:
+    require(type(method) is str and type(route) is str and (method,route) in QUERY_FIELDS)
+    fields = QUERY_FIELDS[(method,route)]
+    keys(query,set(fields))
+    for k in fields:
+        v = query[k]
+        if k == "snapshot_id":
+            # Actual host token_urlsafe(24) gives exactly 32 URL-safe characters.
+            require(type(v) is str and re.fullmatch(r"[A-Za-z0-9_-]{32}",v) is not None)
+        elif k == "terminal_sha256":
+            require(hex64(v))
+        elif k == "round":
+            require(integer(v,1,180))
+        elif k == "sequence":
+            require(integer(v,1))
+        elif k == "completed_rounds":
+            require(type(v) is int and v == 180)
+        else:
+            require(integer(v))
+    if route == "/decision":
+        _decision(body)
+    else:
+        require(body is None)
+    return route + ("?"+urlencode([(k,query[k]) for k in fields]) if fields else "")
+
+def _split_path(method: str, path: str, body: Any) -> tuple[str,dict[str,Any]]:
+    # Exact SDK-generated path/query encoding only. No user URI resolution.
+    require(type(path) is str and path.isascii() and len(path)<=1024)
+    try:
+        parts=urlsplit(path)
+        require(not parts.scheme and not parts.netloc and not parts.fragment
+                and (method,parts.path) in QUERY_FIELDS)
+        pairs=parse_qsl(parts.query,keep_blank_values=True,strict_parsing=True)
+        require(len(pairs)==len(set(k for k,_ in pairs)))
+        query={}
+        for k,v in pairs:
+            if k in ("snapshot_id","terminal_sha256"):
+                query[k]=v
+            else:
+                require(re.fullmatch(r"0|[1-9][0-9]{0,18}",v) is not None)
+                query[k]=int(v)
+        require(_route(method,parts.path,query,body)==path)
+        return parts.path,query
+    except (ValueError,UnicodeError):
+        raise IPCRejected("typed IPC request rejected") from None
+
+def _ready_headers(transport: str, admission: str, core: str) -> dict[str,str]:
+    require(all(hex64(x) for x in (transport,admission,core)))
+    return {"X-MarketWorld-Bound-Fee":"v2",
+            "X-MarketWorld-Transport-Commitment":transport,
+            "X-MarketWorld-Terminal-Ack":"v1",
+            "X-MarketWorld-Admission":admission,
+            "X-MarketWorld-Contract-Core":core}
+
+class UpstreamRejected(IPCRejected):
+    """Opaque status/digest only; never retains raw private body."""
+    def __init__(self,status: int,raw_sha256: str,complete: bool):
+        super().__init__("typed IPC upstream rejected")
+        self.status=status;self.raw_sha256=raw_sha256;self.complete=complete
+
+
+class TrustedHTTPUpstream:
+    """Operator-only fixed origin/bearer; no redirection, proxy or public URL input."""
+    def __init__(self, url: str, bearer: str, transport: str, admission: str, core: str):
+        # This fixture supports only an explicitly configured local IPv4 HTTP
+        # listener. Future isolated network gateway is a separate transport.
+        require(type(url) is str and re.fullmatch(r"http://127\.0\.0\.1:[1-9][0-9]{0,4}",url) is not None)
+        parsed=urlsplit(url)
+        require(integer(parsed.port,1,65535) and type(bearer) is str
+                and re.fullmatch(r"[A-Za-z0-9_.~-]{1,4096}",bearer) is not None)
+        self._port=parsed.port
+        self._bearer=bearer
+        self._ready=_ready_headers(transport,admission,core)
+
+    def call(self, method: str, route: str, query: dict[str,Any], body: Any,
+             timeout_ms: int) -> tuple[int,Any,str]:
+        path=_route(method,route,query,body)
+        require(integer(timeout_ms,1,MAX_TIMEOUT_MS))
+        headers={"Accept":"application/json","Authorization":"Bearer "+self._bearer}
+        if route=="/ready":
+            headers.update(self._ready)
+        data=None
+        if body is not None:
+            data=canonical(body)
+            headers["Content-Type"]="application/json"
+        if method=="POST" and data is None:
+            data=b""
+        conn=http.client.HTTPConnection("127.0.0.1",self._port,timeout=timeout_ms/1000)
+        try:
+            conn.request(method,path,body=data,headers=headers)
+            r=conn.getresponse()
+            raw=r.read(MAX_RESPONSE+1)
+            raw_sha=hash_bytes(raw)
+            try:
+                require(len(raw)<=MAX_RESPONSE and self._bearer.encode("ascii") not in raw)
+                # No Location follow or arbitrary headers/text errors.
+                require(not (300<=r.status<400))
+                if raw:
+                    value=json.loads(raw.decode("utf-8"),object_pairs_hook=_unique)
+                    canonical(value)
+                    def has_bearer(v):
+                        if type(v) is str:return self._bearer in v
+                        if type(v) is dict:return any(has_bearer(k) or has_bearer(x) for k,x in v.items())
+                        if type(v) is list:return any(has_bearer(x) for x in v)
+                        return False
+                    require(not has_bearer(value))
+                else:
+                    value=None
+            except (ValueError,TypeError,RecursionError,UnicodeError,OverflowError):
+                # Oversize body hash is only the bounded observed prefix,
+                # never attest complete response if not fully read.
+                raise UpstreamRejected(r.status,raw_sha,len(raw)<=MAX_RESPONSE) from None
+            return r.status,value,raw_sha
+        finally:
+            conn.close()
+
+def request_body(channel: str, sequence: int, method: str, path: str,
+                 body: Any, timeout_ms: int) -> bytes:
+    require(hex64(channel) and integer(sequence,1,MAX_SEQUENCE) and integer(timeout_ms,1,MAX_TIMEOUT_MS))
+    route,query=_split_path(method,path,body)
+    v={"version":VERSION,"channel_commitment":channel,"sequence":sequence,
+       "method":method,"route":route,"query":query,"body":body,"timeout_ms":timeout_ms}
+    raw=canonical({**v,"request_sha256":digest(v)})
+    require(len(raw)<=MAX_REQUEST)
+    return raw
+
+def _request(raw: bytes, channel: str) -> dict[str,Any]:
+    v=parse(raw,MAX_REQUEST)
+    keys(v,{"version","channel_commitment","sequence","method","route","query","body","timeout_ms","request_sha256"})
+    require(v["version"]==VERSION and v["channel_commitment"]==channel
+            and integer(v["sequence"],1,MAX_SEQUENCE) and integer(v["timeout_ms"],1,MAX_TIMEOUT_MS)
+            and v["request_sha256"]==digest({k:x for k,x in v.items() if k!="request_sha256"}))
+    _route(v["method"],v["route"],v["query"],v["body"])
+    return v
+
+def _response(v: dict[str,Any], kind: str, status: int | None, value: Any) -> bytes:
+    item={"version":VERSION,"channel_commitment":v["channel_commitment"],"sequence":v["sequence"],
+          "request_sha256":v["request_sha256"],"kind":kind,"status":status,"value":value}
+    raw=canonical({**item,"response_sha256":digest(item)})
+    require(len(raw)<=MAX_RESPONSE)
+    return raw
+
+def verify_response(raw: bytes, channel: str, seq: int, request_sha: str) -> tuple[int,Any]:
+    v=parse(raw,MAX_RESPONSE)
+    keys(v,{"version","channel_commitment","sequence","request_sha256","kind","status","value","response_sha256"})
+    require(v["version"]==VERSION and v["channel_commitment"]==channel and v["sequence"]==seq
+            and type(v["sequence"]) is int and v["request_sha256"]==request_sha
+            and v["response_sha256"]==digest({k:x for k,x in v.items() if k!="response_sha256"}))
+    if v["kind"]=="upstream_error":
+        require(v["status"] is None and v["value"] is None)
+        raise OSError("trusted HTTP uncertain or unavailable")
+    require(v["kind"]=="http" and integer(v["status"],100,599) and not 300<=v["status"]<400)
+    return v["status"],v["value"]
+
+class Broker:
+    """Single-threaded trusted arm owner. Exact transcript private; not signed here."""
+    def __init__(self, channel: str, upstream: TrustedHTTPUpstream, *, session_max_seconds: int=3600):
+        require(hex64(channel) and type(upstream) is TrustedHTTPUpstream and integer(session_max_seconds,1,3600))
+        self.started_ns=time.monotonic_ns()
+        self.deadline=time.monotonic()+session_max_seconds
+        self.channel=channel
+        self.upstream=upstream
+        self.sequence=0
+        self.last_raw: bytes | None=None
+        self.last_reply: bytes | None=None
+        self.replays=0
+        self.poisoned=False
+        self.mutations: dict[str,dict[str,Any]]={}
+        self.terminal_acknowledged=False
+        self.terminal_offer_digest: str | None=None
+        self.head=ZERO
+        self.events: list[dict[str,Any]]=[]
+        self.frame_bytes=0
+        self.transcript_bytes=0
+        # Transcript events carry hashes only. Trusted outer capture must
+        # retain exact private frames and actual upstream response evidence.
+
+    def _record(self, raw: bytes, reply: bytes | None, *, outcome: str,
+                upstream_request_sha: str | None, upstream_raw_sha: str | None,
+                http_status: int | None, semantic_sha: str | None,
+                upstream_prefix_sha: str | None=None) -> None:
+        row={"version":VERSION,"channel_commitment":self.channel,"event":len(self.events)+1,
+             "prior_head":self.head,"request_frame_sha256":hash_bytes(raw),
+             "response_frame_sha256":hash_bytes(reply) if reply is not None else None,
+             "upstream_request_sha256":upstream_request_sha,
+             "upstream_response_body_sha256":upstream_raw_sha,"http_status":http_status,
+             "upstream_response_prefix_sha256":upstream_prefix_sha,
+             "semantic_value_sha256":semantic_sha,"outcome":outcome,
+             "elapsed_ns_since_broker_start":time.monotonic_ns()-self.started_ns}
+        item={**row,"event_sha256":digest(row)}
+        frame_bytes=len(raw)+(len(reply) if reply is not None else 0)
+        record_bytes=len(canonical(item))
+        require(len(self.events)<MAX_EVENTS and self.frame_bytes+frame_bytes<=MAX_TOTAL_FRAME_BYTES
+                and self.transcript_bytes+record_bytes<=MAX_TRANSCRIPT_BYTES)
+        self.frame_bytes+=frame_bytes;self.transcript_bytes+=record_bytes
+        self.head=item["event_sha256"]
+        self.events.append(item)
+
+    def _mutation(self,v:dict[str,Any])->str | None:
+        if v["method"]!="POST":return None
+        if v["route"]=="/decision":return "decision:"+str(v["body"]["round"])
+        return v["route"]
+
+    def dispatch(self,raw:bytes)->bytes:
+        require(not self.poisoned)
+        upstream_request_sha=None
+        upstream_raw_sha=None
+        actual_status=None
+        actual_semantic_sha=None
+        upstream_prefix_sha=None
+        try:
+            # Reserve enough remaining evidence budget for a maximum-sized
+            # reply BEFORE any actual upstream mutation. Fail closed, not drop rows.
+            require(time.monotonic()<self.deadline and len(self.events)+2<MAX_EVENTS and self.frame_bytes+2*(len(raw)+MAX_RESPONSE)<=MAX_TOTAL_FRAME_BYTES
+                    and self.transcript_bytes+8192<=MAX_TRANSCRIPT_BYTES)
+            v=_request(raw,self.channel)
+            seq=v["sequence"]
+            if seq==self.sequence:
+                require(raw==self.last_raw and self.last_reply is not None and self.replays<MAX_REPLAY)
+                self.replays+=1
+                self._record(raw,self.last_reply,outcome="exact_sequence_replay_no_forward",
+                             upstream_request_sha=None,upstream_raw_sha=None,http_status=None,semantic_sha=None)
+                return self.last_reply
+            require(seq==self.sequence+1)
+            mutation=self._mutation(v)
+            require(not self.terminal_acknowledged or mutation=="/terminal-ack")
+            if mutation=="/terminal-ack":
+                require(self.terminal_offer_digest is not None and v["query"]["terminal_sha256"]==self.terminal_offer_digest)
+            form={"method":v["method"],"path":_route(v["method"],v["route"],v["query"],v["body"]),"body":v["body"]}
+            upstream_request_sha=digest(form)
+            state=None
+            if mutation is not None:
+                state=self.mutations.setdefault(mutation,{"form_sha256":upstream_request_sha,"forwards":0,"success":None})
+                require(state["form_sha256"]==upstream_request_sha)
+                if state["success"] is not None:
+                    status,value=state["success"]
+                    reply=_response(v,"http",status,value)
+                    self._record(raw,reply,outcome="exact_mutation_success_cache_no_forward",
+                        upstream_request_sha=None,upstream_raw_sha=None,http_status=status,semantic_sha=digest(value))
+                    self.sequence=seq;self.last_raw=raw;self.last_reply=reply;self.replays=0
+                    return reply
+                require(state["forwards"]<MAX_MUTATION_FORWARDS)
+                state["forwards"]+=1
+            started=time.monotonic()
+            try:
+                status,value,raw_sha=self.upstream.call(v["method"],v["route"],v["query"],v["body"],v["timeout_ms"])
+            except UpstreamRejected as exc:
+                actual_status=exc.status
+                # Hash may be bounded prefix, not exact full reply; no semantic value.
+                if exc.complete:upstream_raw_sha=exc.raw_sha256
+                else:upstream_prefix_sha=exc.raw_sha256
+                raise IPCRejected("typed IPC request rejected") from None
+            except (OSError,http.client.IncompleteRead):
+                # An uncertain POST may have mutated the host. Poison rather
+                # than retry an indeterminate effect. Only known HTTP 409 or
+                # cached exact positive receipts can be retried in this fixture.
+                if mutation is not None:
+                    raise IPCRejected("typed IPC request rejected") from None
+                reply=_response(v,"upstream_error",None,None)
+                self._record(raw,reply,outcome="upstream_read_uncertain_no_claim",
+                    upstream_request_sha=upstream_request_sha,upstream_raw_sha=None,http_status=None,semantic_sha=None)
+            else:
+                actual_status=status;upstream_raw_sha=raw_sha;actual_semantic_sha=digest(value)
+                require(time.monotonic()-started<=v["timeout_ms"]/1000 and time.monotonic()<self.deadline)
+                if v["route"]=="/terminal" and status==200:
+                    require(type(value) is dict and hex64(value.get("terminal_receipt_sha256"))
+                            and (self.terminal_offer_digest is None or self.terminal_offer_digest==value["terminal_receipt_sha256"]))
+                    self.terminal_offer_digest=value["terminal_receipt_sha256"]
+                reply=_response(v,"http",status,value)
+                if state is not None:
+                    # Cache only semantically positive statuses from trusted host.
+                    good=(status==202 if mutation.startswith("decision:") else status in (200,202)
+                          if mutation=="/ready" else status==200)
+                    if good:
+                        if mutation.startswith("decision:"):
+                            require(type(value) is dict and value.get("status") in ("received","already_received"))
+                        if mutation=="/terminal-ack":
+                            require(type(value) is dict and value.get("status")=="acknowledged"
+                                    and value.get("terminal_receipt_sha256")==self.terminal_offer_digest)
+                        require(len(reply)<=MAX_MUTATION_SUCCESS)
+                        state["success"]=(status,value)
+                        if mutation=="/terminal-ack":self.terminal_acknowledged=True
+                self._record(raw,reply,outcome="actual_http_reply",upstream_request_sha=upstream_request_sha,
+                    upstream_raw_sha=raw_sha,http_status=status,semantic_sha=digest(value))
+            self.sequence=seq;self.last_raw=raw;self.last_reply=reply;self.replays=0
+            return reply
+        except Exception:
+            self.poisoned=True
+            self._record(raw,None,outcome="rejected_or_uncertain_terminal",upstream_request_sha=upstream_request_sha,
+                upstream_raw_sha=upstream_raw_sha,http_status=actual_status,semantic_sha=actual_semantic_sha,
+                upstream_prefix_sha=upstream_prefix_sha)
+            raise IPCRejected("typed IPC request rejected") from None
+
+    def serve(self, reader: BinaryIO, writer: BinaryIO) -> None:
+        """Blocking trusted-side framing; outer supervisor enforces lifecycle/deadline."""
+        try:
+            while True:
+                raw=read_frame(reader,MAX_REQUEST,clean_eof=True)
+                if raw is None:
+                    require(self.terminal_acknowledged)
+                    return
+                reply=self.dispatch(raw)
+                try:
+                    write_frame(writer,reply,MAX_RESPONSE)
+                except Exception:
+                    self._record(raw,reply,outcome="pipe_write_failed_after_prepared_reply",upstream_request_sha=None,
+                        upstream_raw_sha=None,http_status=None,semantic_sha=None)
+                    raise
+                self._record(raw,reply,outcome="pipe_write_flush_completed_not_consumer_ack",upstream_request_sha=None,
+                    upstream_raw_sha=None,http_status=None,semantic_sha=None)
+        except Exception:
+            self.poisoned=True
+            raise IPCRejected("typed IPC request rejected") from None
+
+    def transcript_binding(self) -> bytes:
+        """Private summary for external trusted signing/independent replay."""
+        return canonical({"version":VERSION,"channel_commitment":self.channel,"head":self.head,
+            "events":len(self.events),"accounted_frame_bytes":self.frame_bytes,
+            "transcript_bytes":self.transcript_bytes,"terminal_acknowledged":self.terminal_acknowledged,
+            "poisoned":self.poisoned})
+
+
+def _load_exact(path: Path,sha: str,name: str):
+    require(isinstance(path,Path))
+    raw=path.read_bytes()
+    require(hash_bytes(raw)==sha)
+    # Execute the very bytes hashed, not a second filesystem read or pyc cache.
+    module=types.ModuleType(name)
+    module.__file__=str(path)
+    exec(compile(raw,str(path),"exec",dont_inherit=True),module.__dict__)
+    return module
+
+def load_exact_sdk(path: Path):
+    return _load_exact(path,SDK_SHA256,"frozen_blind_admission_sdk")
+
+def make_ipc_sdk(sdk_module, *, channel_commitment: str, transport: str, admission: str, core: str,
+                 reader: BinaryIO, writer: BinaryIO, logger):
+    """Explicit new transport seam; caller supplies non-frame private logger.
+
+    Frozen SDK source is loaded/verified above. No existing policy/SDK edits.
+    A pipe I/O timeout poisons the session (can't resync), no automatic retry
+    after broken framing. Trusted host still owns actual decision deadline.
+    """
+    require(hex64(channel_commitment) and callable(logger))
+    ready=_ready_headers(transport,admission,core)
+    class PipeHTTP(sdk_module.HTTP):
+        def __init__(self):
+            self.sequence=0
+            self.dead=False
+        def close(self):
+            self.dead=True
+        def call(self,path,method="GET",body=None,auth=True,extra=None,deadline=None):
+            if self.dead or auth is not True or (extra!=ready if path=="/ready" else extra is not None):
+                raise sdk_module.ProtocolError("typed IPC session rejected")
+            timeout=5.0 if deadline is None else min(5.0,deadline-time.monotonic())
+            if timeout<=0:
+                raise TimeoutError("original deadline elapsed")
+            ends=time.monotonic()+timeout
+            self.sequence+=1
+            raw=request_body(channel_commitment,self.sequence,method,path,body,max(1,int(timeout*1000)))
+            req=parse(raw,MAX_REQUEST)
+            # A daemon owns this single blocking request/response. On timeout
+            # never reuse the stream; trusted supervisor closes/kills it.
+            result=queue.Queue(maxsize=1)
+            def exchange():
+                try:
+                    write_frame(writer,raw,MAX_REQUEST)
+                    response=read_frame(reader,MAX_RESPONSE)
+                    result.put((True,response))
+                except BaseException:
+                    result.put((False,None))
+            thread=threading.Thread(target=exchange,daemon=True)
+            thread.start()
+            try:
+                ok,response=result.get(timeout=max(0,ends-time.monotonic()))
+            except queue.Empty:
+                self.dead=True
+                raise sdk_module.ProtocolError("typed IPC pipe deadline elapsed") from None
+            if not ok or response is None or time.monotonic()>ends:
+                self.dead=True
+                raise sdk_module.ProtocolError("typed IPC frame failed")
+            try:
+                return verify_response(response,channel_commitment,self.sequence,req["request_sha256"])
+            except IPCRejected:
+                self.dead=True
+                raise sdk_module.ProtocolError("typed IPC response rejected") from None
+    # Original exact SDK constructor creates an HTTP object but does not open
+    # a socket. Replace it immediately; placeholder is not an actual bearer.
+    sdk=sdk_module.BlindAdmissionSDK("http://127.0.0.1:1","IPC-NOT-A-BEARER",transport,admission,core,logger)
+    sdk.http.close()
+    sdk.http=PipeHTTP()
+    return sdk
+
+class BoundedPrivateLog:
+    def __init__(self,target,limit: int=MAX_PRIVATE_LOG_BYTES):
+        self.target=target;self.limit=limit;self.count=0
+    def write(self,value):
+        require(type(value) is str)
+        n=len(value.encode("utf-8"))
+        require(self.count+n<=self.limit)
+        self.count+=n
+        return self.target.write(value)
+    def flush(self):
+        self.target.flush()
+
+
+def main():
+    """Source-only explicit frozen policy runner, no HTTP URL/bearer in child env."""
+    p=argparse.ArgumentParser(description="Opt-in typed stdio blind research participant")
+    p.add_argument("--policy",choices=("a","b","r","hold"),required=True)
+    args=p.parse_args()
+    # Capture the binary protocol handles before redirecting ALL later policy
+    # prints and SDK logger to separate operator-private stderr.
+    reader,writer=sys.stdin.buffer,sys.stdout.buffer
+    if any(k in os.environ for k in ("MW_PRODUCT_URL","MW_PRODUCT_ENTRANT_TOKEN")):
+        raise IPCRejected("typed IPC child environment rejected")
+    root=Path(__file__).resolve().parent
+    log=BoundedPrivateLog(sys.stderr)
+    with contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
+        sdk_mod=load_exact_sdk(root/"blind_admission_sdk.py")
+        ar=None
+        if args.policy in ("a","r"):
+            ar=_load_exact(root/"reference_ar.py",AR_SHA256,"frozen_reference_ar")
+        def logger(kind,**data):
+            # Outer trusted supervisor must bound/retain stderr, never publish.
+            print(json.dumps({"kind":kind,**data},separators=(",",":"),allow_nan=False),flush=True)
+        with make_ipc_sdk(sdk_mod,channel_commitment=os.environ["MW_IPC_CHANNEL_COMMITMENT"],
+            transport=os.environ["MW_PRODUCT_EXPECTED_TRANSPORT_COMMITMENT"],
+            admission=os.environ["MW_PRODUCT_EXPECTED_ADMISSION_COMMITMENT"],
+            core=os.environ["MW_PRODUCT_EXPECTED_CONTRACT_CORE_SHA256"],
+            reader=reader,writer=writer,logger=logger) as sdk:
+            sdk.open()
+            require(sdk.rate==5)
+            random=ar.RandomControl.from_env() if args.policy=="r" else None
+            state={"history":collections.defaultdict(lambda:collections.deque(maxlen=30))}
+            for _ in range(180):
+                packet=sdk.next_window();w=packet["window"]
+                if args.policy=="hold":
+                    sdk_mod.check_hold_evidence(packet)
+                    actions,reason=sdk_mod.hold_policy(w)
+                elif args.policy=="b":
+                    actions,reason=sdk_mod.choose(w)
+                elif args.policy=="a":
+                    actions,reason=ar.policy(w,state)
+                    actions=actions[:int(w["max_actions"])]
+                else:
+                    actions,reason=random.choose(w)
+                sdk.submit(actions,reason)
+            final=sdk.finish()
+            if args.policy=="hold":sdk_mod.check_hold_evidence(final,terminal=True)
+
+if __name__=="__main__":
+    try:main()
+    except Exception:raise SystemExit("typed IPC participant failed") from None
