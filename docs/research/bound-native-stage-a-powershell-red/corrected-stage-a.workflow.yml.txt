@@ -1,0 +1,60 @@
+# PROPOSED corrected Stage A no-market freeze; root approval required. Final SDK expected raw SHA:
+# 58bf7c2510bd2fe0c70a782708ffa66b29a59e11f288916830b261e2737a73b5 (separate later B; not executed here).
+name: Bound native A - retained runtime artifact freeze (no market)
+on:
+  push:
+    branches: [evidence/bound-native-stage-a-freeze-corrected-v1]
+jobs:
+  no-market-freeze:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - name: Materialize exact external harness as raw archive
+        shell: pwsh
+        run: |
+          $p="docs/research/bound-native-qualification-v1"
+          $c="ff5d4fb9e5a00ccd7ad35055c8c6466392dc39d3";$t="1ba5fd02ce9bb755d60e4f023b6826934642f883"
+          if ((git rev-parse "$c^{tree}") -ne $t) {throw "harness tree differs"}
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$env:RUNNER_TEMP\bound-bootstrap.zip" $c $p
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$env:RUNNER_TEMP\bound-bootstrap.zip" "$env:RUNNER_TEMP\bound-bootstrap"
+          $h="$env:RUNNER_TEMP\bound-bootstrap\$p"
+          if ((Get-FileHash "$h\freeze_native.ps1" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "2a191fbafb083a0db8ae5b3a34da74af44ef92a94488838b9adc7c907e69b393") {throw "bootstrap bytes differ"}
+          # Native parser check and read-only automatic variable assignment scan before freeze.
+          $automatic=@("Host","HOME","PID","PWD","args","input","Error","Matches","MyInvocation","PSBoundParameters","PSCommandPath","PSScriptRoot","PSVersionTable","LASTEXITCODE","PROFILE","PSCulture","PSUICulture","null","true","false","this","_","PSItem","NestedPromptLevel","ExecutionContext","foreach","switch","OFS","ShellId","Sender","PSHOME","PSEdition","IsWindows","IsLinux","IsMacOS","PSDebugContext","PSSenderInfo","PSStyle","StackTrace")
+          foreach ($fileName in @("freeze_native.ps1","reinstall_native.ps1")) {
+            $psTokens=$null;$psErrors=$null
+            $ast=[System.Management.Automation.Language.Parser]::ParseFile("$h\$fileName",[ref]$psTokens,[ref]$psErrors)
+            if ($psErrors.Count -ne 0) {throw "PowerShell parse error: $fileName"}
+            $assignments=$ast.FindAll({param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst]},$true)
+            foreach ($assignment in $assignments) {
+              if ($assignment.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and $automatic -contains $assignment.Left.VariablePath.UserPath) {throw "Automatic variable assignment in $fileName"}
+            }
+          }
+          Write-Output "PowerShell parser and automatic variable assignments verified"
+          & "$h\freeze_native.ps1" -HostCommit "b129c07f87c99feda8afdce7d12d71bd93e126a2" -HostTree "d43b56e3977307ac4d003c011066f3a6dd42d3c2" -HarnessCommit $c -HarnessTree $t -HarnessMapSha "f978df8f9f1e15c62f46207a65c780a9411b933fc93582029466af0541888d67"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: bound-native-retained-runtime-v1
+          path: ${{ runner.temp }}/mw-bound-native-v1/bundle/
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: bound-native-stage-a-red-safe
+          path: |
+            ${{ runner.temp }}/mw-bound-native-v1/bundle/expected-artifacts.json
+            ${{ runner.temp }}/mw-bound-native-v1/bundle/safe-preimport.json
+            ${{ runner.temp }}/mw-bound-native-v1/bundle/safe-source-admission.json
+            ${{ runner.temp }}/mw-bound-native-v1/bundle/builder-lock.txt
+          if-no-files-found: warn
+# Failure before market: keep CI log and any safe provenance only in an explicitly
+# separate failure artifact; never mark a partial bundle eligible for B0/B1.
