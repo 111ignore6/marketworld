@@ -11,6 +11,7 @@ from marketworld.market.accounting import (
     OrderReservation,
     PortfolioLedger,
 )
+from marketworld.market.fee_policy import LEGACY_FEE_POLICY, validate_fee_policy
 from marketworld.market.models import Order, Side, TopPriceDepth, Trade
 from marketworld.market.order_book import OrderBook
 
@@ -65,8 +66,10 @@ class Exchange:
         fee_bps: int = 0,
         *,
         book_factory: Callable[[str, set[str] | None], Any] | None = None,
-        ledger_factory: Callable[[int], Any] | None = None,
+        ledger_factory: Callable[..., Any] | None = None,
+        fee_policy: str = LEGACY_FEE_POLICY,
     ) -> None:
+        validate_fee_policy(fee_policy)
         identifiers = (
             (instrument_ids,)
             if isinstance(instrument_ids, str)
@@ -98,7 +101,10 @@ class Exchange:
         }
         # Same idea as book_factory: the ledger is swappable so a candidate can
         # be measured through the whole exchange rather than in isolation.
-        self._ledger = ledger_factory(fee_bps)
+        self._ledger = (
+            ledger_factory(fee_bps) if fee_policy == LEGACY_FEE_POLICY
+            else ledger_factory(fee_bps, fee_policy=fee_policy)
+        )
         self._live_order_instrument: dict[str, str] = {}
         self._lock = RLock()
 
