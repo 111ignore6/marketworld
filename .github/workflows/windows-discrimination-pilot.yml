@@ -1,0 +1,78 @@
+name: Windows public engineering discrimination pilot
+on:
+  push:
+    branches: ["experiment/unified-discrimination-pilot-v1"]
+permissions:
+  contents: read
+jobs:
+  pilot:
+    runs-on: windows-latest
+    timeout-minutes: 52
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        seed: ["314159265", "271828182"]
+        scenario: [normal, supply_crisis]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install ".[dev,storage-next]"
+      - name: Run four independent paired genuine research worlds
+        shell: pwsh
+        env:
+          SEED: ${{ matrix.seed }}
+          SCENARIO: ${{ matrix.scenario }}
+          SOURCE: ${{ github.sha }}
+        run: |
+          $tree = git rev-parse 'HEAD^{tree}'
+          $work = Join-Path $env:RUNNER_TEMP 'pilot-private'
+          $evidence = Join-Path $env:RUNNER_TEMP 'pilot-evidence'
+          python -B -X utf8 tools/discrimination_pilot.py --source $env:SOURCE --tree $tree --seed $env:SEED --scenario $env:SCENARIO --work $work --evidence $evidence
+          if ($LASTEXITCODE) { throw 'Incomplete actual paired pilot' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: discrimination-pilot-${{ matrix.seed }}-${{ matrix.scenario }}
+          path: ${{ runner.temp }}/pilot-evidence/
+          if-no-files-found: error
+          retention-days: 14
+  aggregate:
+    needs: pilot
+    if: always()
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install ".[dev,storage-next]"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: discrimination-pilot-*
+          path: ${{ runner.temp }}/pilot-inputs
+      - name: Verify coverage and descriptive within-cell contrasts
+        if: always()
+        shell: pwsh
+        env:
+          SOURCE: ${{ github.sha }}
+        run: |
+          $tree = git rev-parse 'HEAD^{tree}'
+          $inputs = Join-Path $env:RUNNER_TEMP 'pilot-inputs'
+          $summary = Join-Path $env:RUNNER_TEMP 'pilot-aggregate.json'
+          python -B -X utf8 tools/discrimination_pilot.py --source $env:SOURCE --tree $tree --aggregate $inputs --evidence $summary
+          if ($LASTEXITCODE) { throw 'Pilot incomplete, retain partial results' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: discrimination-pilot-aggregate
+          path: ${{ runner.temp }}/pilot-aggregate.json
+          if-no-files-found: error
+          retention-days: 14

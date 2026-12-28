@@ -51,3 +51,8 @@ tests/test_research_edition_contract.py text eol=lf
 .github/workflows/windows-unified-research-qualification.yml text eol=lf
 
 tests/test_unified_native_qualification.py text eol=lf
+
+# Frozen pilot source/manifest bytes across Windows checkout.
+tools/discrimination_pilot.py text eol=lf
+tools/discrimination_pilot_manifest.json text eol=lf
+src/marketworld/evaluation/research_durable.py text eol=lf

@@ -1,0 +1,46 @@
+{
+  "version": "unified-discrimination-pilot-v1",
+  "scope": "public predeclared engineering seeds; not blind, calibration, inference, ranking or payoff gate",
+  "parent": "b460a541d7ad20e7b02febac245ed5e15abd117a",
+  "parent_tree": "63f38bd8e7cfda43785a622c3d124916530c9b20",
+  "profile": "stochastic-v2",
+  "seeds": [
+    314159265,
+    271828182
+  ],
+  "seed_rule": "Two public constants from first nine decimal digits of pi and e, chosen before outcomes; no reroll",
+  "scenarios": [
+    "normal",
+    "supply_crisis"
+  ],
+  "strategies": [
+    "cash",
+    "buy-hold",
+    "momentum",
+    "fundamental"
+  ],
+  "entrant": {
+    "path": "examples/entrants/economic_baseline.py",
+    "sha256": "32d34f325a1f3bf65b07fc82960fb7df9bc11d3581e6d9fc21ffd84e591b7f74",
+    "policy_seed": 42
+  },
+  "world": {
+    "firms": 20,
+    "background_traders": 100,
+    "history_days": 120,
+    "formal_windows": 180,
+    "real_seconds": 3600,
+    "clock": "fast-forward",
+    "process_timeout_seconds": 30,
+    "trial_budget_seconds": 600
+  },
+  "arms": 16,
+  "gates": [
+    "all 16 independently completed or explicit terminal failure retained",
+    "exact inherited profile resolution and source/installed module provenance",
+    "same public projection and history within seed/scenario across strategies",
+    "separate real full-liquidation return and non-executable/nullable outcomes",
+    "independent tape/ledger/replay, no official report or ranking",
+    "descriptive paired contrasts by seed; no inference/payoff threshold"
+  ]
+}
