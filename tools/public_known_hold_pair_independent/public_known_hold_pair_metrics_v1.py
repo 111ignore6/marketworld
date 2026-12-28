@@ -61,7 +61,7 @@ def derive_paid_windows(frames:Iterable[dict], timeline:Iterable[dict],
     cs={s:[0,0] for s in symbols};daily:dict[tuple[str,int],list[int]]={}
     refs={};seen=set();total=formal=volume=turnover=0
     prefix_trades=prefix_actions=0;prefix=sha256();actors=sha256()
-    window=0;last_seq=0;last_tick=0;prior_cut=0;closed_formal_tick=OFFSET;terminal_events=0
+    window=0;last_seq=0;last_tick=0;prior_cut=0;closed_formal_tick=OFFSET;terminal_events=0;previous_event=None
     frame_iter=iter(frames)
     def next_frame()->dict|None:
         nonlocal window,prior_cut
@@ -105,10 +105,35 @@ def derive_paid_windows(frames:Iterable[dict], timeline:Iterable[dict],
         # empty hold has identical origin/apply cuts and writes NO durable event.
         if tick>OFFSET:
             require(tick>closed_formal_tick,"durable event after the same-tick formal cut")
-            require(et in ("advance","submit_order","cancel_order"),"unexpected formal durable event")
+            require(et in ("advance","submit_order","cancel_order","checkpoint_created"),"unexpected formal durable event")
+            if et=="advance":
+                require(event["accepted"] is None and event["participant_id"] is None and event["action_id"] is None
+                        and not event["trades"] and set(event["payload"])=={"until_tick","max_events"}
+                        and event["payload"]["until_tick"]==tick and event["payload"]["max_events"] is None
+                        and event["response"]["current_tick"]==tick
+                        and event["response"]["status"]==("completed" if tick==841 else "running"),
+                        "invalid formal lifecycle advance")
+                if tick==841:
+                    terminal_events+=1
+                    require(terminal_events==1,"multiple actual terminal advances")
+            elif et=="checkpoint_created":
+                cp=event["payload"];before=previous_event
+                # Exact durable marker shape from SQLiteStore.record_checkpoint.
+                # Recovery and the full independent replay verify checkpoint content.
+                require(before is not None and before["event_type"]=="advance" and before["tick"]==tick
+                        and event["accepted"] is None and event["participant_id"] is None and event["action_id"] is None
+                        and not event["trades"] and set(cp) in ({"base_sequence","base_hash","tick","run_status","compression","state_hash","state_size_bytes"},
+                            {"base_sequence","base_hash","tick","run_status","compression","state_hash","state_size_bytes","equity_history"})
+                        and cp["base_sequence"]==seq-1
+                        and type(before["event_hash"]) is bytes and cp["base_hash"]==before["event_hash"].hex()
+                        and cp["tick"]==tick and cp["run_status"]==("completed" if tick==841 else "running")
+                        and type(cp["compression"]) is str and bool(cp["compression"])
+                        and _hex64(cp["state_hash"]) and _exact_int(cp["state_size_bytes"],1)
+                        and event["response"]=={"checkpoint_sequence":seq,"state_hash":cp["state_hash"]},
+                        "invalid or misplaced durable checkpoint marker")
             if tick==841:
-                terminal_events+=1
-                require(terminal_events==1 and et=="advance" and event["accepted"] is True and not event["trades"],"invalid actual terminal advance")
+                require(et in ("advance","checkpoint_created") and terminal_events==1,
+                        "market action at terminal rather than lifecycle advance/checkpoint")
         require(not event["trades"] or (et=="submit_order" and event["accepted"] is True),
                 "trade not attached to an accepted submit")
         if et in ("submit_order","cancel_order"):
@@ -129,6 +154,7 @@ def derive_paid_windows(frames:Iterable[dict], timeline:Iterable[dict],
                 day=(tick-OFFSET-1)//24
                 x=daily.setdefault((s,day),[0,0,0]);x[0]+=q;x[1]+=p*q;x[2]+=1
                 formal+=1;volume+=q;turnover+=p*q
+        previous_event=event
         if row is not None:
             c=row["cut"];p=row["payload"]
             require(seq<=c["head_sequence"],"public cut missing in timeline")
