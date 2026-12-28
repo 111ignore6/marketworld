@@ -1,0 +1,66 @@
+# INERT StageB push template. Keep outside .github/workflows until independently
+# verified Stage A actual raw artifacts + separate root-authored canonical approval.
+name: Public-known H-mask one actual diagnostic
+on:
+  push:
+    branches: [evidence/public-known-mask-native-stage-b-approved-v1]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: public-known-H-mask-native-one-arm
+  cancel-in-progress: false
+jobs:
+  stage-b:
+    if: ${{ false }} # root may render separately after actual StageA proof/approval
+    runs-on: windows-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.10'
+          architecture: x64
+      - name: One exact owner authorized H-mask (no reroll)
+        shell: pwsh
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference="Stop"
+          if ($env:GITHUB_RUN_ATTEMPT -ne "1") {throw "No rerun"}
+          $hc="__FINAL_EXTERNAL_MASK_HARNESS_COMMIT__";$ht="__FINAL_EXTERNAL_MASK_HARNESS_TREE__"
+          $frozenId="__ACTUAL_STAGE_A_ARTIFACT_ID__";$frozenSha="__ACTUAL_STAGE_A_ZIP_SHA256__"
+          $manifest="__ACTUAL_STAGE_A_MANIFEST_SHA256__";$precommit="__ACTUAL_STAGE_A_PRECOMMIT_SHA256__"
+          $actSha="__ACTUAL_SEPARATE_STAGE_B_OWNER_ACTIVATION_SHA256__"
+          if ((git rev-parse "$hc^{tree}") -ne $ht) {throw "exact externally reviewed harness tree differs"}
+          $h="$env:RUNNER_TEMP\mask-native-harness"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$h.zip" $hc tools/public_known_maker_center_native/native_stage_b.ps1
+          if ($LASTEXITCODE -ne 0) {throw "harness archive failed"}
+          Expand-Archive "$h.zip" $h
+          $actPath="docs/research/public-known-mask-native-stage-b-activation.json"
+          $ar="$env:RUNNER_TEMP\mask-stage-b-owner-approval"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$ar.zip" HEAD $actPath
+          if ($LASTEXITCODE -ne 0) {throw "approval archive failed"}
+          Expand-Archive "$ar.zip" $ar
+          $activation="$ar\$actPath"
+          if ((Get-FileHash $activation -Algorithm SHA256).Hash.ToLowerInvariant() -ne $actSha) {throw "exact separately root-approved activation differs"}
+          $frozen="$env:RUNNER_TEMP\exact-mask-frozen-source-plan.zip"
+          $headers=@{Authorization="Bearer $env:GH_READ_TOKEN";Accept="application/vnd.github+json"}
+          Invoke-WebRequest -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/$frozenId/zip" -OutFile $frozen
+          Remove-Item Env:GH_READ_TOKEN
+          & "$h\tools\public_known_maker_center_native\native_stage_b.ps1" -FrozenBundleZip $frozen -ExpectedFrozenBundleZipSha $frozenSha -ExpectedBundleManifestSha $manifest -ExpectedExternalPrecommitSha $precommit -ActivationEnvelope $activation -ExpectedActivationSha $actSha -OutputRoot "$env:RUNNER_TEMP\mask-native-actual"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: public-known-H-mask-native-one-arm-safe-only
+          path: |
+            ${{ runner.temp }}/mask-native-actual/safe/safe-native-mask-status.json
+            ${{ runner.temp }}/mask-native-actual/safe/safe-independent-mask-result.json
+            ${{ runner.temp }}/mask-native-actual/safe/safe-prelaunch-nominal-record.json
+            ${{ runner.temp }}/mask-native-actual/safe/safe-stage-b-failure.json
+            ${{ runner.temp }}/mask-native-actual/safe-preimport.json
+          if-no-files-found: warn
+# No raw DB, private actual traces or logs, no old raw H/H0 replays.
