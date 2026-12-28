@@ -93,6 +93,8 @@ def derive_bound_admission_records(
     contract = canonical({
         "version": CONTRACT_CORE_VERSION,
         "fee_wire_version": FEE_WIRE_VERSION,
+        "model_family": "economic-network-accounting-v2",
+        "economic_profile": "economic-network-accounting-v2-nominal-physical-v1-research",
         "admission_payload_version": RECEIPT_VERSION,
         "private_core_commitment": core.public_commitment(),
         "plan_commitment": core.expected_core_sha256,
@@ -270,10 +272,13 @@ class BoundAdmissionSessionBridge(BoundFeePacedSessionBridge):
                     or parent["decision_schema"] != core["decision_schema"]
                     or parent["role_sizing"] != core["role_sizing"]
                     or parent["momentum_anchor"] != core["momentum_anchor"]
-                    or parent["version"] != core["fee_wire_version"]):
+                    or parent["version"] != core["fee_wire_version"]
+                    or parent["model"] != core["model_family"]):
                 raise RuntimeError("actual served parent contract differs from committed core")
             return {
                 **parent, "public_contract_core": core,
+                "model_family": core["model_family"], "economic_profile": core["economic_profile"],
+                "model_identity_note": "model is legacy family label; economic_profile is exact new model",
                 "public_contract_core_sha256": self._admission.public_contract_core_sha256,
                 "admission_envelope": self._admission.admission_envelope(),
                 "admission_commitment": self._admission.admission_commitment,
