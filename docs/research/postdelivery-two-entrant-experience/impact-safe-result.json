@@ -1,0 +1,420 @@
+{
+  "first_fifo_ask": [
+    5267,
+    4324
+  ],
+  "hold_account_cash_round2": 100000000,
+  "initial_cash": 100000000,
+  "precommit_sha256": "70ab2cdd80c2e8fc7da966e1287d08d58749feab9412ed492fd5940dacc88ae2",
+  "rows": [
+    {
+      "hold": {
+        "best_ask": [
+          5267,
+          4324
+        ],
+        "best_bid": [
+          5257,
+          4324
+        ],
+        "cumulative_turnover_minor": 1773551,
+        "cumulative_volume": 378,
+        "last_price_ticks": 5267
+      },
+      "market_window": 1,
+      "take": {
+        "best_ask": [
+          5267,
+          4324
+        ],
+        "best_bid": [
+          5257,
+          4324
+        ],
+        "cumulative_turnover_minor": 1773551,
+        "cumulative_volume": 378,
+        "last_price_ticks": 5267
+      }
+    },
+    {
+      "hold": {
+        "best_ask": [
+          5269,
+          4323
+        ],
+        "best_bid": [
+          5263,
+          1
+        ],
+        "cumulative_turnover_minor": 1789358,
+        "cumulative_volume": 381,
+        "last_price_ticks": 5269
+      },
+      "market_window": 2,
+      "take": {
+        "best_ask": [
+          5269,
+          4323
+        ],
+        "best_bid": [
+          5263,
+          1
+        ],
+        "cumulative_turnover_minor": 24563866,
+        "cumulative_volume": 4705,
+        "last_price_ticks": 5269
+      }
+    },
+    {
+      "hold": {
+        "best_ask": [
+          5270,
+          4323
+        ],
+        "best_bid": [
+          5260,
+          4325
+        ],
+        "cumulative_turnover_minor": 1805168,
+        "cumulative_volume": 384,
+        "last_price_ticks": 5270
+      },
+      "market_window": 3,
+      "take": {
+        "best_ask": [
+          5271,
+          4322
+        ],
+        "best_bid": [
+          5262,
+          4541
+        ],
+        "cumulative_turnover_minor": 24579679,
+        "cumulative_volume": 4708,
+        "last_price_ticks": 5271
+      }
+    },
+    {
+      "hold": {
+        "best_ask": [
+          5270,
+          4322
+        ],
+        "best_bid": [
+          5260,
+          4325
+        ],
+        "cumulative_turnover_minor": 1826248,
+        "cumulative_volume": 388,
+        "last_price_ticks": 5270
+      },
+      "market_window": 4,
+      "take": {
+        "best_ask": [
+          5271,
+          4321
+        ],
+        "best_bid": [
+          5262,
+          4541
+        ],
+        "cumulative_turnover_minor": 24600763,
+        "cumulative_volume": 4712,
+        "last_price_ticks": 5271
+      }
+    },
+    {
+      "hold": {
+        "best_ask": [
+          5270,
+          4326
+        ],
+        "best_bid": [
+          5260,
+          4325
+        ],
+        "cumulative_turnover_minor": 1842055,
+        "cumulative_volume": 391,
+        "last_price_ticks": 5269
+      },
+      "market_window": 5,
+      "take": {
+        "best_ask": [
+          5271,
+          4325
+        ],
+        "best_bid": [
+          5262,
+          4541
+        ],
+        "cumulative_turnover_minor": 24616570,
+        "cumulative_volume": 4715,
+        "last_price_ticks": 5269
+      }
+    },
+    {
+      "hold": {
+        "best_ask": [
+          5270,
+          4326
+        ],
+        "best_bid": [
+          5268,
+          2
+        ],
+        "cumulative_turnover_minor": 1847323,
+        "cumulative_volume": 392,
+        "last_price_ticks": 5268
+      },
+      "market_window": 6,
+      "take": {
+        "best_ask": [
+          5271,
+          4325
+        ],
+        "best_bid": [
+          5268,
+          2
+        ],
+        "cumulative_turnover_minor": 24621838,
+        "cumulative_volume": 4716,
+        "last_price_ticks": 5268
+      }
+    },
+    {
+      "hold": {
+        "best_ask": [
+          5264,
+          1
+        ],
+        "best_bid": [
+          5260,
+          4322
+        ],
+        "cumulative_turnover_minor": 1863103,
+        "cumulative_volume": 395,
+        "last_price_ticks": 5260
+      },
+      "market_window": 7,
+      "take": {
+        "best_ask": [
+          5264,
+          1
+        ],
+        "best_bid": [
+          5262,
+          4538
+        ],
+        "cumulative_turnover_minor": 24637624,
+        "cumulative_volume": 4719,
+        "last_price_ticks": 5262
+      }
+    },
+    {
+      "hold": {
+        "best_ask": [
+          5260,
+          2
+        ],
+        "best_bid": [
+          5258,
+          4325
+        ],
+        "cumulative_turnover_minor": 1868363,
+        "cumulative_volume": 396,
+        "last_price_ticks": 5260
+      },
+      "market_window": 8,
+      "take": {
+        "best_ask": [
+          5261,
+          2
+        ],
+        "best_bid": [
+          5260,
+          4541
+        ],
+        "cumulative_turnover_minor": 24642885,
+        "cumulative_volume": 4720,
+        "last_price_ticks": 5261
+      }
+    },
+    {
+      "hold": {
+        "best_ask": [
+          5597,
+          4326
+        ],
+        "best_bid": [
+          5587,
+          4322
+        ],
+        "cumulative_turnover_minor": 1885124,
+        "cumulative_volume": 399,
+        "last_price_ticks": 5587
+      },
+      "market_window": 9,
+      "take": {
+        "best_ask": [
+          5598,
+          4325
+        ],
+        "best_bid": [
+          5589,
+          4538
+        ],
+        "cumulative_turnover_minor": 24659652,
+        "cumulative_volume": 4723,
+        "last_price_ticks": 5589
+      }
+    },
+    {
+      "hold": {
+        "best_ask": [
+          5678,
+          4325
+        ],
+        "best_bid": [
+          5668,
+          4323
+        ],
+        "cumulative_turnover_minor": 1902138,
+        "cumulative_volume": 402,
+        "last_price_ticks": 5668
+      },
+      "market_window": 10,
+      "take": {
+        "best_ask": [
+          5680,
+          4324
+        ],
+        "best_bid": [
+          5671,
+          4539
+        ],
+        "cumulative_turnover_minor": 24676674,
+        "cumulative_volume": 4726,
+        "last_price_ticks": 5671
+      }
+    },
+    {
+      "hold": {
+        "best_ask": [
+          5699,
+          4325
+        ],
+        "best_bid": [
+          5689,
+          4320
+        ],
+        "cumulative_turnover_minor": 1936282,
+        "cumulative_volume": 408,
+        "last_price_ticks": 5689
+      },
+      "market_window": 11,
+      "take": {
+        "best_ask": [
+          5700,
+          4324
+        ],
+        "best_bid": [
+          5691,
+          4536
+        ],
+        "cumulative_turnover_minor": 24710829,
+        "cumulative_volume": 4732,
+        "last_price_ticks": 5691
+      }
+    },
+    {
+      "hold": {
+        "best_ask": [
+          5704,
+          4325
+        ],
+        "best_bid": [
+          5694,
+          4320
+        ],
+        "cumulative_turnover_minor": 1970456,
+        "cumulative_volume": 414,
+        "last_price_ticks": 5694
+      },
+      "market_window": 12,
+      "take": {
+        "best_ask": [
+          5705,
+          4324
+        ],
+        "best_bid": [
+          5696,
+          4535
+        ],
+        "cumulative_turnover_minor": 24745014,
+        "cumulative_volume": 4738,
+        "last_price_ticks": 5696
+      }
+    },
+    {
+      "hold": {
+        "best_ask": [
+          5694,
+          4326
+        ],
+        "best_bid": [
+          5684,
+          4322
+        ],
+        "cumulative_turnover_minor": 1987518,
+        "cumulative_volume": 417,
+        "last_price_ticks": 5684
+      },
+      "market_window": 13,
+      "take": {
+        "best_ask": [
+          5696,
+          4324
+        ],
+        "best_bid": [
+          5687,
+          4538
+        ],
+        "cumulative_turnover_minor": 24762084,
+        "cumulative_volume": 4741,
+        "last_price_ticks": 5687
+      }
+    }
+  ],
+  "same_history_world_and_first_quotes": true,
+  "scope": "known public same-plan exact packaged source Linux; intentional partial stop while fourth decision pending, no score/complete terminal",
+  "selected_instrument": "F01",
+  "take_account_cash_round2": 77214105,
+  "take_actual_first_receipt": [
+    {
+      "accepted": true,
+      "accepted_tick": 121,
+      "action_id": "paced-http-full:1:0",
+      "action_type": "submit_order",
+      "cancelled_order_id": null,
+      "error_code": null,
+      "error_message": null,
+      "market_revision": 24489,
+      "participant_id": "entrant",
+      "released_cash_minor": null,
+      "remaining_quantity": null,
+      "run_id": "economic-trial",
+      "trades": [
+        {
+          "executed_at": 121,
+          "instrument_id": "F01",
+          "order_id": "probe-take-one-fifo",
+          "price_ticks": 5267,
+          "quantity": 4324,
+          "side": "buy",
+          "trade_id": "F01-176"
+        }
+      ]
+    }
+  ],
+  "take_remaining_own_orders_round2": 0
+}
