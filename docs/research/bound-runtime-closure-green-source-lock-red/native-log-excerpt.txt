@@ -1,0 +1,163 @@
+Created wheel for marketworld: filename=marketworld-0.1.0-py3-none-any.whl size=1216570 sha256=36a8b2f6002b403f5f7c4b20eceb8979b6a4d7fe3f0396f8540aaf31d84b085a
+2026-12-28T18:33:22.4853675Z   Stored in directory: c:\users\runneradmin\appdata\local\pip\cache\wheels\23\6b\c4\b571c11d591cd9c934798f745475094d03ef153e9af37805da
+2026-12-28T18:33:22.4904636Z Successfully built marketworld
+2026-12-28T18:33:23.7274451Z Collecting annotated-doc==0.0.7 (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 1))
+2026-12-28T18:33:23.9119146Z   Downloading annotated_doc-0.0.7-py3-none-any.whl (5.3 kB)
+2026-12-28T18:33:24.0610120Z Collecting annotated-types==0.9.0 (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 2))
+2026-12-28T18:33:24.0692849Z   Downloading annotated_types-0.9.0-py3-none-any.whl (13 kB)
+2026-12-28T18:33:24.1658739Z Collecting anyio==4.16.0 (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 3))
+2026-12-28T18:33:24.1741572Z   Downloading anyio-4.16.0-py3-none-any.whl (134 kB)
+2026-12-28T18:33:24.2643282Z Collecting click==8.5.1 (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 4))
+2026-12-28T18:33:24.2725935Z   Downloading click-8.5.1-py3-none-any.whl (126 kB)
+2026-12-28T18:33:24.3724969Z Collecting fastapi==0.169.1 (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 5))
+2026-12-28T18:33:24.3811887Z   Downloading fastapi-0.169.1-py3-none-any.whl (169 kB)
+2026-12-28T18:33:24.4367824Z Collecting h11==0.16.0 (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 6))
+2026-12-28T18:33:24.4449730Z   Downloading h11-0.16.0-py3-none-any.whl (37 kB)
+2026-12-28T18:33:24.5290941Z Collecting httptools==0.9.0 (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 7))
+2026-12-28T18:33:24.5393765Z   Downloading httptools-0.9.0-cp312-cp312-win_amd64.whl (92 kB)
+2026-12-28T18:33:24.5979784Z Collecting idna==3.22 (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 8))
+2026-12-28T18:33:24.6059761Z   Downloading idna-3.22-py3-none-any.whl (70 kB)
+2026-12-28T18:33:24.7015125Z Collecting opentelemetry-api==1.46.2 (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 9))
+2026-12-28T18:33:24.7117863Z   Downloading opentelemetry_api-1.46.2-py3-none-any.whl (66 kB)
+2026-12-28T18:33:24.8543956Z Collecting pydantic==2.14.4 (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 10))
+2026-12-28T18:33:24.8647506Z   Downloading pydantic-2.14.4-py3-none-any.whl (494 kB)
+2026-12-28T18:33:25.5399016Z Collecting pydantic-core==2.50.5 (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 11))
+2026-12-28T18:33:25.5489607Z   Downloading pydantic_core-2.50.5-cp312-cp312-win_amd64.whl (2.3 MB)
+2026-12-28T18:33:25.6559081Z      ---------------------------------------- 2.3/2.3 MB 21.4 MB/s  0:00:00
+2026-12-28T18:33:25.6888385Z Collecting python-dotenv==1.2.5 (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 12))
+2026-12-28T18:33:25.6978871Z   Downloading python_dotenv-1.2.5-py3-none-any.whl (25 kB)
+2026-12-28T18:33:25.7679791Z Collecting pyyaml==6.0.5 (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 13))
+2026-12-28T18:33:25.7761920Z   Downloading pyyaml-6.0.5-cp312-cp312-win_amd64.whl (154 kB)
+2026-12-28T18:33:25.8396602Z Collecting starlette==1.11.2 (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 14))
+2026-12-28T18:33:25.8509400Z   Downloading starlette-1.11.2-py3-none-any.whl (81 kB)
+2026-12-28T18:33:25.9525686Z Collecting typing-extensions==4.16.0 (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 15))
+2026-12-28T18:33:25.9614433Z   Downloading typing_extensions-4.16.0-py3-none-any.whl (45 kB)
+2026-12-28T18:33:26.0050204Z Collecting typing-inspection==0.4.5 (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 16))
+2026-12-28T18:33:26.0130726Z   Downloading typing_inspection-0.4.5-py3-none-any.whl (14 kB)
+2026-12-28T18:33:26.0596852Z Collecting uvicorn==0.58.0 (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 17))
+2026-12-28T18:33:26.0678347Z   Downloading uvicorn-0.58.0-py3-none-any.whl (89 kB)
+2026-12-28T18:33:26.1690582Z Collecting watchfiles==1.3.0 (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 18))
+2026-12-28T18:33:26.1777828Z   Downloading watchfiles-1.3.0-cp310-abi3-win_amd64.whl (290 kB)
+2026-12-28T18:33:26.3204221Z Collecting websockets==17.4 (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 19))
+2026-12-28T18:33:26.3291634Z   Downloading websockets-17.4-cp312-cp312-win_amd64.whl (219 kB)
+2026-12-28T18:33:26.4166251Z Collecting zstandard==0.26.0 (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 20))
+2026-12-28T18:33:26.4289562Z   Downloading zstandard-0.26.0-cp312-cp312-win_amd64.whl (541 kB)
+2026-12-28T18:33:26.4605120Z      ---------------------------------------- 541.8/541.8 kB 8.7 MB/s  0:00:00
+2026-12-28T18:33:26.4675168Z Saved d:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\annotated_doc-0.0.7-py3-none-any.whl
+2026-12-28T18:33:26.4681530Z Saved d:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\annotated_types-0.9.0-py3-none-any.whl
+2026-12-28T18:33:26.4688617Z Saved d:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\anyio-4.16.0-py3-none-any.whl
+2026-12-28T18:33:26.4695069Z Saved d:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\click-8.5.1-py3-none-any.whl
+2026-12-28T18:33:26.4704046Z Saved d:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\fastapi-0.169.1-py3-none-any.whl
+2026-12-28T18:33:26.4710203Z Saved d:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\h11-0.16.0-py3-none-any.whl
+2026-12-28T18:33:26.4716964Z Saved d:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\httptools-0.9.0-cp312-cp312-win_amd64.whl
+2026-12-28T18:33:26.4723707Z Saved d:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\idna-3.22-py3-none-any.whl
+2026-12-28T18:33:26.4730025Z Saved d:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\opentelemetry_api-1.46.2-py3-none-any.whl
+2026-12-28T18:33:26.4738462Z Saved d:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\pydantic-2.14.4-py3-none-any.whl
+2026-12-28T18:33:26.4755261Z Saved d:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\pydantic_core-2.50.5-cp312-cp312-win_amd64.whl
+2026-12-28T18:33:26.4761900Z Saved d:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\python_dotenv-1.2.5-py3-none-any.whl
+2026-12-28T18:33:26.4768366Z Saved d:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\pyyaml-6.0.5-cp312-cp312-win_amd64.whl
+2026-12-28T18:33:26.4774712Z Saved d:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\starlette-1.11.2-py3-none-any.whl
+2026-12-28T18:33:26.4781082Z Saved d:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\typing_extensions-4.16.0-py3-none-any.whl
+2026-12-28T18:33:26.4786942Z Saved d:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\typing_inspection-0.4.5-py3-none-any.whl
+2026-12-28T18:33:26.4793396Z Saved d:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\uvicorn-0.58.0-py3-none-any.whl
+2026-12-28T18:33:26.4801002Z Saved d:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\watchfiles-1.3.0-cp310-abi3-win_amd64.whl
+2026-12-28T18:33:26.4807635Z Saved d:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\websockets-17.4-cp312-cp312-win_amd64.whl
+2026-12-28T18:33:26.4815211Z Saved d:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\zstandard-0.26.0-cp312-cp312-win_amd64.whl
+2026-12-28T18:33:26.4817393Z Successfully downloaded annotated-doc annotated-types anyio click fastapi h11 httptools idna opentelemetry-api pydantic pydantic-core python-dotenv pyyaml starlette typing-extensions typing-inspection uvicorn watchfiles websockets zstandard
+2026-12-28T18:33:26.8076591Z {"active_edge_count": 30, "all_active_requirements_satisfied": true, "all_runtime_wheels_reachable": true, "colorama_required": false, "old_graph_missing_active_packages": ["click"], "runtime_dependency_count": 20, "scope": "actual native exact binary wheel metadata dependency closure; no market"}
+2026-12-28T18:33:27.0111687Z {"preinstall_package_files": 297}
+2026-12-28T18:33:28.1761440Z Looking in links: d:\a\_temp\mw-bound-native-v1\bundle\wheelhouse
+2026-12-28T18:33:28.1970090Z Processing D:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\annotated_doc-0.0.7-py3-none-any.whl (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 1))
+2026-12-28T18:33:28.2007307Z Processing D:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\annotated_types-0.9.0-py3-none-any.whl (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 2))
+2026-12-28T18:33:28.2036314Z Processing D:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\anyio-4.16.0-py3-none-any.whl (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 3))
+2026-12-28T18:33:28.2068696Z Processing D:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\click-8.5.1-py3-none-any.whl (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 4))
+2026-12-28T18:33:28.2094618Z Processing D:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\fastapi-0.169.1-py3-none-any.whl (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 5))
+2026-12-28T18:33:28.2157259Z Processing D:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\h11-0.16.0-py3-none-any.whl (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 6))
+2026-12-28T18:33:28.2186608Z Processing D:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\httptools-0.9.0-cp312-cp312-win_amd64.whl (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 7))
+2026-12-28T18:33:28.2213769Z Processing D:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\idna-3.22-py3-none-any.whl (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 8))
+2026-12-28T18:33:28.2246351Z Processing D:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\opentelemetry_api-1.46.2-py3-none-any.whl (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 9))
+2026-12-28T18:33:28.2274029Z Processing D:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\pydantic-2.14.4-py3-none-any.whl (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 10))
+2026-12-28T18:33:28.2353402Z Processing D:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\pydantic_core-2.50.5-cp312-cp312-win_amd64.whl (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 11))
+2026-12-28T18:33:28.2419638Z Processing D:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\python_dotenv-1.2.5-py3-none-any.whl (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 12))
+2026-12-28T18:33:28.2458695Z Processing D:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\pyyaml-6.0.5-cp312-cp312-win_amd64.whl (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 13))
+2026-12-28T18:33:28.2486876Z Processing D:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\starlette-1.11.2-py3-none-any.whl (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 14))
+2026-12-28T18:33:28.2519277Z Processing D:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\typing_extensions-4.16.0-py3-none-any.whl (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 15))
+2026-12-28T18:33:28.2545729Z Processing D:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\typing_inspection-0.4.5-py3-none-any.whl (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 16))
+2026-12-28T18:33:28.2574780Z Processing D:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\uvicorn-0.58.0-py3-none-any.whl (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 17))
+2026-12-28T18:33:28.2609084Z Processing D:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\watchfiles-1.3.0-cp310-abi3-win_amd64.whl (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 18))
+2026-12-28T18:33:28.2640235Z Processing D:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\websockets-17.4-cp312-cp312-win_amd64.whl (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 19))
+2026-12-28T18:33:28.2672090Z Processing D:\a\_temp\mw-bound-native-v1\bundle\wheelhouse\zstandard-0.26.0-cp312-cp312-win_amd64.whl (from -r D:\a\_temp\mw-bound-native-v1\bundle\runtime-win-cp312-hashes.txt (line 20))
+2026-12-28T18:33:28.3612135Z Installing collected packages: zstandard, websockets, watchfiles, uvicorn, typing-inspection, typing-extensions, starlette, pyyaml, python-dotenv, pydantic-core, pydantic, opentelemetry-api, idna, httptools, h11, fastapi, click, anyio, annotated-types, annotated-doc
+2026-12-28T18:33:28.6471346Z 
+2026-12-28T18:33:28.6488509Z Successfully installed annotated-doc-0.0.7 annotated-types-0.9.0 anyio-4.16.0 click-8.5.1 fastapi-0.169.1 h11-0.16.0 httptools-0.9.0 idna-3.22 opentelemetry-api-1.46.2 pydantic-2.14.4 pydantic-core-2.50.5 python-dotenv-1.2.5 pyyaml-6.0.5 starlette-1.11.2 typing-extensions-4.16.0 typing-inspection-0.4.5 uvicorn-0.58.0 watchfiles-1.3.0 websockets-17.4 zstandard-0.26.0
+2026-12-28T18:33:29.7063185Z Processing D:\a\_temp\mw-bound-native-v1\bundle\host\marketworld-0.1.0-py3-none-any.whl
+2026-12-28T18:33:29.7469365Z Installing collected packages: marketworld
+2026-12-28T18:33:29.8601560Z Successfully installed marketworld-0.1.0
+2026-12-28T18:33:30.2993577Z No broken requirements found.
+2026-12-28T18:33:30.6193448Z {"all_raw_package_files_equal": true, "package_files_checked": 297, "package_sha256": "1a1590e273f8d1f45184a1d217d7560d019fa31a229c13521491a1ed653c8683"}
+2026-12-28T18:33:30.7204223Z Traceback (most recent call last):
+2026-12-28T18:33:30.7210482Z   File "D:\a\_temp\mw-bound-native-v1\harness\docs/research/bound-native-qualification-v1\freeze_runtime_v1.py", line 41, in <module>
+2026-12-28T18:33:30.7211007Z     main()
+2026-12-28T18:33:30.7211473Z   File "D:\a\_temp\mw-bound-native-v1\harness\docs/research/bound-native-qualification-v1\freeze_runtime_v1.py", line 29, in main
+2026-12-28T18:33:30.7212060Z     raw=build_runtime_source_lock_v1(artifacts,expected,tooling_metadata_only=())
+2026-12-28T18:33:30.7212400Z         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-28T18:33:30.7212961Z   File "D:\a\_temp\mw-bound-native-v1\runtime\Lib\site-packages\marketworld\scenarios\runtime_source_lock_v1.py", line 495, in build_runtime_source_lock_v1
+2026-12-28T18:33:30.7213539Z     with _verified_zip(artifacts.source_zip,expected.source_zip_sha256) as z:
+2026-12-28T18:33:30.7213877Z          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-28T18:33:30.7214261Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\contextlib.py", line 137, in __enter__
+2026-12-28T18:33:30.7253111Z     return next(self.gen)
+2026-12-28T18:33:30.7253401Z            ^^^^^^^^^^^^^^
+2026-12-28T18:33:30.7253969Z   File "D:\a\_temp\mw-bound-native-v1\runtime\Lib\site-packages\marketworld\scenarios\runtime_source_lock_v1.py", line 353, in _verified_zip
+2026-12-28T18:33:30.7254983Z     with _regular(path,MAX_ARTIFACT_BYTES) as raw:
+2026-12-28T18:33:30.7255330Z          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-28T18:33:30.7255820Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\contextlib.py", line 137, in __enter__
+2026-12-28T18:33:30.7256888Z     return next(self.gen)
+2026-12-28T18:33:30.7257142Z            ^^^^^^^^^^^^^^
+2026-12-28T18:33:30.7258237Z   File "D:\a\_temp\mw-bound-native-v1\runtime\Lib\site-packages\marketworld\scenarios\runtime_source_lock_v1.py", line 323, in _regular
+2026-12-28T18:33:30.7259327Z     _require(_stamp(os.fstat(stream.fileno()))==_stamp(initial),"file changed before read")
+2026-12-28T18:33:30.7260358Z   File "D:\a\_temp\mw-bound-native-v1\runtime\Lib\site-packages\marketworld\scenarios\runtime_source_lock_v1.py", line 54, in _require
+2026-12-28T18:33:30.7261143Z     raise ValueError(detail)
+2026-12-28T18:33:30.7261465Z ValueError: file changed before read
+2026-12-28T18:33:30.8474606Z [31;1mException: [0mD:\a\_temp\bound-bootstrap\docs\research\bound-native-qualification-v1\freeze_dependency_closure_native.ps1:11[0m
+2026-12-28T18:33:30.8475487Z [31;1m[0m[36;1mLine |[0m
+2026-12-28T18:33:30.8476196Z [31;1m[0m[36;1m[36;1m  11 | [0m …  $Cmd; if ($LASTEXITCODE -ne 0) { [36;1mthrow "external command failed"[0m } }[0m
+2026-12-28T18:33:30.8476997Z [31;1m[0m[36;1m[36;1m[0m[36;1m[0m[36;1m     | [31;1m                                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+2026-12-28T18:33:30.8477728Z [31;1m[0m[36;1m[36;1m[0m[36;1m[0m[36;1m[31;1m[31;1m[36;1m     | [31;1mexternal command failed[0m
+2026-12-28T18:33:30.8691805Z ##[error]Process completed with exit code 1.
+2026-12-28T18:33:30.8871634Z ##[group]Run actions/upload-artifact@v4
+2026-12-28T18:33:30.8871900Z with:
+2026-12-28T18:33:30.8872098Z   name: bound-native-closure-diagnostic-red-safe
+2026-12-28T18:33:30.8873077Z   path: D:\a\_temp/mw-bound-native-v1/bundle/safe-dependency-closure.json
+D:\a\_temp/mw-bound-native-v1/bundle/expected-artifacts.json
+D:\a\_temp/mw-bound-native-v1/bundle/safe-preimport.json
+D:\a\_temp/mw-bound-native-v1/bundle/safe-source-admission.json
+D:\a\_temp/mw-bound-native-v1/bundle/builder-lock.txt
+
+2026-12-28T18:33:30.8874012Z   if-no-files-found: warn
+2026-12-28T18:33:30.8874198Z   compression-level: 6
+2026-12-28T18:33:30.8874384Z   overwrite: false
+2026-12-28T18:33:30.8874549Z   include-hidden-files: false
+2026-12-28T18:33:30.8874723Z env:
+2026-12-28T18:33:30.8874932Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T18:33:30.8875295Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-12-28T18:33:30.8875669Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T18:33:30.8875978Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T18:33:30.8876283Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-28T18:33:30.8876518Z ##[endgroup]
+2026-12-28T18:33:31.0369318Z (node:2528) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-28T18:33:31.0370303Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-28T18:33:31.0438728Z Multiple search paths detected. Calculating the least common ancestor of all paths
+2026-12-28T18:33:31.0441832Z The least common ancestor is D:\a\_temp\mw-bound-native-v1\bundle. This will be the root directory of the artifact
+2026-12-28T18:33:31.0442558Z With the provided path, there will be 4 files uploaded
+2026-12-28T18:33:31.0446826Z Artifact name is valid!
+2026-12-28T18:33:31.0447977Z Root directory input is valid!
+2026-12-28T18:33:31.4101791Z Beginning upload of artifact content to blob storage
+2026-12-28T18:33:31.4321150Z (node:2528) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-28T18:33:31.6892375Z Uploaded bytes 5741
+2026-12-28T18:33:31.7618703Z Finished uploading artifact content to blob storage!
+2026-12-28T18:33:31.7619382Z SHA256 digest of uploaded artifact zip is 3eb41d04a6abac7aedb4b24750e8f369f4d3fda9f9d9baf25e00dbc8c6b216b3
+2026-12-28T18:33:31.7621848Z Finalizing artifact upload
+2026-12-28T18:33:32.1249036Z Artifact bound-native-closure-diagnostic-red-safe.zip successfully finalized. Artifact ID 18076812117
+2026-12-28T18:33:32.1249915Z Artifact bound-native-closure-diagnostic-red-safe has been successfully uploaded! Final size is 5741 bytes. Artifact ID is 18076812117
+2026-12-28T18:33:32.1259706Z Artifact download URL: https://github.com/111ignore6/marketworld/actions/runs/52359038156/artifacts/18076812117
+2026-12-28T18:33:32.1563509Z 
