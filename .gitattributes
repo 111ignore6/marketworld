@@ -138,3 +138,7 @@ tools/paced_integrated_evidence/combined_probe.py text eol=lf
 # Exact server-facing completion proof source and fault probe.
 src/marketworld/scenarios/paced_response_completion.py text eol=lf
 tools/paced_integrated_evidence/outer_failure_probe.py text eol=lf
+
+# Precommitted independent entrant/runner/replay bytes.
+tools/pr63_full_integrated/*.py text eol=lf
+tools/pr63_full_integrated/precommit.json text eol=lf
