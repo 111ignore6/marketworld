@@ -1,0 +1,81 @@
+name: One first eligible frozen actor refresh partial native gate
+on:
+  push:
+    branches: [evidence/pr63-actor-refresh-short-first-actual-v1]
+jobs:
+  one-partial-actor-refresh:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - name: Stage all exact frozen raw harness files
+        shell: pwsh
+        run: |
+          $p="docs/research/pr63-actor-refresh-short-gate-v1"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$env:RUNNER_TEMP\harness.zip" HEAD $p
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$env:RUNNER_TEMP\harness.zip" "$env:RUNNER_TEMP\harness"
+          $raw="$env:RUNNER_TEMP\harness\$p"
+          $expected=@{"driver.py.txt"="e45910ab12a1b915112e686117e0303267afba2de1fd2d298adc0e601bf794cf";"native_preflight.py"="da41c70c37a5421b8deb24309dd7e1380388d8c68d6db81fb4063cbfd92d33c8";"native_driver_diagnostic.py"="20af8812f4236d797dc08a9aac915dcfd9e17f115bf38476f76c6a5577778e12";"README.md"="b187050081188e4f3fadc756e7a49691c73484baa1066e3aa80edeba1dcddc98"}
+          foreach ($name in $expected.Keys) {
+            if ((Get-FileHash "$raw\$name" -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected[$name]) {throw "Raw frozen harness file differs: $name"}
+          }
+          $expected | ConvertTo-Json | Set-Content -Encoding utf8 "$env:RUNNER_TEMP\safe-harness-sha.json"
+      - name: Build and install exact candidate wheel
+        shell: pwsh
+        run: |
+          $hostCommit="b82becf73cc5115655f2497f18cce7bce01a0ad3"
+          if ((git rev-parse "$hostCommit^{tree}") -ne "6b04214a687eb6cd12745208c35eec972ee3ac5d") {throw "exact source tree differs"}
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$env:RUNNER_TEMP\actor-host.zip" $hostCommit
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$env:RUNNER_TEMP\actor-host.zip" "$env:RUNNER_TEMP\actor-host"
+          python -m pip wheel --no-deps --wheel-dir "$env:RUNNER_TEMP\actor-wheel" "$env:RUNNER_TEMP\actor-host"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          $wheel=(Get-ChildItem "$env:RUNNER_TEMP\actor-wheel\marketworld-*.whl").FullName
+          python -m pip install $wheel
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - name: Exact driver, source and installed wheel provenance
+        shell: pwsh
+        run: |
+          $p="$env:RUNNER_TEMP\harness\docs\research\pr63-actor-refresh-short-gate-v1"
+          $wheel=(Get-ChildItem "$env:RUNNER_TEMP\actor-wheel\marketworld-*.whl").FullName
+          python -I -B "$p\native_preflight.py" "$env:RUNNER_TEMP\actor-host" $wheel "$p\driver.py.txt" "$env:RUNNER_TEMP\safe-preflight.json"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          $v=Get-Content "$env:RUNNER_TEMP\safe-preflight.json" -Raw | ConvertFrom-Json
+          if ($v.source_package_sha256 -ne "9580d9e6bf02b27da0000f747eeba57d0648a6b667e864d725ddab955ddd2b6b" -or $v.source_package_files_checked -ne 272) {throw "diagnosed exact raw package set changed"}
+          $d=@{"fastapi"="0.169.1";"h11"="0.16.0";"marketworld"="0.1.0";"pydantic"="2.14.4";"starlette"="1.11.2";"uvicorn"="0.58.0";"zstandard"="0.26.0"}
+          foreach ($name in $d.Keys) {if ($v.required_distribution_versions.$name -ne $d[$name]) {throw "diagnosed dependency version changed: $name"}}
+      - name: One actual 120 history and 48 formal partial engine gate
+        shell: pwsh
+        run: |
+          $driver="$env:RUNNER_TEMP\harness\docs\research\pr63-actor-refresh-short-gate-v1\driver.py.txt"
+          $out="$env:RUNNER_TEMP\actor-short-partial"
+          $stdout="$env:RUNNER_TEMP\actor-private-stdout.txt"
+          $stderr="$env:RUNNER_TEMP\actor-private-stderr.txt"
+          python -I -B $driver $out 1>$stdout 2>$stderr
+          $code=$LASTEXITCODE
+          $diag=@{exit_code=$code;success=($code -eq 0);stdout_sha256=(Get-FileHash $stdout -Algorithm SHA256).Hash.ToLowerInvariant();stderr_sha256=(Get-FileHash $stderr -Algorithm SHA256).Hash.ToLowerInvariant()}
+          if ($code -ne 0) {
+            $line=(Get-Content $stderr | Select-Object -Last 1)
+            if ($line -match '^([A-Za-z_][A-Za-z0-9_.]*Error|AssertionError)(:|$)') {$diag.exception_type=$Matches[1]}
+            $frames=@(Get-Content $stderr | Where-Object {$_ -match 'driver\.py\.txt", line ([0-9]+)' } | ForEach-Object { [int]$Matches[1] })
+            $diag.driver_traceback_lines=$frames
+          }
+          $diag | ConvertTo-Json | Set-Content -Encoding utf8 "$env:RUNNER_TEMP\safe-status.json"
+          if ($code -ne 0) {Write-Output "Frozen partial gate RED; safe status retained";exit $code}
+          Get-Content "$out\safe-summary.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actor-refresh-short-first-actual-safe
+          path: |
+            ${{ runner.temp }}/safe-harness-sha.json
+            ${{ runner.temp }}/safe-preflight.json
+            ${{ runner.temp }}/safe-status.json
+            ${{ runner.temp }}/actor-short-partial/safe-summary.json
+          if-no-files-found: warn
