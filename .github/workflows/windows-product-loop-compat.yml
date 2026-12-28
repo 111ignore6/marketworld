@@ -1,0 +1,47 @@
+name: Product explicit asyncio transport compatibility
+on:
+  workflow_dispatch:
+  push:
+    branches: ["experiment/product-loop-compat-v1"]
+permissions:
+  contents: read
+jobs:
+  actual-rehearsal:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Exact corrected parent and full declared install
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "${{ github.sha }}"
+          test "$(git rev-parse HEAD^)" = "3d3d62372dedb30d8da13854183c10a8849643fb"
+          python -m pip install ".[dev,storage-next]"
+          python -c 'import platform,struct,importlib.util; assert struct.calcsize("P")==8; assert platform.system()!="Linux" or importlib.util.find_spec("uvloop") is not None'
+          marketworld-product-session --help
+          marketworld-product-client --help
+      - name: Actual loopback transport and full external HTTP rehearsal
+        shell: bash
+        run: |
+          python -m pytest -q tests/test_product_research.py
+          python tools/product_integration_probe.py --arm rehearsal --output "${{ runner.temp }}/rehearsal"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: product-loop-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/rehearsal/summary.json
+            ${{ runner.temp }}/rehearsal/entrant.json
+            ${{ runner.temp }}/rehearsal/market/private-product-journal.jsonl
+            ${{ runner.temp }}/rehearsal/market/participant-result.json
+            ${{ runner.temp }}/rehearsal/market/failure.json
+          if-no-files-found: error

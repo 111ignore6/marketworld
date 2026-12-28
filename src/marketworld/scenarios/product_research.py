@@ -267,6 +267,9 @@ class ProductBridge(HTTPDecisionBridge):
         # Bounded service threads/connections; local loopback only, not internet-facing.
         self._server.config.limit_concurrency = 32
         self._server.config.timeout_keep_alive = 2
+        # Protocol is verified on standard asyncio transports. Optional uvloop
+        # must not be selected implicitly by uvicorn[standard] on Linux.
+        self._server.config.loop = "asyncio"
         self._server.config.http = BoundedH11
         self._server.config.ws = "none"
         self._server.config.h11_max_incomplete_event_size = 16384
