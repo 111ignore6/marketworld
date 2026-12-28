@@ -1,0 +1,70 @@
+"""Pure strict future blind launcher invocation construction; NO process launch."""
+from __future__ import annotations
+import dataclasses,hashlib,json,os,pathlib
+from urllib.parse import urlsplit
+SDK_SHA="44d645af2b7f6cdf6f1c30559c6c80364dc53d899393443cbbf83d97c46fd29f"
+AR_SHA="b497c04a626b3991e47a8756cb6789c249842d38f9f60f2739e8577182b371ed"
+PYTHON_SHA="4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a"
+SYSTEM_KEYS={"SYSTEMROOT","WINDIR","TEMP","TMP","USERPROFILE","PATH"}
+PRODUCT_KEYS={"MW_PRODUCT_URL","MW_PRODUCT_ENTRANT_TOKEN","MW_PRODUCT_EXPECTED_TRANSPORT_COMMITMENT",
+              "MW_PRODUCT_EXPECTED_ADMISSION_COMMITMENT","MW_PRODUCT_EXPECTED_CONTRACT_CORE_SHA256"}
+RNG_KEYS={"MW_POLICY_RNG_SEED_HEX","MW_POLICY_RNG_SHA256"}
+ROLE={"A":("reference_ar.py","a",AR_SHA),"R":("reference_ar.py","r",AR_SHA),
+      "B":("blind_admission_sdk.py","b",SDK_SHA),"H":("blind_admission_sdk.py","hold",SDK_SHA),
+      "H0":("blind_admission_sdk.py","hold",SDK_SHA)}
+def require(ok,msg):
+    if not ok:raise ValueError(msg)
+def sha(raw):return hashlib.sha256(raw).hexdigest()
+def canonical(v):return json.dumps(v,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode()
+def hex64(x):return type(x) is str and len(x)==64 and all(c in "0123456789abcdef" for c in x)
+def strict_argv(kind,interpreter,code_directory):
+    """No free argument vector. Role only from externally frozen owner record."""
+    require(kind in ROLE,"unknown exact private role")
+    name,policy,_=ROLE[kind];p=pathlib.PureWindowsPath(interpreter);code=pathlib.PureWindowsPath(code_directory)
+    require(p.is_absolute() and code.is_absolute() and p.name.lower()=="python.exe" and ".." not in p.parts and ".." not in code.parts,"absolute exact fixture paths required")
+    return [str(p),"-I","-B",str(code/name),"--policy",policy]
+@dataclasses.dataclass(frozen=True)
+class PrivateLaunchSpec:
+    argv: tuple[str,...]
+    cwd: str
+    environment: dict[str,str]=dataclasses.field(repr=False)
+    safe_intent: dict=dataclasses.field(repr=False)
+def construct_private_launch(kind,*,interpreter,code_directory,work_directory,system_root,
+        invocation_bytes,expected_invocation_sha256,expected_runtime_identity_sha256,
+        runtime_sha256,participant_sha256,sdk_sha256,
+        url,bearer,transport_commitment,admission_commitment,core_commitment,
+        r_rng_bytes=None,r_rng_commitment=None):
+    """Pure constructor only. Caller must verify native paths/reparse/file hash,
+    externally attested runtime + actual source readback before any process.
+    No private value in safe_intent; environment retained memory-only.
+    """
+    argv=strict_argv(kind,interpreter,code_directory)
+    work=pathlib.PureWindowsPath(work_directory);system=pathlib.PureWindowsPath(system_root)
+    code=pathlib.PureWindowsPath(code_directory);python=pathlib.PureWindowsPath(interpreter)
+    require(work.is_absolute() and system.is_absolute() and ".." not in work.parts and ".." not in system.parts and work.parent==code.parent and work!=code,"exact separate isolated code/work paths required")
+    require(runtime_sha256==PYTHON_SHA and sdk_sha256==SDK_SHA and participant_sha256==ROLE[kind][2],"exact externally retained runtime/client bytes differ")
+    require(all(hex64(x) for x in (expected_invocation_sha256,expected_runtime_identity_sha256,transport_commitment,admission_commitment,core_commitment)),"exact frozen commitments required")
+    require(type(invocation_bytes) is bytes and sha(invocation_bytes)==expected_invocation_sha256,"external invocation digest differs")
+    keys=SYSTEM_KEYS|PRODUCT_KEYS|(RNG_KEYS if kind=="R" else set())
+    expected={"version":"marketworld-bound-blind-client-invocation-v1","argv":argv,"working_directory_role":"isolated-participant-root",
+              "environment_keys":sorted(keys),"runtime_identity_sha256":expected_runtime_identity_sha256}
+    require(invocation_bytes==canonical(expected),"external invocation not exact absolute positional argv/environment descriptor")
+    u=urlsplit(url)
+    require(u.scheme=="http" and u.hostname in ("127.0.0.1","::1") and u.port is not None and not u.username and not u.password
+            and not u.path and not u.query and not u.fragment,"only actual scoped loopback origin allowed")
+    require(type(bearer) is str and bearer.isascii() and bool(bearer) and "\r" not in bearer and "\n" not in bearer and "\0" not in bearer,"invalid scoped bearer")
+    env={"SYSTEMROOT":str(system),"WINDIR":str(system),"TEMP":str(work),"TMP":str(work),"USERPROFILE":str(work),
+         "PATH":str(python.parent)+";"+str(system/"System32"),"MW_PRODUCT_URL":url,"MW_PRODUCT_ENTRANT_TOKEN":bearer,
+         "MW_PRODUCT_EXPECTED_TRANSPORT_COMMITMENT":transport_commitment,"MW_PRODUCT_EXPECTED_ADMISSION_COMMITMENT":admission_commitment,
+         "MW_PRODUCT_EXPECTED_CONTRACT_CORE_SHA256":core_commitment}
+    if kind=="R":
+        require(type(r_rng_bytes) is bytes and len(r_rng_bytes)==32 and hex64(r_rng_commitment),"R requires independent frozen own32B RNG and commitment")
+        require(sha(b"marketworld-random-control-v1\x00seed-commitment\x00"+r_rng_bytes)==r_rng_commitment,"R own RNG commitment differs")
+        env["MW_POLICY_RNG_SEED_HEX"]=r_rng_bytes.hex();env["MW_POLICY_RNG_SHA256"]=r_rng_commitment
+    else:require(r_rng_bytes is None and r_rng_commitment is None,"nonR raw RNG prohibited")
+    require(set(env)==keys and all("\x00" not in k and "\x00" not in v for k,v in env.items()),"constructed environment scope invalid")
+    safe={"constructed_argv_sha256":sha(canonical(argv)),"configured_working_directory_sha256":sha(str(work).lower().encode("utf-8")),
+          "constructed_environment_keys":sorted(keys),"endpoint_url_sha256":sha(url.encode("utf-8")),
+          "opaque_environment_commitments":{k:v for k,v in env.items() if k.startswith("MW_PRODUCT_EXPECTED_") or k=="MW_POLICY_RNG_SHA256"},
+          "runtime_identity_sha256":expected_runtime_identity_sha256,"sdk_artifact_sha256":sdk_sha256,"participant_artifact_sha256":participant_sha256}
+    return PrivateLaunchSpec(tuple(argv),str(work),env,safe)
