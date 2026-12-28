@@ -1,0 +1,114 @@
+{
+  "exact_matching_archive": true,
+  "exact_matching_installed": true,
+  "market_started": false,
+  "mismatches": {},
+  "mode": "corrected",
+  "platform": "Windows-2025Server-10.0.26100-SP0",
+  "source_map": {
+    "../runs/experiment.py": {
+      "archive": "77ae8d4d72a6b3e3d0ff3ae010f9ca33e5d679df3086ee01910f7fd9d12000d4",
+      "archive_crlf_matches_raw": true,
+      "expected": "77ae8d4d72a6b3e3d0ff3ae010f9ca33e5d679df3086ee01910f7fd9d12000d4",
+      "git_blob": "77ae8d4d72a6b3e3d0ff3ae010f9ca33e5d679df3086ee01910f7fd9d12000d4",
+      "installed": "77ae8d4d72a6b3e3d0ff3ae010f9ca33e5d679df3086ee01910f7fd9d12000d4",
+      "installed_crlf_matches_raw": true
+    },
+    "background_market.py": {
+      "archive": "ff19ff1e0362e7cbc737972bd8b5df6f9f61659e91aa3d81666ccccd3fc528a2",
+      "archive_crlf_matches_raw": true,
+      "expected": "ff19ff1e0362e7cbc737972bd8b5df6f9f61659e91aa3d81666ccccd3fc528a2",
+      "git_blob": "ff19ff1e0362e7cbc737972bd8b5df6f9f61659e91aa3d81666ccccd3fc528a2",
+      "installed": "ff19ff1e0362e7cbc737972bd8b5df6f9f61659e91aa3d81666ccccd3fc528a2",
+      "installed_crlf_matches_raw": true
+    },
+    "background_market_momentum_anchor_research.py": {
+      "archive": "e16d28f055bf2c4792fd8de82dccb378bdbf6fd48352c4bc1bd2601664438a46",
+      "archive_crlf_matches_raw": true,
+      "expected": "e16d28f055bf2c4792fd8de82dccb378bdbf6fd48352c4bc1bd2601664438a46",
+      "git_blob": "e16d28f055bf2c4792fd8de82dccb378bdbf6fd48352c4bc1bd2601664438a46",
+      "installed": "e16d28f055bf2c4792fd8de82dccb378bdbf6fd48352c4bc1bd2601664438a46",
+      "installed_crlf_matches_raw": true
+    },
+    "background_market_role_sizing_research.py": {
+      "archive": "439c79e4b82cacbdb5ae82f3a68fa3dd5a880fba073c916bcc54d3a3ec1d4782",
+      "archive_crlf_matches_raw": true,
+      "expected": "439c79e4b82cacbdb5ae82f3a68fa3dd5a880fba073c916bcc54d3a3ec1d4782",
+      "git_blob": "439c79e4b82cacbdb5ae82f3a68fa3dd5a880fba073c916bcc54d3a3ec1d4782",
+      "installed": "439c79e4b82cacbdb5ae82f3a68fa3dd5a880fba073c916bcc54d3a3ec1d4782",
+      "installed_crlf_matches_raw": true
+    },
+    "fixtures/exam_stimulus_known_demo.json": {
+      "archive": "2f6d211acd96bdb3643d51b59734061c552ac0a53025ad5d4d0f7f4137e918f5",
+      "archive_crlf_matches_raw": true,
+      "expected": "2f6d211acd96bdb3643d51b59734061c552ac0a53025ad5d4d0f7f4137e918f5",
+      "git_blob": "2f6d211acd96bdb3643d51b59734061c552ac0a53025ad5d4d0f7f4137e918f5",
+      "installed": "2f6d211acd96bdb3643d51b59734061c552ac0a53025ad5d4d0f7f4137e918f5",
+      "installed_crlf_matches_raw": true
+    },
+    "paced_http_client.py": {
+      "archive": "cfa1db9457468813fae4de8ea9c929de6a713f85273bc361292e55215cda9e00",
+      "archive_crlf_matches_raw": true,
+      "expected": "cfa1db9457468813fae4de8ea9c929de6a713f85273bc361292e55215cda9e00",
+      "git_blob": "cfa1db9457468813fae4de8ea9c929de6a713f85273bc361292e55215cda9e00",
+      "installed": "cfa1db9457468813fae4de8ea9c929de6a713f85273bc361292e55215cda9e00",
+      "installed_crlf_matches_raw": true
+    },
+    "paced_http_full_plan.py": {
+      "archive": "1da23265c8672d597535adc6fbe8537ed5f888a1d8a2dcb2500125993d07e801",
+      "archive_crlf_matches_raw": true,
+      "expected": "1da23265c8672d597535adc6fbe8537ed5f888a1d8a2dcb2500125993d07e801",
+      "git_blob": "1da23265c8672d597535adc6fbe8537ed5f888a1d8a2dcb2500125993d07e801",
+      "installed": "1da23265c8672d597535adc6fbe8537ed5f888a1d8a2dcb2500125993d07e801",
+      "installed_crlf_matches_raw": true
+    },
+    "paced_http_full_research.py": {
+      "archive": "055f5e9483252c61a36fa6540f9ff79e0491f2559555ec32fddf9ecdbc514232",
+      "archive_crlf_matches_raw": true,
+      "expected": "055f5e9483252c61a36fa6540f9ff79e0491f2559555ec32fddf9ecdbc514232",
+      "git_blob": "055f5e9483252c61a36fa6540f9ff79e0491f2559555ec32fddf9ecdbc514232",
+      "installed": "055f5e9483252c61a36fa6540f9ff79e0491f2559555ec32fddf9ecdbc514232",
+      "installed_crlf_matches_raw": true
+    },
+    "paced_http_full_runtime.py": {
+      "archive": "3af13b65fa2507e66c4ca8af7a3b27d82d7efc3c3f4caa9de473bb2e91a3368e",
+      "archive_crlf_matches_raw": true,
+      "expected": "3af13b65fa2507e66c4ca8af7a3b27d82d7efc3c3f4caa9de473bb2e91a3368e",
+      "git_blob": "3af13b65fa2507e66c4ca8af7a3b27d82d7efc3c3f4caa9de473bb2e91a3368e",
+      "installed": "3af13b65fa2507e66c4ca8af7a3b27d82d7efc3c3f4caa9de473bb2e91a3368e",
+      "installed_crlf_matches_raw": true
+    },
+    "paced_http_product.py": {
+      "archive": "58d25dfd05ce64ffa9fe59a3cbd2f4e7fbeb262eb77dbf14007a058bc99d6afb",
+      "archive_crlf_matches_raw": true,
+      "expected": "58d25dfd05ce64ffa9fe59a3cbd2f4e7fbeb262eb77dbf14007a058bc99d6afb",
+      "git_blob": "58d25dfd05ce64ffa9fe59a3cbd2f4e7fbeb262eb77dbf14007a058bc99d6afb",
+      "installed": "58d25dfd05ce64ffa9fe59a3cbd2f4e7fbeb262eb77dbf14007a058bc99d6afb",
+      "installed_crlf_matches_raw": true
+    },
+    "paced_http_research.py": {
+      "archive": "1a899265c056e7a570ffd70f9cc089ca821f91c1b24dd6c60dc0f5b95ba871d2",
+      "archive_crlf_matches_raw": true,
+      "expected": "1a899265c056e7a570ffd70f9cc089ca821f91c1b24dd6c60dc0f5b95ba871d2",
+      "git_blob": "1a899265c056e7a570ffd70f9cc089ca821f91c1b24dd6c60dc0f5b95ba871d2",
+      "installed": "1a899265c056e7a570ffd70f9cc089ca821f91c1b24dd6c60dc0f5b95ba871d2",
+      "installed_crlf_matches_raw": true
+    },
+    "paced_momentum_anchor_evidence.py": {
+      "archive": "12b87475cab3c31cea0222560adfff9728eb8f7285bb78c8386c92f447bd9ac5",
+      "archive_crlf_matches_raw": true,
+      "expected": "12b87475cab3c31cea0222560adfff9728eb8f7285bb78c8386c92f447bd9ac5",
+      "git_blob": "12b87475cab3c31cea0222560adfff9728eb8f7285bb78c8386c92f447bd9ac5",
+      "installed": "12b87475cab3c31cea0222560adfff9728eb8f7285bb78c8386c92f447bd9ac5",
+      "installed_crlf_matches_raw": true
+    },
+    "paced_response_completion.py": {
+      "archive": "d30ac15a4da321422cf3bf8eaabdc6d289979e364504f6f6df3b03c95cf68f32",
+      "archive_crlf_matches_raw": true,
+      "expected": "d30ac15a4da321422cf3bf8eaabdc6d289979e364504f6f6df3b03c95cf68f32",
+      "git_blob": "d30ac15a4da321422cf3bf8eaabdc6d289979e364504f6f6df3b03c95cf68f32",
+      "installed": "d30ac15a4da321422cf3bf8eaabdc6d289979e364504f6f6df3b03c95cf68f32",
+      "installed_crlf_matches_raw": true
+    }
+  }
+}
