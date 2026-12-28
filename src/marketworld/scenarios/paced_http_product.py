@@ -40,6 +40,7 @@ class ProductPacedSessionBridge(AcceleratedHTTPBridge):
         market_shape: dict[str, Any] | None = None,
         role_sizing: dict[str, Any] | None = None,
         momentum_anchor: dict[str, Any] | None = None,
+        actor_refresh: dict[str, Any] | None = None,
         terminal_receipt_v2: bool = False,
         private_fill_paging_v1: bool = False,
     ) -> None:
@@ -65,6 +66,12 @@ class ProductPacedSessionBridge(AcceleratedHTTPBridge):
             "completion_source_sha256": COMPLETION_SOURCE_SHA,
         } if terminal_receipt_v2 or private_fill_paging_v1 else None
         self.transport_commitment = digest(self.transport_identity) if self.transport_identity else None
+        if actor_refresh is not None and not (
+            actor_refresh.get("version") == "seeded-phase-permutation-v1"
+            and aggregate_top_depth is True and terminal_receipt_v2 is True and private_fill_paging_v1 is True
+        ):
+            raise ValueError("actor refresh transport must match its committed capabilities")
+        self.actor_refresh = actor_refresh
         self.momentum_anchor = momentum_anchor
         self.role_sizing = role_sizing
         self.market_shape = market_shape
@@ -295,6 +302,7 @@ class ProductPacedSessionBridge(AcceleratedHTTPBridge):
                     {"momentum_anchor": self.momentum_anchor}
                     if self.momentum_anchor is not None else {}
                 ),
+                **({"actor_refresh": self.actor_refresh} if self.actor_refresh is not None else {}),
                 "decision_schema": EconomicDecision.model_json_schema(),
                 "new_submit_order_id_policy": (
                     "unique across session and within each batch; "
