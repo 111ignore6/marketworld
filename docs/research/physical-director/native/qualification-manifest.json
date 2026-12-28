@@ -1,0 +1,47 @@
+{
+  "scope": "Windows x64 generator-only qualification, no exchange or live application",
+  "head": "7fcec4f96c7b7dd6d7ac7b7f7ff39074bffbc210",
+  "tree": "d7deec36685f2df57cc7fdab8f547bdc62fbf83d",
+  "parent_chain": [
+    "1af5e5d369f84cc4a991aed6c2bf867ce6051a58",
+    "9a8354b4058e128379541eeafef84eccd9a160e8",
+    "b460a541d7ad20e7b02febac245ed5e15abd117a"
+  ],
+  "native_run": 52267612095,
+  "initial_failed_run": 52266380802,
+  "provenance_failed_run": 52266872604,
+  "failures": [
+    {
+      "name": "initial-lint-focused",
+      "raw_sha256": "83b4e66f65a0af0d21c300b30ae58e217f9dd2a2345edbe4890de54b082c06f1",
+      "gzip_sha256": "f61cd99864f72a89467aca83d3ad20a759d55d68398037ed84ff91e8b0ffd3b2"
+    },
+    {
+      "name": "first-provenance-314159265",
+      "raw_sha256": "30444389f050923d1e23f851353b0c4884a2165fe06af82f709572ef87aa9cbd",
+      "gzip_sha256": "86b2f12eeb3fa26dc0757b1dc7f04dc92f4afe11be4276a173285c07e9bead00"
+    },
+    {
+      "name": "first-provenance-271828182",
+      "raw_sha256": "8fbb08843ba4daead5d6b822e7fc21cfb49b601400a7602487dc2dcdcfd642c0",
+      "gzip_sha256": "44f15da10177c77259bfdfb0362ef81ef7fb7a2fb5b2aa999bd57e1235fdb2aa"
+    }
+  ],
+  "artifacts": [
+    {
+      "id": 18039810452,
+      "name": "physical-director-271828182",
+      "sha256": "ab96fccbe07c7984b0a6a90ce5a3b245311b262fa038305d6e3c44d09b211c22",
+      "size": 6343,
+      "zip_crc_verified": true
+    },
+    {
+      "id": 18037384714,
+      "name": "physical-director-314159265",
+      "sha256": "415d26842bb9922f43bb0a6e7fdd392c7304761e642aa8a25deace314e038f78",
+      "size": 6353,
+      "zip_crc_verified": true
+    }
+  ],
+  "notes": "Initial focused 25 tests passed but diagnostic lint failed. First corrected focused fully passed; native generator jobs rejected ambiguous Git tree ancestry before generation. Named exact commit ancestry correction passed unchanged 25 gates and ten generator branches. No economic acceptance gates weakened."
+}
