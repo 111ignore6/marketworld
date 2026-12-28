@@ -1,0 +1,23 @@
+"""Pure local parser cases only; not native Windows evidence."""
+import struct
+from observe_argv import decode_result, ObservationRejected, CAP, HEADER
+base=0x100000
+text='C:\\Program Files\\python.exe -I -B "C:\\test Ω.py" --policy hold'
+body=text.encode('utf-16-le')
+def fixture(length=len(body), maximum=len(body)+2, address=base+HEADER.size, payload=body+b'\x00\x00'):
+    return HEADER.pack(length,maximum,address)+payload
+good=fixture()
+assert decode_result(good,base,len(good))==text
+cases=[
+(fixture(length=0),None),(fixture(length=1),None),(fixture(maximum=2),None),
+(fixture(address=base-2),None),(fixture(address=base+HEADER.size+1),None),
+(fixture(address=base+4096),None),(fixture(maximum=len(body)+4),None),
+(good,HEADER.size-1),(good,len(good)+1),(fixture(2,2,payload=b'\x00\x00'),None),
+(fixture(2,2,payload=b'\x00\xd8'),None),(good+b'\0'*(CAP+1),None)]
+for blob,size in cases:
+    try:
+        decode_result(blob,base,len(blob) if size is None else size)
+    except ObservationRejected:
+        continue
+    raise AssertionError('malformed fixture accepted')
+print('pure parser control green; 12 malformed cases rejected, no native process')

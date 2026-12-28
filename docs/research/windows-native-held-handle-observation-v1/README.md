@@ -1,0 +1,22 @@
+# Native held-handle command-line observation: source-only candidate
+
+Original failure stays RED: Windows run [52383654279](https://github.com/111ignore6/marketworld/actions/runs/52383654279), safe artifact 18085289145, SHA256 9d9b6fba27db0fb8add79888d249ff792f3ac47e0f77f7f9e582c29a47182bf1. Preflight green. Native phase `suspended-process-create`, TimeoutExpired after host suspended and assigned to its job, before recording full host observation or spawning/resuming participant. Actual host cleanup exit71/job zero; temporary account/workspace removed. The only source TimeoutExpired path at this stage is subprocess.run of PowerShell Get-CimInstance (15s). No evidence that native participant creation, ACL or remaining isolation checks failed; not reached.
+
+## Candidate, not an actual Windows result
+
+The separate observe_argv.py uses NtQueryInformationProcess class 60 via the already-held child process handle. One fixed 65,600-byte buffer, explicit Windows x64 ABI, status 0 required. Validate returned size, native UNICODE_STRING layout, byte length/max length, even alignment and pointer inside returned local buffer (no dereferencing arbitrary addresses), strict UTF-16LE and no embedded NUL; then actual CommandLineToArgvW parser, LocalFree, exact observed argv plus SHA256 of raw Unicode command line encoded UTF8 (same digest semantics as prior). No intended command line substitution, PID-only reopen, WMI, arbitrary process searching, debug privilege escalation or fallback. Class60 is internal; unsupported status or data rejects. Success is a point-in-time observation before code runs, not immutable lifetime identity. Later integration needs both already-held process handle and PID+creation-time/SID/image/job checks unchanged, actual method recorded, comparison to positional attested args. Existing source remains untouched.
+
+References:
+- Microsoft NtQueryInformationProcess: https://learn.microsoft.com/en-us/windows/win32/api/winternl/nf-winternl-ntqueryinformationprocess (internal API caveat, returned byte count).
+- Microsoft UNICODE_STRING: https://learn.microsoft.com/en-us/windows/win32/api/ntdef/ns-ntdef-_unicode_string
+- Microsoft CommandLineToArgvW: https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-commandlinetoargvw
+- Microsoft GetCommandLineW: https://learn.microsoft.com/en-us/windows/win32/api/processenv/nf-processenv-getcommandlinew
+- System Informer PHNT enumeration (implementation precedent for internal class 60, no copied code): https://github.com/winsiderss/systeminformer/blob/master/phnt/include/ntpsapi.h
+
+Pure parser control ran locally: one valid Unicode string and 12 malformed pointer/length/UTF16 cases rejected. No native process, account, Windows API call or market.
+
+## Small actual diagnostic proposal (NOT activated)
+
+One disposable hosted Windows runner, precommit exact source and full retained portable runtime hash as in prior corrected preflight. No temporary user, no admin privilege adjustment, no market or real plan. One trusted same-user harmless worker inside new unnamed kill-on-close job, launched CREATE_SUSPENDED with pinned CPython and absolute worker script under directory containing spaces/non-ASCII. Strict known six OS environment keys, bInheritHandles false. Verify native held job membership and process identity. Before resume, worker output marker must not exist. Actual class60 on the held child handle, compare parsed result to exact expected positional list (also compare nonmatching expected role to assert rejection). Then resume the harmless worker once; it independently observes GetCommandLineW via ctypes, hashes exact Unicode raw string and reports sys.orig_argv digest, PID and isolated flags without raw paths/content. Parent checks both digests and PID, worker exit0 and active job0. Preserve safe status, NTSTATUS/shape failure, native elapsed, PID/creation/time/hash, independent raw and argv equality booleans; no raw args, credentials, path, private records. Kill only created process/job on failure, clean own temporary root. No retries or expanded scope. A successful same-user diagnostic is not standard-user process creation, ACL, dual-tree isolation or egress evidence. Full native fixture may be reconsidered only after root review of diagnostic result and separate precommit. If class60 refuses, preserve RED; don't relax observation check or treat intended argv as observed.
+
+No actual diagnostic yet; user PC untouched.
