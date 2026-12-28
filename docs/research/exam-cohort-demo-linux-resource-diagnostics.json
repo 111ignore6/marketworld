@@ -1,0 +1,51 @@
+{
+  "arms": [
+    {
+      "arm": "c01-normal-v2-buy-hold",
+      "database_bytes": 3493888,
+      "research_report_sha256": "2d7fa26837246eff86e718db93392b1b7392c44ce51321f534c37c0ce7bfb02d",
+      "resource_sample_count": 522,
+      "sampled_peak_rss_bytes": 88408064,
+      "sampled_peak_workspace_bytes": 48378894,
+      "wall_seconds": 35.10546243500005,
+      "window_p95_ms": 221.04482899999311,
+      "window_p99_ms": 292.754514999956
+    },
+    {
+      "arm": "c01-normal-v2-cash",
+      "database_bytes": 3489792,
+      "research_report_sha256": "93914e504f3737b7286c1524b7f6d3c80457f58ea27eb96c5c50298200d521dd",
+      "resource_sample_count": 527,
+      "sampled_peak_rss_bytes": 87035904,
+      "sampled_peak_workspace_bytes": 48280662,
+      "wall_seconds": 35.12606005100008,
+      "window_p95_ms": 227.39497999998548,
+      "window_p99_ms": 247.74334799997177
+    },
+    {
+      "arm": "c02-normal-v2-buy-hold",
+      "database_bytes": 3502080,
+      "research_report_sha256": "fac4dd8adb90a1bd6ed8543651648699d9d38e7775b43a1a620629faa2ce1b30",
+      "resource_sample_count": 572,
+      "sampled_peak_rss_bytes": 88231936,
+      "sampled_peak_workspace_bytes": 48435572,
+      "wall_seconds": 35.48637196499999,
+      "window_p95_ms": 229.85941700005696,
+      "window_p99_ms": 269.12034300005416
+    },
+    {
+      "arm": "c02-normal-v2-cash",
+      "database_bytes": 3497984,
+      "research_report_sha256": "3bd34acd70ee923c36e1884993a6ffd82de82e73c6d8747aff82aff68a1355c9",
+      "resource_sample_count": 549,
+      "sampled_peak_rss_bytes": 87224320,
+      "sampled_peak_workspace_bytes": 48394084,
+      "wall_seconds": 34.76486274000001,
+      "window_p95_ms": 219.3704499999285,
+      "window_p99_ms": 265.2836350000598
+    }
+  ],
+  "publication_sha256": "9741fa13c47a1892763850d318c9aa1de31cb16905ca526c8b80ea284093f1df",
+  "schema": "engineering-resource-diagnostics-v1",
+  "scope": "Linux actual committed report diagnostics, max2 concurrent; not return/risk/composite or Windows performance claim"
+}
