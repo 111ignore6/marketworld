@@ -1,0 +1,47 @@
+import os,sys,json,hashlib,subprocess,pathlib,concurrent.futures,datetime,zipfile,platform
+P=pathlib.Path(__file__).resolve().parent
+PKG=P.parent/'MarketWorld-paced-product-guarded-win-x64.zip'
+MODULE='/tmp/pr56-audit/runtime/packages'
+def sha(p): return hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()
+seeds=[2026122801,2026122802,2026122803,2026122804]
+arms=[(s,k) for s in seeds for k in ('cash','a','b')]
+with zipfile.ZipFile(PKG) as z: meta=json.loads(z.read('PRODUCT-SOURCE.json'));assert meta['host_source_commit']=='2e85e07689dfcf980e0ce253c6f6d599839bd71f'
+pre={'seeds':seeds,'matrix':arms,'source':meta,'package_sha256':sha(PKG),'research_adapter_sha256':sha(P/'research_host.py'),'candidate_sha256':sha(P/'candidate_background_market.py'),'candidate_diff_sha256':sha(P/'candidate.diff'),'baseline_precommit_sha256':sha(P/'baseline/precommit.json'),'baseline_result_sha256':sha(P/'baseline/safe-matrix.json'),'prior_aggregate_baseline_sha256':sha(P/'baseline/ladder-comparison.json'),'role_sizing_plan_sha256':sha(P/'ROLE-SIZING-PLAN-20261228.md'),'role_sizing_plan_commit':'787054ac5951dc544b1a288426363ffd19b0c785','client_sha256':{k:sha(P/(k+'.py')) for k in ('a','b','cash')},'runner_sha256':sha(__file__),'utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'notes':'research-only matched within-set role-sizing regression; stable same baseline seed/frozen A/B/cash, exact V2 scripted template, original maker/anchor and 120 history, formal-only role-notional-sizing-v1, no ladder, no outcomes-based parameter tuning, no rerolls, no fresh holdout or formal ranking. Baseline archived before candidate; raw baseline lost to cloud reset, safe archive preserved.'}
+if sys.argv[1:]==['--prepare']:
+ with (P/'precommit.json').open('x') as f:json.dump(pre,f,sort_keys=True,indent=2)
+ print('PRECOMMIT',sha(P/'precommit.json'),flush=True)
+ raise SystemExit(0)
+assert not sys.argv[1:]
+old=json.loads((P/'precommit.json').read_text());assert {k:v for k,v in pre.items() if k!='utc'}=={k:v for k,v in old.items() if k!='utc'}
+print('PRECOMMIT',sha(P/'precommit.json'),flush=True)
+def arm(sk):
+ s,k=sk; d=P/f'{s}-{k}';d.mkdir(mode=0o700)
+ henv={**os.environ,'PYTHONPATH':MODULE}
+ with (d/'host.stderr').open('w') as herr,(d/'client.jsonl').open('w') as trace,(d/'client.stderr').open('w') as cerr:
+  host=subprocess.Popen([sys.executable,'-B','-X','utf8',str(P/'research_host.py'),str(s),str(d/'private-market')],env=henv,stdout=subprocess.PIPE,stderr=herr,text=True)
+  child=None
+  try:
+   first=json.loads(host.stdout.readline())
+   env={'MW_PRODUCT_URL':first['url'],'MW_PRODUCT_ENTRANT_TOKEN':first['entrant_token']}
+   child=subprocess.Popen([sys.executable,'-I','-B',str(P/(k+'.py'))],cwd=d,env=env,stdout=trace,stderr=cerr)
+   code=child.wait(timeout=1100)
+   if code:raise RuntimeError(f'client exit {code}')
+   hcode=host.wait(timeout=180)
+   if hcode:raise RuntimeError(f'host exit {hcode}')
+   result=json.loads((d/'private-market'/'public-result.json').read_text())
+   assert result['source_attestation']==meta['paced_source_attestation']
+   assert result['complete_logical_session'] and result['terminal_ack'] and result['independent_market_replay']
+   status={'seed':s,'arm':k,'success':True,'trace_sha256':sha(d/'client.jsonl'),'public_result':result}
+  except Exception as e:
+   status={'seed':s,'arm':k,'success':False,'error':str(e),'trace_sha256':sha(d/'client.jsonl')}
+  finally:
+   for proc in (child,host):
+    if proc is not None and proc.poll() is None:
+     proc.terminate()
+     try:proc.wait(timeout=5)
+     except subprocess.TimeoutExpired:proc.kill();proc.wait()
+ (d/'status.json').write_text(json.dumps(status,sort_keys=True,indent=2))
+ print(json.dumps(status),flush=True)
+ return status
+with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex: results=list(ex.map(arm,arms))
+print('DONE',sum(x['success'] for x in results),len(results),flush=True)

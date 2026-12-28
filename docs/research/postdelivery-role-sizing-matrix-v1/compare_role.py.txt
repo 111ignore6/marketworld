@@ -1,0 +1,66 @@
+"""Predeclared cross-profile comparisons, never reselect arms based on outputs."""
+from pathlib import Path
+import json,statistics,hashlib,math
+P=Path(__file__).resolve().parent; B=P/'baseline'
+def read(p):return json.loads(p.read_text())
+def pct(a,b):return 100*(b/a-1) if a else None
+def median(x):return statistics.median(x) if x else None
+def market(path):
+ e=read(path/'private-market/full-evidence.json');feed=e['actual_public_feed']
+ t=[json.loads(s) for s in (path/'client.jsonl').read_text().splitlines()]
+ decisions=[x for x in t if x['kind']=='decision'];first={q['instrument_id']:q for q in feed[0]['quotes']};end={q['instrument_id']:q for q in feed[-1]['quotes']}
+ spread=[];bid=[];ask=[];missing=0;lastmoves=[];midref=[];prev={}
+ for row in feed:
+  refs=dict(row['world']['reference_ticks'])
+  for q in row['quotes']:
+   sym=q['instrument_id'];b=q['best_bid'];a=q['best_ask'];last=q['last_price_ticks']
+   if not a or not b:missing+=1
+   if a and b:
+    s=(a[0]-b[0])*20000/(a[0]+b[0]);spread.append(s);bid.append(b[1]);ask.append(a[1]);midref.append(abs((a[0]+b[0])/2/refs[sym]-1)*10000)
+   if sym in prev and prev[sym]:lastmoves.append(abs(last/prev[sym]-1)*10000 if last else 0)
+   prev[sym]=last
+ slip_notional=slip_qty=0;slip_count=0;missing_slip=0
+ for x,y in zip(decisions,e['execution_receipts']):
+  quotes={q['instrument_id']:q for q in x['window']['observation']['instruments']}
+  for rr in y['receipts']:
+   for f in rr['trades']:
+    q=quotes[f['instrument_id']];v=q['best_ask'] if f['side']=='buy' else q['best_bid']
+    if v:
+     slip_notional+=(f['price_ticks']-v[0])*(1 if f['side']=='buy' else -1)*f['quantity']
+     slip_qty+=v[0]*f['quantity'];slip_count+=1
+    else:missing_slip+=1
+ events=[]
+ for i,row in enumerate(feed):
+  for ev in row['world']['news']:
+   syms=[q['symbol'] for q in row['issuers'] if q['industry']==ev['industry']]
+   q0={q['instrument_id']:q for q in feed[max(0,i-1)]['quotes']};q1={q['instrument_id']:q for q in feed[min(i+24,719)]['quotes']}
+   values=[pct(q0[s]['last_price_ticks'],q1[s]['last_price_ticks']) for s in syms if q0[s]['last_price_ticks'] and q1[s]['last_price_ticks']]
+   events.append({'event_id':ev['event_id'],'market_window':i+1,'sector':ev['industry'],'sector_last_price_change_pct_next24':statistics.mean(values) if values else None,'sector_volume_next24':sum(q1[s]['cumulative_volume']-q0[s]['cumulative_volume'] for s in syms)})
+ return {'n_cells':sum(len(r['quotes']) for r in feed),'empty_either_side':missing,'median_spread_bps':median(spread),'p95_spread_bps':statistics.quantiles(spread,n=20,method='inclusive')[-1] if spread else None,'median_fifo_bid_quantity':median(bid),'median_fifo_ask_quantity':median(ask),'median_mid_relative_reference_abs_bps':median(midref),'median_last_price_abs_move_bps':median(lastmoves),'unchanged_last_price_fraction':sum(x==0 for x in lastmoves)/len(lastmoves),'market_volume_between_first_last_feeds':sum(end[k]['cumulative_volume']-first[k]['cumulative_volume'] for k in first),'market_turnover_between_first_last_feeds':sum(end[k]['cumulative_turnover_minor']-first[k]['cumulative_turnover_minor'] for k in first),'immediate_fills_observed_quote_slippage_bps_notional_weighted':slip_notional*10000/slip_qty if slip_qty else None,'immediate_fill_count_with_quote':slip_count,'immediate_fill_count_missing_quote':missing_slip,'events':events}
+
+old=read(B/'safe-matrix.json');new=read(P/'safe-matrix.json')
+prior=read(B/'ladder-comparison.json');prior_map={(r['seed'],r['arm']):r['baseline_market'] for r in prior['pairs'] if r['baseline_success']}
+assert len(prior_map)==12
+pairs=[]
+for a,b in zip(old['rows'],new['rows']):
+ assert (a['seed'],a['arm'])==(b['seed'],b['arm'])
+ row={'seed':a['seed'],'arm':a['arm'],'baseline_success':a['success'],'candidate_success':b['success']}
+ if a['success'] and b['success']:
+  f=('history_digest','world_digest','baseline_ledger_sha256','candidate_ledger_sha256')
+  row['unchanged_exogenous_prefix']={k:a[k]==b[k] for k in f}
+  row['exogenous_all_matched']=all(row['unchanged_exogenous_prefix'].values())
+  row['plan_commitment_intentionally_distinct']=a['plan_commitment']!=b['plan_commitment']
+  d=f"{a['seed']}-{a['arm']}";row['baseline_market']=prior_map[(a['seed'],a['arm'])];row['candidate_market']=market(P/d)
+  for k in ('mark_return_pct','max_observed_drawdown_pct','fees_minor','turnover_pct','fill_count','qty_traded','rejected','accepted_without_immediate_fill'):
+   row[k+'_baseline']=a[k];row[k+'_candidate']=b[k];row[k+'_delta']=b[k]-a[k]
+  for profile,z in [('baseline',a),('candidate',b)]:
+   total=row[profile+'_market']['market_volume_between_first_last_feeds'];row['entrant_share_pct_'+profile]=100*z['qty_traded']/total if total else None
+  e=read(P/d/'private-market/full-evidence.json')
+  bg=[x['background'] for x in e['window_trace']]
+  row['candidate_background_actual_counts']={key:sum(x[key] for x in bg) for key in bg[0]}
+  row['candidate_role_sizing_audit']=read(P/d/'role-audit.json')
+  row['baseline_background_actual_rejects']='unavailable after cloud reset (archived baseline safe summary retained); no rerun'
+ pairs.append(row)
+out={'scope':'full 24-grid within-set matched regression, original maker/anchor, opt-in formal role-sizing only; four existing deterministic seed x A/B/cash; public baseline aggregate metrics from archived prior ladder comparator baseline arms; no formal rank, no fresh holdout, no default promotion.','pairs':pairs,'n_completed_candidate':sum(x['candidate_success'] for x in pairs),'n_matched_cross_profile':sum(x.get('exogenous_all_matched',False) for x in pairs)}
+(P/'role-comparison.json').write_text(json.dumps(out,sort_keys=True,indent=2)+'\n')
+print(json.dumps(out,sort_keys=True,indent=2))
