@@ -1,0 +1,27 @@
+name: Optional terminal failure retention, no market
+on:
+  push:
+    branches: [experiment/pr63-terminal-failure-retention-v1]
+jobs:
+  focused:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install exact archive
+        shell: pwsh
+        run: |
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$env:RUNNER_TEMP\host.zip" HEAD
+          Expand-Archive "$env:RUNNER_TEMP\host.zip" "$env:RUNNER_TEMP\host"
+          python -m pip install "$env:RUNNER_TEMP\host"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Actual loopback terminal timeout with synthetic state
+        run: python -I -B docs/research/pr63-terminal-retention/probe.py safe.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: terminal-failure-retention-safe
+          path: safe.json
