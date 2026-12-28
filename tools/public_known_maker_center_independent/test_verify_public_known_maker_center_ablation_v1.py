@@ -41,6 +41,28 @@ class Tests(unittest.TestCase):
         q=Snap(last_trade_tick=None);terms,_=v._independent_maker_candidate(Trader(),Spec(),q,Account(),1000,900,1000,5)
         self.assertEqual(terms["maker_last"],1000)
         self.assertEqual(v._independent_maker_candidate(Trader(),Spec(),Snap(trading_halted=True),Account(),1000,900,1000,5),(None,[]))
+    def test_fictional_plan_shape_rejects_wrong_tick_missing_future_or_preeffect_shift(self):
+        # Fictional references, no nominal-world generation or attestation.
+        rows=[{"market_window":w,"logical_tick":120+w,"reference_ticks":[[s,1000] for s in m.SYMBOLS]} for w in range(1,721)]
+        import copy
+        p={"version":"marketworld-public-known-maker-center-plan-v1","prereg_commit":v.PREREG,
+           "original_safe_sha256":m.ANCHOR_SHA,"original_pair_sha256":m.ANCHOR_PAIR,"known_seed":314159265,"stimulus_sha256":v.STIMULUS,
+           "H0_nominal_ledger_sha256":"724450b8fdd4e2a32dea1196a6a2f71ffa2055a28e536a4cd5c55605028fd5f8",
+           "H_nominal_ledger_sha256":"674a5e8d4adc20c12149cb1bceafcbea08504f33cb140b72dd210e53a5fc67bb",
+           "H0_rows":rows,"H_rows":copy.deepcopy(rows),"active_market_windows":[193,720],
+           "scope":"maker-midpoint-reference-coefficient-only","no_H0_actual_rerun":True,"ranking_eligible":False}
+        def load(o):
+            for k in ("H0","H"):o[k+"_reference_sha256"]=v.sha(v.canonical(o[k+"_rows"]))
+            raw=v.canonical(o);return v._plan(raw,{"maker_center_plan_sha256":v.sha(raw)})
+        self.assertEqual(load(copy.deepcopy(p))["H0_rows"],rows)
+        for mode in ("future","wrong_tick","wrong_scope","early"):
+            q=copy.deepcopy(p)
+            if mode=="future":q["H_rows"].pop()
+            if mode=="wrong_tick":q["H_rows"][192]["logical_tick"]+=1
+            if mode=="wrong_scope":q["active_market_windows"]=[192,720]
+            if mode=="early":
+                for r in q["H_rows"][:24]:r["reference_ticks"][0][1]+=1
+            with self.subTest(mode=mode),self.assertRaises(ValueError):load(q)
     def fixture(self,mutate=None):
         actor=Trader();zero=Trader(participant_id="zero")
         q=Snap();halt=Snap(trading_halted=True);account=Account();zero_ac=Account(account_id="zero")
