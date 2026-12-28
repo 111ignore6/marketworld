@@ -11,6 +11,7 @@ from contextlib import closing
 from dataclasses import asdict
 import hashlib
 import json
+import math
 from pathlib import Path
 import sys
 
@@ -403,6 +404,270 @@ def verify_terminal_financial(t, evidence, risk, own, initial, recovered_mark, c
             "terminal_fully_immediately_executable":last["fully_immediately_executable"],
             "hypothetical_exit_equity_minor":last["counterfactual_full_equity_minor"]}
 
+def distribution(values):
+    """Descriptive snapshot distribution, not cumulative flow."""
+    if not values:
+        return {"count":0,"min":None,"median":None,"max":None}
+    ordered=sorted(values)
+    n=len(ordered)
+    mid=ordered[n//2] if n%2 else (ordered[n//2-1]+ordered[n//2])/2
+    return {"count":n,"min":ordered[0],"median":mid,"max":ordered[-1]}
+
+def counter_increment(counter,key):
+    counter[key]=counter.get(key,0)+1
+
+def valid_book_top(top,max_age):
+    if top is None:
+        return
+    fieldset(top,{"price_ticks","quantity","fresh_quantity","oldest_age_ticks","newest_age_ticks"},
+             "risk-top-diagnostic-fields")
+    check(all(type(top[k]) is int for k in top)
+          and top["price_ticks"]>0 and top["quantity"]>0
+          and 0<=top["fresh_quantity"]<=top["quantity"]
+          and 0<=top["newest_age_ticks"]<=top["oldest_age_ticks"],"risk-top-diagnostic-domain")
+    fresh,qty=top["fresh_quantity"],top["quantity"]
+    if top["newest_age_ticks"]>max_age:
+        check(fresh==0,"risk-top-freshness-none")
+    elif top["oldest_age_ticks"]<=max_age:
+        check(fresh==qty,"risk-top-freshness-all")
+    else:
+        check(0<fresh<qty,"risk-top-freshness-mixed")
+
+def top_with_own(independent,own,buy):
+    """Diagnostic counterfactual of *including own* top orders only. Never valuation."""
+    if own is None:
+        return independent
+    if independent is None:
+        return own
+    a,b=independent["price_ticks"],own["price_ticks"]
+    if a==b:
+        return {"price_ticks":a,"quantity":independent["quantity"]+own["quantity"],
+                "fresh_quantity":independent["fresh_quantity"]+own["fresh_quantity"],
+                "oldest_age_ticks":max(independent["oldest_age_ticks"],own["oldest_age_ticks"]),
+                "newest_age_ticks":min(independent["newest_age_ticks"],own["newest_age_ticks"])}
+    return own if (b>a if buy else b<a) else independent
+
+def mark_reasons(bid,ask,halted,needed):
+    # A side's missing/total-thin/age-only failure is mutually exclusive;
+    # reasons across sides, halt and spread can coexist.
+    result=[]
+    if halted:
+        result.append("halted")
+    if bid is not None and ask is not None and bid["price_ticks"]>=ask["price_ticks"]:
+        result.append("independent_locked_or_crossed_two_sided_top")
+    for name,top in (("bid",bid),("ask",ask)):
+        if top is None:
+            result.append(name+"_missing")
+        elif top["quantity"]<needed:
+            result.append(name+"_total_best_level_below_required")
+        elif top["fresh_quantity"]<needed:
+            result.append(name+"_age_only_best_level_below_required")
+    return result
+
+def verified_curve_mdd(rows,field,declared,eligible):
+    """Only existing complete-grid curve, never bridge gaps or create rank."""
+    if not eligible:
+        check(declared is None,"unsupported-diagnostic-curve")
+        return None
+    values=[r[field] for r in rows]
+    check(all(type(v) is int and v>=0 for v in values),"diagnostic-curve-values")
+    if not values or values[0]<=0 or any(v==0 for v in values[:-1]):
+        check(declared is None,"nonpositive-diagnostic-curve")
+        return None
+    check(type(declared) is dict and declared["observation_count"]==len(values)
+          and declared["initial_equity_scaled_minor"]==values[0]
+          and declared["final_equity_scaled_minor"]==values[-1],"diagnostic-curve-identity")
+    peak=values[0];mdd=0.0
+    for v in values:
+        peak=max(peak,v)
+        mdd=max(mdd,(peak-v)/peak)
+    check(declared["maximum_drawdown"]==mdd,"diagnostic-curve-drawdown")
+    return mdd
+
+def risk_grid_diagnostics(rows,policy,lot_sizes):
+    age=policy["maximum_quote_age_ticks"]; required_bps=policy["minimum_fresh_top_depth_bps_of_held_quantity"]
+    check(type(age) is int and age>=0 and type(required_bps) is int and 1<=required_bps<=10000,
+          "diagnostic-policy-domain")
+    points=len(rows);held_points=held_quote_points=held_exit_points=0
+    unsupported_cells=residual_cells=held_cells=0
+    holding_count={};by_symbol={}
+    reason_keys=["halted","independent_locked_or_crossed_two_sided_top"] + [
+        name+"_"+suffix for name in ("bid","ask") for suffix in (
+            "missing","total_best_level_below_required","age_only_best_level_below_required")]
+    point_reasons=dict.fromkeys(reason_keys,0);cell_reasons=dict.fromkeys(reason_keys,0)
+    own_rescued_cells=own_rescued_points=small_print_held_cells=0
+    sides={}
+    for name in ("bid","ask"):
+        sides[name]={"top_present_held_cells":0,"fully_stale_top_held_cells":0,"partly_stale_top_held_cells":0,
+                     "own_top_present_held_cells":0,"own_would_supply_missing_or_improve_top_held_cells":0,
+                     "own_equal_top_held_cells":0,
+                     "total_depth_bps_of_required":[],"fresh_depth_bps_of_required":[],
+                     "oldest_age_ticks":[],"newest_age_ticks":[]}
+    fees=[];gross=[];mark_minus_exit=[];quote_minus_exit_x2=[];residual_fraction_bps=[]
+    for row in rows:
+        held=[r for r in row["positions_and_prints"] if r["held_quantity"]>0]
+        check(all(type(r["held_quantity"]) is int and r["held_quantity"]>=0
+                  for r in row["positions_and_prints"]),"diagnostic-held-domain")
+        check(len({r["instrument_id"] for r in row["positions_and_prints"]})==len(row["positions_and_prints"]),
+              "duplicate-risk-diagnostic-symbol")
+        held_points+=bool(held);held_cells+=len(held)
+        counter_increment(holding_count,str(len(held)))
+        all_reasons=set();would_pass_with_own=True;quote_x2=row["settled_cash_minor"]*2
+        exit_gross=exit_fee=0;has_residual=False
+        for pos in row["positions_and_prints"]:
+            sold,residual=pos["immediate_sale_quantity"],pos["residual_unsold_quantity"]
+            g,f=pos["counterfactual_gross_minor"],pos["counterfactual_fee_minor"]
+            check(all(type(x) is int and x>=0 for x in (sold,residual,g,f))
+                  and sold+residual==pos["held_quantity"],"diagnostic-hypothetical-quantity")
+            exit_gross+=g;exit_fee+=f;has_residual |= bool(residual)
+            if pos["held_quantity"]==0:
+                check(g==f==sold==residual==0,"empty-holding-hypothetical-exit")
+                continue
+            sym=pos["instrument_id"];q=pos["held_quantity"];lot=lot_sizes[sym]
+            check(type(lot) is int and lot>0 and q%lot==0,"risk-diagnostic-lot")
+            needed=((q*required_bps+10000*lot-1)//(10000*lot))*lot
+            check(needed==pos["needed_fresh_depth"] and type(pos["trading_halted"]) is bool,
+                  "risk-diagnostic-depth-requirement")
+            bid=pos["independent_bid"];ask=pos["independent_ask"]
+            own_bid=pos["own_bid_excluded"];own_ask=pos["own_ask_excluded"]
+            for top in (bid,ask,own_bid,own_ask):
+                valid_book_top(top,age)
+            for name,top,own,buy in (("bid",bid,own_bid,True),("ask",ask,own_ask,False)):
+                st=sides[name]
+                if top is not None:
+                    st["top_present_held_cells"]+=1
+                    st["fully_stale_top_held_cells"]+=top["fresh_quantity"]==0
+                    st["partly_stale_top_held_cells"]+=0<top["fresh_quantity"]<top["quantity"]
+                    st["total_depth_bps_of_required"].append(top["quantity"]*10000//needed)
+                    st["fresh_depth_bps_of_required"].append(top["fresh_quantity"]*10000//needed)
+                    st["oldest_age_ticks"].append(top["oldest_age_ticks"])
+                    st["newest_age_ticks"].append(top["newest_age_ticks"])
+                if own is not None:
+                    st["own_top_present_held_cells"]+=1
+                    st["own_equal_top_held_cells"]+=top is not None and own["price_ticks"]==top["price_ticks"]
+                    st["own_would_supply_missing_or_improve_top_held_cells"]+=(
+                        top is None or (own["price_ticks"]>top["price_ticks"] if buy
+                                        else own["price_ticks"]<top["price_ticks"]))
+            reasons=mark_reasons(bid,ask,pos["trading_halted"],needed)
+            supported=not reasons
+            check(pos["quote_supported"] is supported,"risk-diagnostic-symbol-support")
+            midpoint=bid["price_ticks"]+ask["price_ticks"] if supported else None
+            check(pos["quote_midpoint_ticks_x2"]==midpoint,"risk-diagnostic-symbol-mark")
+            if supported:
+                quote_x2+=q*midpoint
+            else:
+                unsupported_cells+=1
+                all_reasons.update(reasons)
+                for reason in reasons:
+                    counter_increment(cell_reasons,reason)
+            with_own=not mark_reasons(top_with_own(bid,own_bid,True),top_with_own(ask,own_ask,False),
+                                      pos["trading_halted"],needed)
+            would_pass_with_own &= with_own
+            own_rescued_cells+=not supported and with_own
+            small_print_held_cells+="small_entrant_involved_last_print" in pos["flags"]
+            residual_cells+=bool(residual)
+            residual_fraction_bps.append(residual*10000//q)
+            info=by_symbol.setdefault(sym,{"held_points":0,"quote_unsupported_points":0,
+                                           "exit_residual_points":0})
+            info["held_points"]+=1;info["quote_unsupported_points"]+=not supported
+            info["exit_residual_points"]+=bool(residual)
+        for reason in all_reasons:
+            counter_increment(point_reasons,reason)
+        supported=not all_reasons
+        full=not has_residual
+        check(row["quote_supported"] is supported
+              and row["quote_mark_equity_minor_x2"]==(quote_x2 if supported else None)
+              and row["fully_immediately_executable"] is full
+              and row["counterfactual_exit_fee_minor"]==exit_fee
+              and row["counterfactual_partial_cash_minor_not_bound"]==row["settled_cash_minor"]+exit_gross-exit_fee
+              and row["counterfactual_full_equity_minor"]==(
+                  row["settled_cash_minor"]+exit_gross-exit_fee if full else None),
+              "risk-diagnostic-portfolio-reconciliation")
+        if held:
+            held_quote_points+=supported;held_exit_points+=full
+            own_rescued_points+=not supported and would_pass_with_own
+            fees.append(exit_fee);gross.append(exit_gross)
+            if full:
+                mark_minus_exit.append(row["old_last_trade_mark_equity_minor"]-row["counterfactual_full_equity_minor"])
+                if supported:
+                    quote_minus_exit_x2.append(quote_x2-2*row["counterfactual_full_equity_minor"])
+    for name,st in sides.items():
+        for key in ("total_depth_bps_of_required","fresh_depth_bps_of_required","oldest_age_ticks","newest_age_ticks"):
+            st[key]=distribution(st[key])
+    cash_only=points-held_points
+    return {"grid_points":points,"cash_only_points":cash_only,"held_points":held_points,
+            "quote_supported_points_including_cash_only":cash_only+held_quote_points,
+            "held_quote_supported_points":held_quote_points,"held_quote_unsupported_points":held_points-held_quote_points,
+            "fully_immediately_executable_points_including_cash_only":cash_only+held_exit_points,
+            "held_fully_immediately_executable_points":held_exit_points,
+            "held_not_fully_immediately_executable_points":held_points-held_exit_points,
+            "held_symbol_cells":held_cells,"quote_unsupported_held_symbol_cells":unsupported_cells,
+            "residual_unsold_held_symbol_cells":residual_cells,"held_symbol_count_histogram":holding_count,
+            "by_public_instrument_aggregate":by_symbol,
+            "nonexclusive_unsupported_reason_held_symbol_cells":cell_reasons,
+            "nonexclusive_unsupported_reason_points":point_reasons,"best_level_depth_and_age":sides,
+            "unsupported_held_symbol_cells_that_would_pass_if_own_top_included_diagnostic_only":own_rescued_cells,
+            "unsupported_points_that_would_pass_if_own_top_included_diagnostic_only":own_rescued_points,
+            "small_entrant_involved_print_held_symbol_cells":small_print_held_cells,
+            "residual_fraction_floored_bps_per_held_symbol_cell":distribution(residual_fraction_bps),
+            "hypothetical_exit_fee_minor_per_held_point_not_actual_or_summed":distribution(fees),
+            "hypothetical_exit_gross_minor_per_held_point_not_actual_or_summed":distribution(gross),
+            "signed_last_trade_mark_less_full_hypothetical_exit_minor_per_held_full_point":distribution(mark_minus_exit),
+            "independent_quote_mark_less_full_hypothetical_exit_twice_minor_per_held_joint_point":
+               distribution(quote_minus_exit_x2)}
+
+def safe_risk_diagnostics(risk,coverage,lot_sizes,expected_policy):
+    """Aggregate only the existing host-replayed risk rows and verified paid cuts."""
+    policy=risk["policy"]
+    check(digest(policy)==expected_policy,"diagnostic-external-risk-policy")
+    rows=risk["rows"];decision=rows[::policy["decision_stride"]]
+    market_diag=risk_grid_diagnostics(rows,policy,lot_sizes)
+    decision_diag=risk_grid_diagnostics(decision,policy,lot_sizes)
+    check(market_diag["quote_supported_points_including_cash_only"]==coverage["supported_quote_points"]
+          and decision_diag["quote_supported_points_including_cash_only"]==coverage["supported_quote_decision_points"]
+          and market_diag["fully_immediately_executable_points_including_cash_only"]==
+              coverage["fully_executable_points"],"diagnostic-coverage-identity")
+    all_quote=coverage["supported_quote_points"]==coverage["expected_market_points"]
+    all_exit=coverage["fully_executable_points"]==coverage["expected_market_points"]
+    rq=verified_curve_mdd(rows,"quote_mark_equity_minor_x2",risk["quote_market_curve"],all_quote)
+    rd=verified_curve_mdd(decision,"quote_mark_equity_minor_x2",risk["quote_decision_curve"],rq is not None)
+    eq=verified_curve_mdd(rows,"counterfactual_full_equity_minor",risk["counterfactual_full_execution_market_curve"],all_exit)
+    ed=verified_curve_mdd(decision,"counterfactual_full_equity_minor",risk["counterfactual_full_execution_decision_curve"],
+                         eq is not None)
+    return {"version":"marketworld-bound-risk-support-safe-diagnostic-v1","risk_rows_sha256":risk["rows_sha256"],
+            "risk_policy_sha256":expected_policy,"minimum_fresh_depth_bps_of_holding":policy["minimum_fresh_top_depth_bps_of_held_quantity"],
+            "maximum_quote_age_ticks":policy["maximum_quote_age_ticks"],
+            "small_entrant_print_bps_of_holding":policy["small_print_bps_of_held_quantity"],
+            "market_grid":market_diag,"decision_grid":decision_diag,
+            "complete_grid_quote_mark_mdd":{"market":rq,"decision":rd},
+            "complete_grid_hypothetical_full_exit_mdd_not_realized":{"market":eq,"decision":ed},
+            "scope":"held exposure only; host-replayed book rows and independent paid cuts; nonexclusive reasons; own inclusion diagnostic is never a mark; all exit amounts hypothetical per-cut and not summed; no rank"}
+
+def safe_resource_and_paid_diagnostics(db,operator,public,paid,fee_denominator):
+    size=db.stat().st_size
+    check(type(size) is int and size>0 and size==operator["actual_db_bytes"]==public["actual_db_bytes"],
+          "diagnostic-actual-sealed-db-size")
+    for key in ("pre_compaction_db_bytes","peak_sampled_rss_bytes","peak_sampled_workspace_bytes"):
+        check(type(operator[key]) is int and operator[key]>=0,"diagnostic-host-resource-domain")
+    elapsed=operator["wall_seconds"]
+    check(type(elapsed) in (int,float) and math.isfinite(elapsed) and elapsed>=0,
+          "diagnostic-host-elapsed-domain")
+    check(type(fee_denominator) is int and fee_denominator>0
+          and type(paid["actual_entrant_remainder"]) is int
+          and 0<=paid["actual_entrant_remainder"]<fee_denominator
+          and type(paid["actual_system_fee_minor"]) is int
+          and paid["actual_system_fee_minor"]>=paid["actual_entrant_paid_fee_minor"]>=0,
+          "diagnostic-paid-aggregate-domain")
+    return {"resources":{"independently_verified_sealed_database_bytes":size,
+                         "host_recorded_pre_compaction_database_bytes":operator["pre_compaction_db_bytes"],
+                         "host_sampled_peak_operator_process_rss_bytes":operator["peak_sampled_rss_bytes"],
+                         "host_sampled_peak_operator_root_workspace_bytes":operator["peak_sampled_workspace_bytes"],
+                         "host_recorded_elapsed_wall_seconds":elapsed,
+                         "scope":"host process/root samples and host elapsed record; not independent total-process or system peak, not a market-clock duration"},
+            "actual_independent_paid_aggregate":{"entrant_paid_fee_minor":paid["actual_entrant_paid_fee_minor"],
+                "entrant_fee_remainder_numerator":paid["actual_entrant_remainder"],"fee_denominator":fee_denominator,
+                "all_accounts_system_paid_fee_total_minor":paid["actual_system_fee_minor"]}}
+
 def actual_verify(args):
     root=args.operator_root
     check(root.is_dir() and not root.is_symlink(),"operator-root-invalid")
@@ -702,7 +967,14 @@ def actual_verify(args):
                    "actual_final_tick":841,"recovery_verified":True,"terminal_ack":True,"terminal_receipt_sha256":td,
                    "verified_own_receipts":paid["verified_own_receipts"],"positive_paid_receipts":paid["positive_paid_receipts"],
                    "ranking_eligible":False,"score_eligible":False,"full_hour_completed":False},"operator-public-result")
-    return {"version":"marketworld-bound-external-trace-evidence-v1","status":"independent-external-trace-verified-unranked",
+    expected_risk_policy=parse(frozen["public_contract_core_sha256"])["risk_policy_sha256"]
+    check(expected_risk_policy==envelope["risk_policy_sha256"]==evidence["risk_policy_sha256"],
+          "diagnostic-externally-bound-risk-policy")
+    risk_diag=safe_risk_diagnostics(risk,coverage,{x.instrument_id:x.lot_size for x in fee.config.instruments},
+                                     expected_risk_policy)
+    small_summary=safe_resource_and_paid_diagnostics(db,evidence,public,paid,final_cut.fee_denominator)
+    return {"version":"marketworld-bound-external-trace-evidence-v2","status":"independent-external-trace-verified-unranked",
+            "risk_support_diagnostics":risk_diag,**small_summary,
             "admission_commitment":p["admission_commitment"],"core_sha256":p["core_sha256"],
             "transport_commitment":p["transport_commitment"],"precommit_sha256":args.expected_precommit_sha256,
             "source_lock_sha256":p["source_lock_sha256"],"sdk_sha256":p["sdk_sha256"],"verifier_sha256":p["verifier_sha256"],
