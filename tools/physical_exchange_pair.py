@@ -14,6 +14,9 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from unified_native_qualification import attest as unified_attest
+from unified_native_qualification import canonical, digest, resource_and_valuation
+
 from marketworld.control.economics import _reject_research_report
 from marketworld.evaluation.unified_research_scoring import audit_market_snapshot
 from marketworld.scenarios.batch import _agent_environment
@@ -34,8 +37,6 @@ from marketworld.scenarios.physical_shock_contract import PhysicalShock
 from marketworld.scenarios.process_decider import ProcessDecider
 from marketworld.scenarios.windows import ENTRANT
 from marketworld.storage.hybrid_recovery import _HybridReadStore
-from unified_native_qualification import attest as unified_attest
-from unified_native_qualification import canonical, digest, resource_and_valuation
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "tools/physical_exchange_manifest.json"
@@ -58,7 +59,11 @@ def attest(source, tree):
             and struct.calcsize("P")==8, "native Windows x64 required")
     require(git("rev-parse","HEAD").decode().strip()==source
             and git("rev-parse","HEAD^{tree}").decode().strip()==tree
-            and git("rev-parse","HEAD^1").decode().strip()==M["parent"],
+            and git("rev-parse","HEAD^1").decode().strip()==
+                "38655bc443969cf3a7ee3e5d21525c2741caa8c3"
+            and git("rev-parse","38655bc443969cf3a7ee3e5d21525c2741caa8c3^1").decode().strip()
+                ==M["parent"]
+            and git("rev-parse",M["parent"]+"^{tree}").decode().strip()==M["parent_tree"],
             "exact physical exchange source differs")
     installed = unified_attest(source,tree)
     for name in ("physical_shock_contract","physical_research_world"):
