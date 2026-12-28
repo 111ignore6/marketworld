@@ -28,11 +28,11 @@ InvokeChecked {python -I -B "$h\artifact_manifest.py" verify $bundle $ApprovedBu
 CheckSha "$bundle\runtime-source-lock.json" $ApprovedSourceLockSha
 CheckSha "$bundle\runtime-win-cp312-hashes.txt" "54889ddff7bdfe8f2d4801b83bae2ecbf668ce87c690d45116bdc3577533783c"
 InvokeChecked {python -I -B "$h\artifact_manifest.py" preinstall $bundle}
-$host=(Get-ChildItem "$bundle\host\*.whl").FullName
+$hostWheel=(Get-ChildItem "$bundle\host\*.whl").FullName
 InvokeChecked {python -m venv --copies --without-pip "$root\runtime"}
 $runtime="$root\runtime\Scripts\python.exe"
 InvokeChecked {python -m pip --python $runtime install --require-hashes --no-deps --no-index --no-compile --find-links "$bundle\wheelhouse" -r "$bundle\runtime-win-cp312-hashes.txt"}
-InvokeChecked {python -m pip --python $runtime install --no-deps --no-index --no-compile $host}
+InvokeChecked {python -m pip --python $runtime install --no-deps --no-index --no-compile $hostWheel}
 InvokeChecked {python -m pip --python $runtime check}
 InvokeChecked {python -I -B "$h\artifact_manifest.py" preimport $bundle "$root\runtime\Lib\site-packages\marketworld" "$root\safe-preimport.json"}
 InvokeChecked {& $runtime -I -B "$h\freeze_runtime_v1.py" $bundle --expected-existing-lock-sha $ApprovedSourceLockSha | Set-Content -Encoding utf8 "$root\safe-source-admission.json"}
