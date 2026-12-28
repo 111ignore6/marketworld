@@ -1,0 +1,164 @@
+# INERT TEMPLATE ONLY: keep outside .github/workflows until root review.
+# Both jobs are hard disabled; native scripts and driver have independent
+# hard gates. Corrected final verifier/metrics source and hashes required.
+name: Public-known H/H0 native freeze and separately authorized actual pair
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        type: choice
+        options: [freeze-no-market, one-pair-execution]
+        required: true
+      external_harness_commit:
+        description: Exact reviewed external native harness commit
+        required: true
+      external_harness_tree:
+        required: true
+      native_driver_sha256:
+        required: true
+      external_verifier_commit:
+        description: Final corrected independent external source (not host tree)
+        required: true
+      external_verifier_tree:
+        required: true
+      verifier_sha256:
+        required: true
+      metrics_sha256:
+        required: true
+      frozen_bundle_artifact_id:
+        required: false
+      frozen_bundle_zip_sha256:
+        required: false
+      frozen_bundle_manifest_sha256:
+        required: false
+      external_precommit_sha256:
+        required: false
+      activation_artifact_id:
+        required: false
+      activation_zip_sha256:
+        required: false
+      activation_envelope_sha256:
+        required: false
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: public-known-H-H0-one-pair-externally-authorized
+  cancel-in-progress: false
+jobs:
+  stage-a:
+    if: ${{ false && inputs.stage == 'freeze-no-market' }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      # Before activating, root pins actions/checkout and setup-python actual
+      # reviewed immutable action commit IDs (prior proven workflow used v4/v5).
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+          architecture: x64
+      - name: Retain exact raw source paths and independently pinned prior bundle
+        shell: pwsh
+        env:
+          HARNESS_COMMIT: ${{ inputs.external_harness_commit }}
+          HARNESS_TREE: ${{ inputs.external_harness_tree }}
+          VERIFIER_COMMIT: ${{ inputs.external_verifier_commit }}
+          VERIFIER_TREE: ${{ inputs.external_verifier_tree }}
+          NATIVE_DRIVER_SHA: ${{ inputs.native_driver_sha256 }}
+          VERIFIER_SHA: ${{ inputs.verifier_sha256 }}
+          METRICS_SHA: ${{ inputs.metrics_sha256 }}
+          GH_READ_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference="Stop"
+          if ($env:GITHUB_RUN_ATTEMPT -ne "1") {throw "No rerun"}
+          if ((git rev-parse "$env:HARNESS_COMMIT^{tree}") -ne $env:HARNESS_TREE -or (git rev-parse "$env:VERIFIER_COMMIT^{tree}") -ne $env:VERIFIER_TREE) {throw "exact external source trees differ"}
+          $h="$env:RUNNER_TEMP\known-native-harness"
+          $v="$env:RUNNER_TEMP\known-native-verifier"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$env:RUNNER_TEMP\known-native-harness.zip" $env:HARNESS_COMMIT tools/public_known_hold_pair_native
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$env:RUNNER_TEMP\known-native-harness.zip" $h
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$env:RUNNER_TEMP\known-native-verifier.zip" $env:VERIFIER_COMMIT tools/public_known_hold_pair_independent/verify_public_known_hold_pair_v1.py tools/public_known_hold_pair_independent/public_known_hold_pair_metrics_v1.py
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$env:RUNNER_TEMP\known-native-verifier.zip" $v
+          $prior="$env:RUNNER_TEMP\exact-prior-runtime.zip"
+          $headers=@{Authorization="Bearer $env:GH_READ_TOKEN";Accept="application/vnd.github+json"}
+          Invoke-WebRequest -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/18076524963/zip" -OutFile $prior
+          Remove-Item Env:GH_READ_TOKEN
+          & "$h\tools\public_known_hold_pair_native\native_stage_a.ps1" -PriorRuntimeZip $prior -ExternalNativeDriver "$h\tools\public_known_hold_pair_native\native_driver.py" -ExpectedNativeDriverSha $env:NATIVE_DRIVER_SHA -ExternalVerifier "$v\tools\public_known_hold_pair_independent\verify_public_known_hold_pair_v1.py" -ExpectedVerifierSha $env:VERIFIER_SHA -ExternalMetrics "$v\tools\public_known_hold_pair_independent\public_known_hold_pair_metrics_v1.py" -ExpectedMetricsSha $env:METRICS_SHA -OutputRoot "$env:RUNNER_TEMP\known-native-freeze"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: public-known-H-H0-native-frozen-no-market
+          path: ${{ runner.temp }}/known-native-freeze/bundle/
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: public-known-H-H0-native-freeze-red-safe
+          path: |
+            ${{ runner.temp }}/known-native-freeze/bundle/safe-dependency-closure.json
+            ${{ runner.temp }}/known-native-freeze/bundle/expected-artifacts.json
+            ${{ runner.temp }}/known-native-freeze/bundle/safe-preimport.json
+            ${{ runner.temp }}/known-native-freeze/bundle/frozen-plan/safe-freeze-summary.json
+          if-no-files-found: warn
+  stage-b:
+    if: ${{ false && inputs.stage == 'one-pair-execution' }}
+    runs-on: windows-latest
+    timeout-minutes: 85
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+          architecture: x64
+      - name: Exact independent external freeze and owner activation (no rerun)
+        shell: pwsh
+        env:
+          HARNESS_COMMIT: ${{ inputs.external_harness_commit }}
+          HARNESS_TREE: ${{ inputs.external_harness_tree }}
+          FROZEN_ID: ${{ inputs.frozen_bundle_artifact_id }}
+          FROZEN_SHA: ${{ inputs.frozen_bundle_zip_sha256 }}
+          MANIFEST_SHA: ${{ inputs.frozen_bundle_manifest_sha256 }}
+          PRECOMMIT_SHA: ${{ inputs.external_precommit_sha256 }}
+          ACTIVATION_ID: ${{ inputs.activation_artifact_id }}
+          ACTIVATION_ZIP_SHA: ${{ inputs.activation_zip_sha256 }}
+          ACTIVATION_SHA: ${{ inputs.activation_envelope_sha256 }}
+          GH_READ_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference="Stop"
+          if ($env:GITHUB_RUN_ATTEMPT -ne "1") {throw "No rerun"}
+          if ((git rev-parse "$env:HARNESS_COMMIT^{tree}") -ne $env:HARNESS_TREE) {throw "exact harness tree differs"}
+          $h="$env:RUNNER_TEMP\known-native-harness"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$env:RUNNER_TEMP\known-native-harness.zip" $env:HARNESS_COMMIT tools/public_known_hold_pair_native
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$env:RUNNER_TEMP\known-native-harness.zip" $h
+          $headers=@{Authorization="Bearer $env:GH_READ_TOKEN";Accept="application/vnd.github+json"}
+          $frozen="$env:RUNNER_TEMP\exact-frozen-source-plan.zip"
+          $actZip="$env:RUNNER_TEMP\exact-owner-activation.zip"
+          Invoke-WebRequest -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/$env:FROZEN_ID/zip" -OutFile $frozen
+          Invoke-WebRequest -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/$env:ACTIVATION_ID/zip" -OutFile $actZip
+          Remove-Item Env:GH_READ_TOKEN
+          if ((Get-FileHash $actZip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:ACTIVATION_ZIP_SHA) {throw "exact external activation archive differs"}
+          $actRoot="$env:RUNNER_TEMP\exact-owner-activation"
+          Expand-Archive $actZip $actRoot
+          if ((Get-ChildItem $actRoot -Force).Count -ne 1) {throw "exact one external activation envelope required"}
+          & "$h\tools\public_known_hold_pair_native\native_stage_b.ps1" -FrozenBundleZip $frozen -ExpectedFrozenBundleZipSha $env:FROZEN_SHA -ExpectedBundleManifestSha $env:MANIFEST_SHA -ExpectedExternalPrecommitSha $env:PRECOMMIT_SHA -ActivationEnvelope "$actRoot\activation.json" -ExpectedActivationSha $env:ACTIVATION_SHA -OutputRoot "$env:RUNNER_TEMP\known-native-actual"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-known-H-H0-native-one-pair-safe-only
+          path: |
+            ${{ runner.temp }}/known-native-actual/safe/safe-native-pair-status.json
+            ${{ runner.temp }}/known-native-actual/safe/safe-independent-causal-result.json
+            ${{ runner.temp }}/known-native-actual/safe/safe-prelaunch-nominal-record.json
+            ${{ runner.temp }}/known-native-actual/safe/safe-stage-b-failure.json
+            ${{ runner.temp }}/known-native-actual/safe-preimport.json
+          if-no-files-found: warn
+# NOTE no raw market DBs, traces, credentials, or private retention root upload.
+# Root may separately approve a safe owner-scoped synthetic forensic artifact.
