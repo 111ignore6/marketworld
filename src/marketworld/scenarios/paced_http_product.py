@@ -32,7 +32,9 @@ class ProductPacedSessionBridge(AcceleratedHTTPBridge):
         aggregate_top_depth: bool = False,
         market_shape: dict[str, Any] | None = None,
         role_sizing: dict[str, Any] | None = None,
+        momentum_anchor: dict[str, Any] | None = None,
     ) -> None:
+        self.momentum_anchor = momentum_anchor
         self.role_sizing = role_sizing
         self.market_shape = market_shape
         self.aggregate_top_depth = aggregate_top_depth
@@ -198,6 +200,10 @@ class ProductPacedSessionBridge(AcceleratedHTTPBridge):
                 "plan_commitment": self.plan_commitment,
                 **({"market_shape": self.market_shape} if self.market_shape is not None else {}),
                 **({"role_sizing": self.role_sizing} if self.role_sizing is not None else {}),
+                **(
+                    {"momentum_anchor": self.momentum_anchor}
+                    if self.momentum_anchor is not None else {}
+                ),
                 "decision_schema": EconomicDecision.model_json_schema(),
                 "new_submit_order_id_policy": (
                     "unique across session and within each batch; "
