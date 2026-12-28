@@ -1,0 +1,57 @@
+# INERT NO-MARKET workflow template; only separate root-approved B0 branch.
+name: Bound native B0 - private commitment derivation (no market)
+on:
+  push:
+    branches: [APPROVED_STAGE_B0_BRANCH]
+jobs:
+  derive-only:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - uses: actions/download-artifact@v4
+        with:
+          name: bound-native-retained-runtime-v1
+          run-id: APPROVED_STAGE_A_RUN_ID
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/mw-bound-native-v1/bundle
+      - name: Reinstall exact retained bundle, verify all source and binary bytes
+        shell: pwsh
+        run: |
+          $p="docs/research/bound-native-qualification-v1"
+          $c="APPROVED_HARNESS_COMMIT";$t="APPROVED_HARNESS_TREE"
+          if ((git rev-parse "$c^{tree}") -ne $t) {throw "harness tree differs"}
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$env:RUNNER_TEMP\bound-bootstrap.zip" $c $p
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$env:RUNNER_TEMP\bound-bootstrap.zip" "$env:RUNNER_TEMP\bound-bootstrap"
+          $h="$env:RUNNER_TEMP\bound-bootstrap\$p"
+          if ((Get-FileHash "$h\reinstall_native.ps1" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "APPROVED_REINSTALL_PS_SHA") {throw "bootstrap bytes differ"}
+          & "$h\reinstall_native.ps1" -HarnessCommit $c -HarnessTree $t -HarnessMapSha "APPROVED_HARNESS_MAP_SHA" -ApprovedBundleManifestSha "APPROVED_BUNDLE_MANIFEST_SHA" -ApprovedSourceLockSha "APPROVED_SOURCE_LOCK_SHA"
+      - name: Derive private canonical inputs and safe commitment map only
+        shell: pwsh
+        run: |
+          $root="$env:RUNNER_TEMP\mw-bound-native-v1"
+          $runtime="$root\runtime\Scripts\python.exe"
+          $h="$root\harness\docs\research\bound-native-qualification-v1"
+          # Raw fixture bytes from retained source archive, NOT checkout.
+          python -I -B -c "from pathlib import Path;import zipfile,sys,hashlib; z=zipfile.ZipFile(Path(sys.argv[1])); b=z.read('src/marketworld/scenarios/fixtures/exam_stimulus_known_demo.json'); assert hashlib.sha256(b).hexdigest()=='2f6d211acd96bdb3643d51b59734061c552ac0a53025ad5d4d0f7f4137e918f5'; Path(sys.argv[2]).write_bytes(b)" "$root\bundle\source.zip" "$root\known-public-stimulus.json"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          & $runtime -I -B "$h\derive_private_inputs_v1.py" "$root\bundle" "$root\operator-private" "$root\safe-private-commitments.json" --source-lock-sha "APPROVED_SOURCE_LOCK_SHA" --stimulus "$root\known-public-stimulus.json" --stimulus-sha "2f6d211acd96bdb3643d51b59734061c552ac0a53025ad5d4d0f7f4137e918f5" --seed 314159265
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Get-FileHash "$root\safe-private-commitments.json" -Algorithm SHA256
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: bound-native-b0-safe-commitments
+          path: |
+            ${{ runner.temp }}/mw-bound-native-v1/safe-private-commitments.json
+            ${{ runner.temp }}/mw-bound-native-v1/safe-source-admission.json
+            ${{ runner.temp }}/mw-bound-native-v1/safe-preimport.json
+          if-no-files-found: error
+# Never upload operator-private/. No SDK execution or market. Root must independently
+# verify artifact bytes, SDK/launcher/verifier source SHA, seed/scope then approve B1.
