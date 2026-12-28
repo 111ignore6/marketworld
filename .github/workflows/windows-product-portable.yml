@@ -1,3 +1,4 @@
+# Original native status checkpoint uses CRLF; preserve its raw authenticated bytes.
 name: Windows exact optional product portable extraction acceptance
 on:
   push:
