@@ -1,0 +1,48 @@
+# Root-approved one Stage A no-market freeze. Final SDK expected raw SHA:
+# 58bf7c2510bd2fe0c70a782708ffa66b29a59e11f288916830b261e2737a73b5 (separate later B; not executed here).
+name: Bound native A - retained runtime artifact freeze (no market)
+on:
+  push:
+    branches: [evidence/bound-native-stage-a-freeze-v1]
+jobs:
+  no-market-freeze:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - name: Materialize exact external harness as raw archive
+        shell: pwsh
+        run: |
+          $p="docs/research/bound-native-qualification-v1"
+          $c="9aef3059469e33d452d3b1c00d15ac4d84b80fee";$t="569c232a7904c4c55c8f66048fb503a12531a3ca"
+          if ((git rev-parse "$c^{tree}") -ne $t) {throw "harness tree differs"}
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$env:RUNNER_TEMP\bound-bootstrap.zip" $c $p
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$env:RUNNER_TEMP\bound-bootstrap.zip" "$env:RUNNER_TEMP\bound-bootstrap"
+          $h="$env:RUNNER_TEMP\bound-bootstrap\$p"
+          if ((Get-FileHash "$h\freeze_native.ps1" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "057f772c587c575b3157a8a900a706b1b9f0ea3237dfa60fe3324861796975d7") {throw "bootstrap bytes differ"}
+          & "$h\freeze_native.ps1" -HostCommit "b129c07f87c99feda8afdce7d12d71bd93e126a2" -HostTree "d43b56e3977307ac4d003c011066f3a6dd42d3c2" -HarnessCommit $c -HarnessTree $t -HarnessMapSha "d4ce07b78a031681b49cebd7ef7113a4ed069db2e1a340509f10443a16390777"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: bound-native-retained-runtime-v1
+          path: ${{ runner.temp }}/mw-bound-native-v1/bundle/
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: bound-native-stage-a-red-safe
+          path: |
+            ${{ runner.temp }}/mw-bound-native-v1/bundle/expected-artifacts.json
+            ${{ runner.temp }}/mw-bound-native-v1/bundle/safe-preimport.json
+            ${{ runner.temp }}/mw-bound-native-v1/bundle/safe-source-admission.json
+            ${{ runner.temp }}/mw-bound-native-v1/bundle/builder-lock.txt
+          if-no-files-found: warn
+# Failure before market: keep CI log and any safe provenance only in an explicitly
+# separate failure artifact; never mark a partial bundle eligible for B0/B1.
