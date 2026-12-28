@@ -69,6 +69,22 @@ def _safe(path:Path,*,directory:bool=False):
     for p in (path,*path.parents):
         st=p.lstat();require(not stat.S_ISLNK(st.st_mode) and not getattr(st,"st_file_attributes",0)&0x400,"reparse/symlink forbidden")
     require(path.is_dir() if directory else path.is_file(),"unexpected artifact type")
+def _external_paths(args):
+    """Resolve existing guarded inputs and a nonexisting external output before replay."""
+    root=args.pair_root.absolute()
+    _safe(root,directory=True);root=root.resolve(strict=True)
+    for attr in ("precommit","inventory","source_zip","host_wheel","wheelhouse","runtime_hash_lock"):
+        path=getattr(args,attr).absolute()
+        _safe(path,directory=attr=="wheelhouse")
+        require(not path.resolve(strict=True).is_relative_to(root),"verifier input must be outside retained pair root")
+    output=args.output.absolute()
+    _safe(output.parent,directory=True)
+    resolved=output.parent.resolve(strict=True)/output.name
+    require(not resolved.is_relative_to(root),"verifier output must be outside retained pair root")
+    try:output.lstat()
+    except FileNotFoundError:pass
+    else:raise ValueError("output must be new")
+    return resolved
 def _inventory(root:Path,p:dict,expected_path:Path,expected_sha:str):
     require(_sha_file(expected_path)==expected_sha,"externally retained inventory SHA differs")
     inv=_read_record(expected_path,lf=False);_keys(inv,{"version","pair_sha256","actual_host_exit_code","files"})
@@ -150,7 +166,8 @@ def verify_arm(root,prepared,p,arm_name):
     require(type(prepared) is PreparedPublicKnownHoldGenesisV1 and prepared.arm.kind==arm_name,"exact prepared known arm required")
     fee=prepared.fee;run_id=fee.config.run_id;shocked=prepared.arm.has_physical;db=root/DB
     rec=_read_record(root/EVIDENCE,lf=True)
-    require(rec["pair_sha256"]==p["pair_sha256"] and rec["arm_kind"]==arm_name and rec["arm_commitment"]==prepared.arm.commitment
+    require(rec["version"]=="marketworld-public-known-hold-pair-engine-runtime-v1" and rec["external_independent_causal_verification"]=="pending"
+            and rec["pair_sha256"]==p["pair_sha256"] and rec["arm_kind"]==arm_name and rec["arm_commitment"]==prepared.arm.commitment
             and rec["source_lock_sha256"]==p["source_lock_sha256"] and rec["public_known_seed"]==KNOWN
             and rec["manifest_sha256"]==p["arms"][arm_name]["manifest_sha256"]
             and rec["fee_edition_sha256"]==p["arms"][arm_name]["fee_edition_sha256"]
@@ -335,7 +352,8 @@ def main():
     for name in ("pair-root","precommit","inventory","source-zip","host-wheel","wheelhouse","runtime-hash-lock","output"):ap.add_argument("--"+name,type=Path,required=True)
     for name in ("expected-precommit-sha256","expected-inventory-sha256"):ap.add_argument("--"+name,required=True)
     a=ap.parse_args()
-    if a.output.exists():raise ValueError("output must be new")
+    out=_external_paths(a)
     report=actual_verify(a)
-    with a.output.open("xb") as f:f.write(canonical(report)+b"\n")
+    require(_external_paths(a)==out,"external output path changed during replay")
+    with out.open("xb") as f:f.write(canonical(report)+b"\n")
 if __name__=="__main__":main()
