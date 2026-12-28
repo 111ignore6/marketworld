@@ -1,0 +1,61 @@
+# Root-approved one StageA exact corrected native host freeze. Final SDK expected raw SHA:
+# 58bf7c2510bd2fe0c70a782708ffa66b29a59e11f288916830b261e2737a73b5 (separate later B; not executed here).
+name: Bound StageA Stage12 exact native freeze (no market)
+on:
+  push:
+    branches: [evidence/bound-native-stage-a-stage12-v1]
+jobs:
+  no-market-freeze:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - name: Materialize exact external harness as raw archive
+        shell: pwsh
+        run: |
+          $p="docs/research/bound-native-qualification-v1"
+          $c="9f0f06f8f1ea667e771d4b86d7d7fee50f622693";$t="44765cd2658df1c4e3eba78b94d58effdeeb212f"
+          if ((git rev-parse "$c^{tree}") -ne $t) {throw "harness tree differs"}
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$env:RUNNER_TEMP\bound-bootstrap.zip" $c $p
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$env:RUNNER_TEMP\bound-bootstrap.zip" "$env:RUNNER_TEMP\bound-bootstrap"
+          $h="$env:RUNNER_TEMP\bound-bootstrap\$p"
+          if ((Get-FileHash "$h\freeze_dependency_closure_native.ps1" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "b25dd3b094f8303e15e2aef46d5bad4a68d3ea16a388b9d638ad371fd0777bf2") {throw "bootstrap bytes differ"}
+          # Native parser check and read-only automatic variable assignment scan before freeze.
+          $automatic=@("Host","HOME","PID","PWD","args","input","Error","Matches","MyInvocation","PSBoundParameters","PSCommandPath","PSScriptRoot","PSVersionTable","LASTEXITCODE","PROFILE","PSCulture","PSUICulture","null","true","false","this","_","PSItem","NestedPromptLevel","ExecutionContext","foreach","switch","OFS","ShellId","Sender","PSHOME","PSEdition","IsWindows","IsLinux","IsMacOS","PSDebugContext","PSSenderInfo","PSStyle","StackTrace")
+          foreach ($fileName in @("freeze_dependency_closure_native.ps1","reinstall_native.ps1")) {
+            $psTokens=$null;$psErrors=$null
+            $ast=[System.Management.Automation.Language.Parser]::ParseFile("$h\$fileName",[ref]$psTokens,[ref]$psErrors)
+            if ($psErrors.Count -ne 0) {throw "PowerShell parse error: $fileName"}
+            $assignments=$ast.FindAll({param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst]},$true)
+            foreach ($assignment in $assignments) {
+              if ($assignment.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and $automatic -contains $assignment.Left.VariablePath.UserPath) {throw "Automatic variable assignment in $fileName"}
+            }
+          }
+          Write-Output "PowerShell parser and automatic variable assignments verified"
+          & "$h\freeze_dependency_closure_native.ps1" -HostCommit "f6158007caf538964c08d5460d023205e730ce3a" -HostTree "faa3960c25491fb981dc41af1d69197c29ce1cb3" -HarnessCommit $c -HarnessTree $t -HarnessMapSha "38ee72735f01af7d0fd20fc508245a25f074185e1a6b19beedf87fd552c956e9"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: bound-native-stage-a-stage12-retained-v1
+          path: ${{ runner.temp }}/mw-bound-native-v1/bundle/
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: bound-native-stage-a-stage12-red-safe
+          path: |
+            ${{ runner.temp }}/mw-bound-native-v1/bundle/safe-dependency-closure.json
+            ${{ runner.temp }}/mw-bound-native-v1/bundle/expected-artifacts.json
+            ${{ runner.temp }}/mw-bound-native-v1/bundle/safe-preimport.json
+            ${{ runner.temp }}/mw-bound-native-v1/bundle/safe-source-admission.json
+            ${{ runner.temp }}/mw-bound-native-v1/bundle/builder-lock.txt
+          if-no-files-found: warn
+# Failure before market: keep CI log and any safe provenance only in an explicitly
+# separate failure artifact; never mark a partial bundle eligible for B0/B1.
