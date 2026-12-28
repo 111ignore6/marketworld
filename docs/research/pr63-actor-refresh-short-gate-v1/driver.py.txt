@@ -1,0 +1,281 @@
+"""Frozen partial V14 composition gate; NOT a shortened paced product session."""
+from __future__ import annotations
+import json
+import platform
+import sys
+import time
+from collections import Counter, defaultdict
+from contextlib import closing
+from dataclasses import asdict
+from hashlib import sha256
+from pathlib import Path
+
+from marketworld.market.models import Side
+from marketworld.participants.service import RunManager
+from marketworld.runs.experiment import RunStatus
+from marketworld.runs.state_stream import stream_state_fingerprint
+from marketworld.scenarios.background_market import build_roster
+from marketworld.scenarios import background_market_actor_refresh_research as composed
+from marketworld.scenarios.continuous_history import execute_continuous_history, verify_continuous_history
+from marketworld.scenarios.economic_trial import RUN_ID, TrialBudget, _check_budget, _init_manifest, _specs
+from marketworld.scenarios.economic_world import PublicSentiment
+from marketworld.scenarios.network_world import NetworkWorld, write_network_ledger, verify_network_ledger
+from marketworld.scenarios.paced_actor_refresh_evidence import verify_actor_refresh_order
+from marketworld.scenarios.paced_momentum_anchor_evidence import verify_anchor_rows
+from marketworld.scenarios import paced_http_full_plan as plan_module
+from marketworld.scenarios.paced_http_full_runtime import KNOWN_ACTOR_REFRESH_PLAN
+from marketworld.scenarios.product_research import canonical, digest
+from marketworld.scenarios.randomness import SeededRandomStreams
+from marketworld.scenarios.windows import ENTRANT
+from marketworld.storage.hybrid_recovery import _HybridReadStore
+from marketworld.storage.hybrid_writer import open_hybrid_manager, seal_hybrid_hot
+from marketworld.storage.v10_init import initialize_v10
+
+PLAN_SHA = "2979490302199d21d07c8797772fc9fc3254245f62227de495c0f1ed932229f9"
+HISTORY = 120
+FORMAL = 48
+END = HISTORY + FORMAL
+INTENSITY = {"value": (300,700), "momentum": (200,500), "noise": (100,300), "liquidity": (300,600)}
+KW = dict(group_traders=16,maker_policy="inventory-v1",
+          maker_quote_anchor_policy="reference-on-untraded-v1",willingness_policy="bounded-willingness-v1")
+
+def sha(path):
+    return sha256(path.read_bytes()).hexdigest()
+
+def verify_size_and_counts(store, plan, world, roster, specs, history_report, formal_counts, sizing):
+    by_id={a.participant_id:a for a in roster}
+    lots={s.instrument_id:s.lot_size for s in specs}
+    assert all(lot==1 for lot in lots.values())
+    role_counts=Counter(a.role for a in roster if a.role!="maker")
+    assert dict(composed.ROLE_INTENSITY_BPS)==INTENSITY
+    intensities={
+        a.participant_id: SeededRandomStreams(plan.config.seed).stream(
+            f"role-notional-sizing-v1:{a.participant_id}"
+        ).randint(*INTENSITY[a.role])
+        for a in roster if a.role!="maker"
+    }
+    history=Counter(); formal=Counter()
+    actual=defaultdict(Counter)
+    rejection=Counter()
+    past_fixed_exceeds=0
+    entrant_actions=entrant_party_fills=0
+    formal_public_prices={
+        HISTORY+w:dict(plan.public(world,w).reference_ticks)
+        for w in range(1,FORMAL+1)
+    }
+    for row in store.iter_timeline(RUN_ID,include_trades=True):
+        tick,kind,who=row["tick"],row["event_type"],row["participant_id"]
+        if kind not in ("submit_order","cancel_order"):
+            continue
+        assert type(tick) is int and 1<=tick<=END
+        trades=row["trades"]
+        assert isinstance(trades,(tuple,list))
+        accepted=row["accepted"]
+        assert type(accepted) is bool
+        for tr in trades:
+            entrant_party_fills+=int(tr["buyer_id"]==ENTRANT or tr["seller_id"]==ENTRANT)
+        if who==ENTRANT:
+            assert tick>HISTORY and (tick-HISTORY-1)%4==0 and kind=="submit_order"
+            assert accepted and len(trades)==1
+            entrant_actions+=1
+            continue
+        assert who in by_id
+        actor=by_id[who]
+        totals=history if tick<=HISTORY else formal
+        if kind=="submit_order":
+            totals["submitted"]+=1;totals["accepted"]+=int(accepted)
+        else:
+            totals["cancelled"]+=1;totals["cancelled_accepted"]+=int(accepted)
+        totals["rejected"]+=int(not accepted);totals["fills_on_actions"]+=len(trades)
+        if not accepted:
+            response=row["response"]
+            rejection[(("history" if tick<=HISTORY else "formal"),actor.role,str(response.get("error_code")))]+=1
+        if kind!="submit_order" or actor.role=="maker":
+            continue
+        request=row["payload"]
+        q,price,side=request["quantity"],request["price_ticks"],request["side"]
+        assert type(q) is int and 1<=q<=2**31-1 and type(price) is int and price>0
+        assert request["instrument_id"]==actor.symbol and side in ("buy","sell")
+        if tick<=HISTORY:
+            assert q<=actor.lots*lots[actor.symbol]
+            continue
+        mark=formal_public_prices[tick][actor.symbol]
+        budget=min(actor.initial_cash_minor,actor.initial_quantity*mark)*intensities[who]//10000
+        notional=q*price
+        required=notional+notional*plan.config.fee_bps//10000 if side=="buy" else notional
+        assert required<=budget,(actor.role,tick,q,price,required,budget)
+        a=actual[actor.role]
+        a["emitted_intents"]+=1;a["emitted_quantity"]+=q;a["emitted_notional"]+=notional
+        a["emitted_"+side]+=1
+        past_fixed_exceeds+=int(q>actor.lots*lots[actor.symbol])
+    keys=("submitted","accepted","cancelled","cancelled_accepted","rejected","fills_on_actions")
+    for k in keys:
+        assert history[k]==history_report["background_counts"][k],(k,history,history_report["background_counts"])
+        assert formal[k]==formal_counts[k],(k,formal,formal_counts)
+    assert entrant_actions==12 and entrant_party_fills==12
+    for role,n in role_counts.items():
+        a=sizing[role]
+        assert a["windows"]==n*FORMAL and a.get("original_intents",0)+a.get("original_no_intent",0)==a["windows"]
+        assert a.get("emitted_intents",0)+a.get("sizing_skips",0)==a.get("original_intents",0)
+        for key in ("emitted_intents","emitted_quantity","emitted_notional","emitted_buy","emitted_sell"):
+            assert actual[role][key]==a.get(key,0),(role,key,actual[role],a)
+    assert past_fixed_exceeds>0,"role sizing was not binding on any actual submitted quantity"
+    return {
+        "history_counts":{k:history[k] for k in keys},
+        "formal_counts":{k:formal[k] for k in keys},
+        "formal_role_order_totals":{role:dict(actual[role]) for role in sorted(role_counts)},
+        "formal_actual_nonmaker_orders_above_old_fixed_lots":past_fixed_exceeds,
+        "background_rejections":[[*k,v] for k,v in sorted(rejection.items())],
+        "entrant_actions":entrant_actions,"entrant_party_fills":entrant_party_fills,
+    }
+
+def run(output):
+    started=time.perf_counter()
+    root=Path(output).resolve()
+    root.mkdir() # no overwrite/reuse; one attempt
+    fixture=Path(plan_module.__file__).resolve().parent/"fixtures/exam_stimulus_known_demo.json"
+    plan=plan_module.Plan("v2-scripted",fixture,role_sizing=plan_module.ROLE_SIZING,
+                         momentum_anchor=plan_module.MOMENTUM_ANCHOR,actor_refresh=plan_module.ACTOR_REFRESH)
+    assert plan.commitment==KNOWN_ACTOR_REFRESH_PLAN==PLAN_SHA
+    assert plan.config.seed==314159265 and plan.config.firms==20 and plan.config.background_traders==100
+    assert plan.config.history_days==120 and plan.config.trading_days==30 and plan.config.windows_per_day==24
+    assert plan.identity["actor_refresh"]["history_activation_logical_tick"]==1
+    assert plan.identity["actor_refresh"]["fee_policy"]=="per-fill-floor-v1"
+    world=plan.world()
+    assert type(world) is NetworkWorld
+    root.joinpath("private-plan.json").write_bytes(canonical(plan.identity)+b"\n")
+    network_hash=write_network_ledger(world,root/"private-network-ledger.jsonl")
+    specs=_specs(world,"continuous-v1")
+    roster=build_roster(specs,100,plan.config.seed,liquidity_profile="notional-v1",
+                       listed_shares={f.symbol:f.shares for f in world.firms},
+                       background_role_allocation_policy="seeded-stratified-v1")
+    refresh_roster=tuple(composed.BackgroundTrader(**asdict(a)) for a in roster)
+    manifest=_init_manifest(world,liquidity_profile="notional-v1",history_mode="continuous-v1",
+                            background_role_allocation_policy="seeded-stratified-v1")
+    assert manifest.run_id==RUN_ID and manifest.duration_ticks==841 and len(manifest.participants)==101
+    assert len(roster)==100 and len(specs)==20
+    root.joinpath("market-manifest.json").write_bytes(canonical(manifest.model_dump(mode="json"))+b"\n")
+    db=root/"partial.sqlite3"
+    init=initialize_v10(db,manifest,engine="v14-lab",codec="zstd-19")
+    assert init["version"]==14 and init["verified"] is True
+    tokens=init["participant_tokens"]
+    budget=TrialBudget(wall_seconds=1200)
+    def check_budget():
+        _check_budget(root,started,budget)
+    industry={f.symbol:f.industry for f in world.firms}
+    sentiment=PublicSentiment(24)
+    anchors=[]; sizing={}; formal_counts=Counter(); buyer_trace=[]
+    with open_hybrid_manager(db) as m:
+        st=m._store
+        assert st is not None
+        assert st._connection.execute("PRAGMA user_version").fetchone()[0]==14
+        assert st._connection.execute("PRAGMA journal_mode").fetchone()[0]=="delete"
+        assert st._connection.execute("PRAGMA synchronous").fetchone()[0]==2
+        principals={a.participant_id:m.authenticate(RUN_ID,tokens[a.participant_id]) for a in roster}
+        entrant=m.authenticate(RUN_ID,tokens[ENTRANT])
+        run=m.get_run(RUN_ID)
+        backend={
+            "ledger":type(run._market._exchange._ledger).__name__,
+            "book":type(run._market._exchange._books["F01"]).__name__,
+        }
+        bars,history_report=execute_continuous_history(
+            m,manifest,ENTRANT,world.history,roster,principals,
+            maker_policy="inventory-v1",maker_quote_anchor_policy="reference-on-untraded-v1",
+            willingness_policy="bounded-willingness-v1",group_traders=16,
+            sentiment=sentiment,industries=industry,enable_public_sentiment=True,
+            background_role_allocation_policy="seeded-stratified-v1",check_budget=check_budget,
+            actor_refresh_policy=plan_module.ACTOR_REFRESH,
+        )
+        assert run.current_tick==HISTORY and run.status is RunStatus.RUNNING
+        assert history_report["actor_refresh_policy"]==plan_module.ACTOR_REFRESH
+        assert history_report["boundary_head_sequence"]==st.timeline_head_sequence(RUN_ID)
+        history_actor=verify_actor_refresh_order(st,RUN_ID,roster,plan.config.seed,HISTORY)
+        assert history_actor["durable_background_submissions"]==history_report["background_counts"]["submitted"]
+        root.joinpath("history-bars.json").write_bytes(canonical(bars)+b"\n")
+        print("history",json.dumps({"history":history_report,"actor":history_actor,"backend":backend},sort_keys=True),flush=True)
+        # Do not write another checkpoint marker at tick120: the exact
+        # verified prefix head has already been recorded by the history helper.
+        for w in range(1,FORMAL+1):
+            check_budget()
+            tick=HISTORY+w
+            assert not st._connection.in_transaction
+            if (w-1)%24==0:
+                captured=composed.capture_prior_traded_closes(m,RUN_ID,tick-1)
+                mapping={s:asdict(v) for s,v in captured.items()}
+                anchors.append({"market_window":w,"boundary":tick-1,"mapping":mapping,"sha256":digest(mapping)})
+            m.advance_run(RUN_ID,tick)
+            public=plan.public(world,w)
+            sent=dict(sentiment.update(public))
+            bg=composed.execute_background_window(
+                m,RUN_ID,refresh_roster,principals,dict(public.reference_ticks),plan.config.seed,tick,
+                sentiments={s:sent[i] for s,i in industry.items()},
+                role_sizing_policy=plan_module.ROLE_SIZING,role_sizing_audit=sizing,
+                momentum_anchor_policy=plan_module.MOMENTUM_ANCHOR,momentum_anchors=captured,
+                formal_tick_offset=HISTORY,windows_per_day=24,actor_refresh_policy=plan_module.ACTOR_REFRESH,
+                **KW,
+            )
+            formal_counts.update(asdict(bg))
+            if (w-1)%4==0:
+                ask=run.snapshot("F01").best_ask
+                assert ask is not None,"no actual F01 offer at decision window"
+                result=m.submit_order(entrant,f"short-actor-compose:{w}",f"entrant:short-actor-compose-{w}",
+                                      "F01",Side.BUY,ask[0],1)
+                assert result.accepted and len(result.trades)==1,result
+                buyer_trace.append({"w":w,"tick":tick,"price":result.trades[0].price_ticks,
+                                    "quantity":result.trades[0].quantity})
+        assert run.current_tick==END and run.status is RunStatus.RUNNING and run.config.duration_ticks==841
+        assert len(buyer_trace)==12 and sum(e["quantity"] for e in buyer_trace)==12
+        assert run.account(ENTRANT).positions.get("F01")==12 and not run.account(ENTRANT).reserved_cash_minor
+        assert not st._connection.in_transaction
+        final=stream_state_fingerprint(run,include_journal=True)
+        final_public=asdict(m.observation(entrant))
+        final_head=m.checkpoint_run(RUN_ID)
+        assert st.verify_hash_chain(RUN_ID) and st.timeline_head_sequence(RUN_ID)==final_head
+    sealed=seal_hybrid_hot(db,RUN_ID,through_sequence=final_head,codec="zstd-19")
+    assert sealed.get("verified") is True,sealed
+    db_sha=sha(db)
+    with closing(_HybridReadStore(db)) as st:
+        assert st._connection.execute("PRAGMA user_version").fetchone()[0]==14
+        assert st.verify_hash_chain(RUN_ID) and st.timeline_head_sequence(RUN_ID)==final_head
+        recovered=RunManager(st).get_run(RUN_ID)
+        assert recovered.status is RunStatus.RUNNING and recovered.current_tick==END
+        assert recovered.config.duration_ticks==841
+        assert stream_state_fingerprint(recovered,include_journal=True)==final
+        assert recovered.account(ENTRANT).cash_minor==final_public["account"]["cash_minor"]
+        verify_continuous_history(st,manifest,ENTRANT,history_report)
+        actual_actor=verify_actor_refresh_order(st,RUN_ID,roster,plan.config.seed,END)
+        assert actual_actor["durable_background_submissions"]==(
+            history_report["background_counts"]["submitted"]+formal_counts["submitted"]
+        )
+        assert len(anchors)==2
+        verified_anchors=verify_anchor_rows(st,RUN_ID,set(industry),anchors)
+        assert verified_anchors==[120,144]
+        actual_sizes=verify_size_and_counts(st,plan,world,roster,specs,history_report,formal_counts,sizing)
+    assert sha(db)==db_sha,"read-only verification changed DB"
+    regenerated_hash,regenerated=verify_network_ledger(world,root/"private-network-ledger.jsonl")
+    assert regenerated_hash==network_hash and regenerated==world
+    summary={
+        "version":"partial-actor-refresh-engine-composition-v1",
+        "plan_commitment":plan.commitment,"platform":platform.platform(),"python":sys.version,
+        "backend":backend,"status":"running-prefix-verified","duration_ticks":841,"actual_tick":END,
+        "history_days":HISTORY,"formal_market_windows":FORMAL,"formal_decisions":len(buyer_trace),
+        "http_exercised":False,"terminal_exercised":False,"physical_D5_branch_exercised":False,
+        "full_quote_tape_audit_exercised":False,"complete_product_session":False,
+        "rank_eligible":False,"score_eligible":False,"source_admission_verified":True,
+        "committed_transport_capabilities_not_exercised":plan.identity["actor_refresh"]["transport"],
+        "network_ledger_sha256":network_hash,"manifest_sha256":sha(root/"market-manifest.json"),
+        "history":history_report,"history_actor":history_actor,"actual_actor":actual_actor,
+        "anchor_boundaries":verified_anchors,"anchor_digests":[a["sha256"] for a in anchors],
+        "sizing_audit":sizing,"actual_sizes":actual_sizes,"buyer_trace":buyer_trace,
+        "entrant_cash_minor":recovered.account(ENTRANT).cash_minor,
+        "entrant_positions":recovered.account(ENTRANT).positions,
+        "state_fingerprint":final,"head_sequence":final_head,"recovery_verified":True,
+        "db_sha256":db_sha,"db_bytes":db.stat().st_size,"wall_seconds":time.perf_counter()-started,
+    }
+    root.joinpath("safe-summary.json").write_bytes(canonical(summary)+b"\n")
+    print("partial_gate",json.dumps(summary,sort_keys=True),flush=True)
+
+if __name__=="__main__":
+    if len(sys.argv)!=2:
+        raise SystemExit("provide a new output directory")
+    run(sys.argv[1])
