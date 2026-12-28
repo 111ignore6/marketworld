@@ -1,0 +1,34 @@
+name: Native preview owner ACL fields and candidate (no market)
+on:
+  push:
+    branches: [evidence/bound-stage12-preview-acl-field-one-v1]
+jobs:
+  acl-only:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - name: Actual disposable ACL field evidence and explicit candidate
+        shell: pwsh
+        run: |
+          $p="docs/research/bound-stage12-preview-acl-field-v2/probe_acl_fields.py"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$env:RUNNER_TEMP\acl-field-probe.zip" "76c8f0026e3c1a382bb6974cc8ce9844879b1389" $p
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$env:RUNNER_TEMP\acl-field-probe.zip" "$env:RUNNER_TEMP\acl-field-probe"
+          $probe="$env:RUNNER_TEMP\acl-field-probe\$p"
+          if ((Get-FileHash $probe -Algorithm SHA256).Hash.ToLowerInvariant() -ne "e8eaa806fe2fa0f3e7754649488cfc967b910025e404d9c5dba3bb0dc15e4578") {throw "exact field probe differs"}
+          $python=(Get-Command python.exe).Source
+          $env:PATH="$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          & $python -I -B $probe "$env:RUNNER_TEMP\acl field owner diagnostic" "$env:RUNNER_TEMP\safe-acl-field-diagnostic.json"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-preview-acl-field-diagnostic-safe
+          path: ${{ runner.temp }}/safe-acl-field-diagnostic.json
+          if-no-files-found: warn
