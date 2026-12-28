@@ -1,0 +1,10 @@
+{
+  "uvloop_present": "0.24.0",
+  "first_http": 200,
+  "operator_window": 401,
+  "entrant_operator": 401,
+  "rehearsal_no_ack": 400,
+  "slow_header_seconds": 6.002,
+  "contract_recovered": 200,
+  "intentional_disposable_abort_before_market_completion": true
+}
