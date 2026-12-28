@@ -292,3 +292,16 @@ V2生成器网格检查2公开种子×5场景：24窗与6窗同日实体账本/�
 普通Windows wheel seed-plan raw LF问题另行[PR58](https://github.com/111ignore6/marketworld/pull/58) `9a884d146b20864b2663808f6ad409b2022a97dc`仅fixture文本属性、市场源码未改；真实[52315554545](https://github.com/111ignore6/marketworld/actions/runs/52315554545)新安装无override原计划exact raw 2f6…、contract200/history200 120/2400，在ready之前有意停止。PR57/58[完整独立原生安全ZIP证据](https://github.com/111ignore6/marketworld/blob/evidence/postdelivery-two-entrant-experience-v1/docs/research/postdelivery-two-entrant-experience/DEPTH-NATIVE-PROOF.md) archive4436b2452ebdced3aae5c6e12e045af9ec124e64，原失败保留；原便携包本来无此CRLF问题未改。版本分离，无默认推广。
 
 用户22:32已收到90场实际完成、原因及仍需完整候选验证的明确进展；科研验收未宣告结束。
+
+
+## 23:00 市场有效性专项结论
+
+按22:14用户明确要求的可靠性/合理性，不以单一结果或性能当验收，本阶段额外150真实实验分支（42完整、108有意短，不是150独立种子）完成，见[中文专项报告](MARKET-VALIDITY-20261228.md)。此前双独立首次使用及原生产品烟测另计。所有各自限定范围的真实成交、账本/回放核验完成，仍不代表真实市场外部校准或正式模型排行榜。
+
+持续需求[24分支归档](https://github.com/111ignore6/marketworld/tree/evidence/sustained-orderflow-v1/docs/research/sustained-orderflow-v1) exact3b50561cae9e02cfe14a60871febf440bffd1173，4新seed809/907/1009/1103×baseline/ladder×hold/one-shot/五次staggered，真实24tick；两种子同量完全成交，另外两在第5窗口后固定限价连hold对照卖价也超出，实际accept无成交/cancel且资金释放；在完全成交的两seed中分批不保证持久价格差，短期供求恢复正常，勿强迫盈亏。多档短42/42归档exact83a2ccbf18a9cb40315966cb28519af058fb565c（[证据](https://github.com/111ignore6/marketworld/tree/evidence/maker-ladder-research-v1/docs/research/maker-ladder-research-v1)）。
+
+[多档全程12/12](https://github.com/111ignore6/marketworld/blob/evidence/postdelivery-ladder-matrix-v1/docs/research/postdelivery-ladder-matrix-v1/FINDINGS.md) exact5dc37be97133dbe2e09dbc1e4b1287e4f849afba，研究已冻结candidate、same四seed×三客户端，实际720/180及2160请求/成交/现金/ACK replay，各组基线候选120history/720world/实体账本相同。A四seed资金、成交费、风险和市场价量完全相同；B平均净收益.0172255→.0879835%，换手531.30→430.49%、费用265503.5→215098、最大回撤.29338→.22771%，仍1负；现金0。36组公告后价格变动完全一致。短研究真实跨价位滑价/深度改善，不是全程价格发现增强，禁止默认转正。最终安全matrix SHA4351e2d5d612b5791068a987807322cf77bb94c9dac98e3f79d32cdd6a2d44a3，paired SHAa8ea4a02c6aab83c43e6688a24113b3316fb72fdfa7886ab5960a0e1b645e26d，独立证据完整保留。
+
+[非maker规模24分支](https://github.com/111ignore6/marketworld/tree/evidence/nonmaker-participation-sensitivity-v1/docs/research/nonmaker-participation-sensitivity-v1) exactf0694b3b952785a872156944d0838cc884ba0835，预冻结driver33583731…，4新seed1201/1301/1409/1511×1/4/16非maker lots only×hold/full，真实共同前史及原单层/anchor/有限资金持仓，不改变报价算法。背景实际成交量中位1188→4746→18852、参赛者占比89.68→68.49→35.29%。×16 14 noise SELL不足持仓拒单，2seed7个事件hold/full镜像复现；不是撮合失效，是有限库存，不能强行成交。价差/持续影响未明显改善。后续候选应以角色、资金、库存、交易意愿与异质性设量，而非固定放大默认。
+
+[PR59可选多档](https://github.com/111ignore6/marketworld/pull/59) exact96977ee9d42b6f4659bc18f177b0ddd49ba8bbd5 parentPR58，`--market-shape maker-ladder-v1`仅V2-scripted, new shape commitment5a590c1f…，默认旧Plan哈希不变，真实前史仍原baseline、候选从正式tick121激活，candidate source e1c12884…未修改。真Windows [52318279200](https://github.com/111ignore6/marketworld/actions/runs/52318279200) 原装wheel两profile13市场边界及真实1股成交@5267、same120历史和世界、早期terminal/ACK409，故意短停；artifact18057834356 SHA cd563c20f392b36d8de3c463a86388800a12c9b5d65f02ce4cabcc0d4afa000c CRC verified，[原生独立档案](https://github.com/111ignore6/marketworld/tree/evidence/paced-maker-ladder-optin-native-v1/docs/research/paced-maker-ladder-native-proof) exacte66d4443a30ed4ba5305fedcb7de47578e07ea3b。本PR仅独立研究选择，不改主分支/现有ZIP/前端，不声称新原生完整720或真实1小时，当前阶段市场内部机制验收基本有效但正式模型盲测与外部校准仍另行。
