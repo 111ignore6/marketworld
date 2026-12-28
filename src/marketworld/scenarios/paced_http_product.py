@@ -30,7 +30,9 @@ class ProductPacedSessionBridge(AcceleratedHTTPBridge):
         plan_commitment: str,
         *,
         aggregate_top_depth: bool = False,
+        market_shape: dict[str, Any] | None = None,
     ) -> None:
+        self.market_shape = market_shape
         self.aggregate_top_depth = aggregate_top_depth
         self.depth_feed: list[dict[str, Any]] = []
         self.history_view: dict[str, Any] | None = None
@@ -192,6 +194,7 @@ class ProductPacedSessionBridge(AcceleratedHTTPBridge):
                 "clock_mode": "accelerated-no-real-window-wait",
                 "model": self.model_label,
                 "plan_commitment": self.plan_commitment,
+                **({"market_shape": self.market_shape} if self.market_shape is not None else {}),
                 "decision_schema": EconomicDecision.model_json_schema(),
                 "new_submit_order_id_policy": (
                     "unique across session and within each batch; "

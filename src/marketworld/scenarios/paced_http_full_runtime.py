@@ -41,7 +41,7 @@ from marketworld.scenarios.network_world import (
     verify_network_ledger,
     write_network_ledger,
 )
-from marketworld.scenarios.paced_http_full_plan import SEED, Plan
+from marketworld.scenarios.paced_http_full_plan import LADDER_SHAPE, SEED, Plan
 from marketworld.scenarios.paced_http_full_research import (
     DECISIONS,
     WINDOWS,
@@ -76,13 +76,14 @@ def run_session(
     expected_plan_sha: str,
     *,
     aggregate_top_depth: bool = False,
+    market_shape: str | None = None,
 ) -> dict[str, Any]:
     """Trusted operator engine; never executes a user-supplied entrant program."""
     root = output.resolve()
     root.mkdir()
     db = root / "full.sqlite3"
     started = time.perf_counter()
-    plan = Plan(profile, source_plan)
+    plan = Plan(profile, source_plan, market_shape=market_shape)
     require(
         plan.commitment == expected_plan_sha,
         "actual plan differs from external commitment",
@@ -114,10 +115,21 @@ def run_session(
         listed_shares={f.symbol: f.shares for f in world.firms},
         background_role_allocation_policy=ROLE,
     )
+    ladder_roster: tuple[Any, ...] = ()
+    if market_shape == LADDER_SHAPE:
+        from marketworld.scenarios.background_market_ladder_research import (
+            BackgroundTrader as LadderBackgroundTrader,
+        )
+
+        ladder_roster = tuple(LadderBackgroundTrader(**asdict(trader)) for trader in roster)
     sentiment = PublicSentiment(24)
     industry = {f.symbol: f.industry for f in world.firms}
     bridge = ProductPacedSessionBridge(
-        root, plan.model, plan.commitment, aggregate_top_depth=aggregate_top_depth
+        root,
+        plan.model,
+        plan.commitment,
+        aggregate_top_depth=aggregate_top_depth,
+        market_shape=plan.identity.get("market_shape"),
     )
     depth_capture_ns: list[int] = []
     bridge.company_profiles = [
@@ -143,6 +155,7 @@ def run_session(
                     "entrant_token": bridge.token,
                     "mode": "http-paced-accelerated-research",
                     "profile": profile,
+                    **({"market_shape": plan.identity["market_shape"]} if market_shape else {}),
                     "version": PRODUCT_VERSION,
                     "plan_commitment": plan.commitment,
                     "ranking_eligible": False,
@@ -203,20 +216,40 @@ def run_session(
                     manager.advance_run(RUN_ID, tick)
                     public = plan.public(world, w)
                     sent = dict(sentiment.update(public))
-                    bg = execute_background_window(
-                        manager,
-                        RUN_ID,
-                        roster,
-                        actors,
-                        dict(public.reference_ticks),
-                        cfg.seed,
-                        tick,
-                        group_traders=16,
-                        sentiments={s: sent[i] for s, i in industry.items()},
-                        maker_policy="inventory-v1",
-                        maker_quote_anchor_policy="reference-on-untraded-v1",
-                        willingness_policy="bounded-willingness-v1",
-                    )
+                    if market_shape == LADDER_SHAPE:
+                        from marketworld.scenarios.background_market_ladder_research import (
+                            execute_background_window as ladder_window,
+                        )
+
+                        bg: Any = ladder_window(
+                            manager,
+                            RUN_ID,
+                            ladder_roster,
+                            actors,
+                            dict(public.reference_ticks),
+                            cfg.seed,
+                            tick,
+                            group_traders=16,
+                            sentiments={s: sent[i] for s, i in industry.items()},
+                            maker_policy="inventory-ladder-research-v1",
+                            maker_quote_anchor_policy="reference-on-untraded-v1",
+                            willingness_policy="bounded-willingness-v1",
+                        )
+                    else:
+                        bg = execute_background_window(
+                            manager,
+                            RUN_ID,
+                            roster,
+                            actors,
+                            dict(public.reference_ticks),
+                            cfg.seed,
+                            tick,
+                            group_traders=16,
+                            sentiments={s: sent[i] for s, i in industry.items()},
+                            maker_policy="inventory-v1",
+                            maker_quote_anchor_policy="reference-on-untraded-v1",
+                            willingness_policy="bounded-willingness-v1",
+                        )
                     obs = manager.observation(entrant)
                     quotes = [asdict(q) for q in obs.instruments]
                     row = {
@@ -591,6 +624,7 @@ def run_session(
         }
     evidence = {
         **depth_summary,
+        **({"market_shape": plan.identity["market_shape"]} if market_shape else {}),
         "version": PRODUCT_VERSION,
         "research_only": True,
         "score_eligible": False,
@@ -635,6 +669,7 @@ def run_session(
     (root / "full-evidence.json").write_bytes(canonical(evidence) + b"\n")
     public_result = {
         **depth_summary,
+        **({"market_shape": plan.identity["market_shape"]} if market_shape else {}),
         "version": PRODUCT_VERSION,
         "profile": profile,
         "model": plan.model,
@@ -677,6 +712,8 @@ def source_attestation() -> dict[str, Any]:
     return {"module_sha256": hashes, "commitment": digest(hashes)}
 
 
+KNOWN_LADDER_PLAN = "5a590c1f15997706f7c3fde14a66f46dc6c782dc0723c5e0fca895bf0ba731ec"
+
 KNOWN_PLANS = {
     "v1": "bca0315b1f11eeb2bf897ca387af997a1fa2fa0b7e7d8a88afe2762bb341d1fc",
     "v2-scripted": "827c61370b98c1362558f906163ceba639620372bcd3445f751d7b900fd22ff4",
@@ -701,8 +738,15 @@ def main(argv: Sequence[str] | None = None) -> None:
         action="store_true",
         help="opt-in gross top-price depth sidecar",
     )
+    p.add_argument(
+        "--market-shape",
+        choices=(LADDER_SHAPE,),
+        help="explicit research-only ladder shape; v2-scripted only",
+    )
     a = p.parse_args(argv)
-    expected = KNOWN_PLANS[a.profile]
+    if a.market_shape is not None and a.profile != "v2-scripted":
+        p.error("maker-ladder-v1 requires v2-scripted")
+    expected = KNOWN_LADDER_PLAN if a.market_shape else KNOWN_PLANS[a.profile]
     if a.expected_plan_sha is not None and a.expected_plan_sha != expected:
         p.error("expected plan does not match installed known engineering edition")
     result = run_session(
@@ -711,6 +755,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         a.source_plan,
         expected,
         aggregate_top_depth=a.aggregate_top_depth,
+        market_shape=a.market_shape,
     )
     print(
         json.dumps(

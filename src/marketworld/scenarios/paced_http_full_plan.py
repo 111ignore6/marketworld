@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, replace
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -25,12 +26,21 @@ PLAN_SHA = "2f6d211acd96bdb3643d51b59734061c552ac0a53025ad5d4d0f7f4137e918f5"
 SEED = 314159265
 V1 = "economic-world-v1"
 V2 = "economic-network-accounting-v2"
+LADDER_SHAPE = "maker-ladder-v1"
+LADDER_SOURCE_SHA = "e1c12884b27299807e668ad33f649d1cda3d7de1000b3da960131658ee6235b7"
 
 
 class Plan:
-    def __init__(self, profile: str, path: Path) -> None:
+    def __init__(self, profile: str, path: Path, *, market_shape: str | None = None) -> None:
         if profile not in ("v1", "v2-scripted"):
             raise ValueError("invalid explicit profile")
+        if market_shape is not None and (market_shape != LADDER_SHAPE or profile != "v2-scripted"):
+            raise ValueError("only explicit maker-ladder-v1 on v2-scripted research is supported")
+        self.market_shape = market_shape
+        if market_shape is not None:
+            source = Path(__file__).resolve().parent / "background_market_ladder_research.py"
+            if sha256(source.read_bytes()).hexdigest() != LADDER_SOURCE_SHA:
+                raise ValueError("frozen ladder candidate source differs")
         self.profile = profile
         self.model = V1 if profile == "v1" else V2
         self.source = load_exam_plan(path, PLAN_SHA)
@@ -59,7 +69,7 @@ class Plan:
             raise ValueError(
                 "only predeclared zero-window physical release supported in this 24-grid version"
             )
-        self.identity = {
+        self.identity: dict[str, Any] = {
             "version": "marketworld-accelerated-24x6-engineering-plan-v1",
             "profile": profile,
             "model": self.model,
@@ -78,6 +88,16 @@ class Plan:
             "authorized_fact_origin_tick": 265 if self.grant else None,
             "ranking_eligible": False,
         }
+        if market_shape is not None:
+            self.identity["market_shape"] = {
+                "version": LADDER_SHAPE,
+                "history_maker_policy": "inventory-v1",
+                "formal_maker_policy": "inventory-ladder-research-v1",
+                "formal_activation_logical_tick": 121,
+                "candidate_source_sha256": LADDER_SOURCE_SHA,
+                "anchor_policy": "reference-on-untraded-v1",
+                "ranking_eligible": False,
+            }
         self.commitment = digest(self.identity)
 
     def world(self) -> EconomicWorld | NetworkWorld:
