@@ -1,0 +1,13 @@
+{
+  "version": "marketworld-held-child-probe-source-lock-v1",
+  "scope": "source-only; one harmless same-user native observation, no account/market",
+  "sha256": {
+    "held_child_probe.py": "56f8eaf48c2f1bf11aa1eb134090b286c892aa39e8de3005f7477464584b6587",
+    "observe_argv.py": "f0fd244acdbf4ee8638d868b243b0af583984dfcc306430ea5fc5951c1115d8e",
+    "native_launcher.py": "79cf68238b73be6f6e95dfca589a452ed059693f10fe6dac2726c903eda44317",
+    "native_windows_api.py": "6699ce42c9714999dc71b11b3528e88c7fb7a4dab455c735e06c7a372d31cdae"
+  },
+  "native_source_commit": "ba135b0bffa4a0f4ecb4deab8190641030a3b984",
+  "portable_archive_sha256": "6dac13115fa52c590053c74535f7e7a69414dc44048f5771c7d4fab73414026a",
+  "package_manifest_sha256": "69e6b2c2263fd6af1a3fe07134b1b6f83682b0c74e22499dd3374c18a211d1b6"
+}

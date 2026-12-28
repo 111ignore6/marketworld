@@ -1,0 +1,150 @@
+"""Single hosted same-user native command-line diagnostic, no market or account."""
+from __future__ import annotations
+import argparse, ctypes as C, hashlib, importlib.util, json, os, pathlib, shutil, sys, tempfile, time
+from ctypes import wintypes as W
+
+HERE=pathlib.Path(__file__).absolute().parent
+INTERPRETER_SHA="4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a"
+FIXTURE_TEXT='argument with space Ω and "quoted text" plus trailing slash \\'
+PROBE_VERSION="marketworld-held-handle-native-observation-fixture-v1"
+
+def digest(raw):
+    return hashlib.sha256(raw).hexdigest()
+def canonical(v):
+    return json.dumps(v,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode()
+def require(ok, text):
+    if not ok:raise ValueError(text)
+def save(path,value):
+    with path.open("xb") as f:
+        f.write(canonical(value)+b"\n");f.flush();os.fsync(f.fileno())
+def import_path(name,path):
+    spec=importlib.util.spec_from_file_location(name,path)
+    require(spec is not None and spec.loader is not None,"pinned module load failed")
+    mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod);return mod
+
+def worker():
+    # Independent direct self-read, no class60 or supervisor argv values.
+    require(sys.argv[1:]==["--worker",FIXTURE_TEXT],"unexpected worker arguments")
+    require(sys.flags.isolated and sys.dont_write_bytecode,"worker isolation flags")
+    kernel=C.WinDLL("kernel32",use_last_error=True)
+    get=kernel.GetCommandLineW;get.argtypes=[];get.restype=W.LPWSTR
+    raw=get();require(isinstance(raw,str) and raw and "\x00" not in raw,"self command line absent")
+    save(pathlib.Path.cwd()/"worker-marker.json",{
+        "pid":os.getpid(),"raw_utf8_sha256":digest(raw.encode("utf-8")),
+        "orig_argv_sha256":digest(canonical(sys.orig_argv)),
+        "isolated":bool(sys.flags.isolated),"dont_write_bytecode":bool(sys.dont_write_bytecode)})
+    return 0
+
+def amd64(handle):
+    kernel=C.WinDLL("kernel32",use_last_error=True)
+    f=kernel.IsWow64Process2;f.argtypes=[W.HANDLE,C.POINTER(W.USHORT),C.POINTER(W.USHORT)];f.restype=W.BOOL
+    p,n=W.USHORT(),W.USHORT()
+    if not f(handle,C.byref(p),C.byref(n)):raise C.WinError(C.get_last_error())
+    require(p.value==0 and n.value==0x8664,"native AMD64 required (emulated or other architecture rejected)")
+    return {"process_machine":p.value,"native_machine":n.value}
+
+def safe_error(exc):
+    value={"type":type(exc).__name__,"win32_error":getattr(exc,"winerror",None),"errno":getattr(exc,"errno",None)}
+    # Only our controlled invariant errors; do not publish arbitrary exception text.
+    if type(exc) is ValueError or type(exc).__name__ in ("ObservationRejected","FixtureInvariantError"):
+        value["invariant"]=str(exc)
+    return value
+
+def main(args):
+    out=pathlib.Path(os.path.abspath(args.output));proof={
+      "version":PROBE_VERSION,"status":"red","phase":"initial",
+      "scope":"one disposable hosted same-user harmless worker only; no temporary account, market, real plan, network or cross-user isolation proof",
+      "actual_exit_code":None,"job_active_processes":None,"workspace_removed":False}
+    root=pi=job=api=None
+    try:
+        require(os.name=="nt" and sys.version_info[:3]==(3,12,10) and sys.implementation.name=="cpython" and sys.flags.isolated and sys.dont_write_bytecode,"exact isolated CPython Windows required")
+        require(digest(pathlib.Path(sys.executable).read_bytes())==INTERPRETER_SHA,"supervisor interpreter hash differs")
+        source=pathlib.Path(args.native_source)
+        expected=json.loads(pathlib.Path(args.lock).read_bytes())
+        for path,want in ((HERE/pathlib.Path(__file__).name,expected["sha256"]["held_child_probe.py"]),(HERE/"observe_argv.py",expected["sha256"]["observe_argv.py"]),(source/"native_launcher.py",expected["sha256"]["native_launcher.py"]),(source/"native_windows_api.py",expected["sha256"]["native_windows_api.py"])):
+            require(len(want)==64 and all(c in "0123456789abcdef" for c in want) and digest(path.read_bytes())==want,"source lock mismatch")
+        api=import_path("native_fixture_api",source/"native_windows_api.py")
+        launcher=import_path("native_fixture_launcher",source/"native_launcher.py")
+        observer=import_path("held_observer",HERE/"observe_argv.py")
+        proof["supervisor_architecture"]=amd64(api.GetCurrentProcess())
+        owner=api.process_token_info(api.GetCurrentProcess())
+        root=pathlib.Path(tempfile.mkdtemp(prefix="mw-held-child-no-market-",dir=api.safe_path(args.fixture_parent,True)))
+        api.safe_path(root,True);(root/"runtime").mkdir()
+        proof["phase"]="runtime-verification"
+        proof["runtime"]=launcher.verified_runtime(args.portable_zip,root/"runtime")
+        python=api.safe_path(root/"runtime"/"python.exe",False)
+        require(api.file_sha(python)==INTERPRETER_SHA,"worker interpreter hash differs")
+        work=root/"fixture space Ω";work.mkdir()
+        script=work/"held_child_probe.py";shutil.copyfile(__file__,script)
+        require(api.file_sha(script)==expected["sha256"]["held_child_probe.py"],"worker script hash differs")
+        marker=work/"worker-marker.json";require(not marker.exists(),"worker marker unexpectedly exists")
+        # Deliberate argument quoting and Unicode for confined benign diagnostic.
+        argv=[str(python),"-I","-B",str(script),"--worker",FIXTURE_TEXT]
+        env=launcher.clean_env(work,python)
+        proof["phase"]="suspended-child-create"
+        job=api.create_job();pi=api.spawn(python,argv,work,env)
+        api.win(api.AssignJob(job,pi.hProcess))
+        require(api.in_job(pi.hProcess,job),"suspended assignment not observed")
+        proof["child_architecture"]=amd64(pi.hProcess)
+        ident=api.identity(pi.hProcess,pi.dwProcessId)
+        require(ident["pid"]==pi.dwProcessId and ident["creation_filetime_100ns"]>0 and ident["principal_sid_sha256"]==owner["sid_sha256"] and ident["token_integrity_rid"]==owner["token_integrity_rid"] and ident["token_is_elevated"]==owner["token_is_elevated"] and ident["interpreter_sha256"]==INTERPRETER_SHA and ident["image_path_sha256"]==api.path_sha(python),"actual child identity mismatch")
+        kernel=C.WinDLL("kernel32",use_last_error=True)
+        get_pid=kernel.GetProcessId;get_pid.argtypes=[W.HANDLE];get_pid.restype=W.DWORD
+        require(get_pid(pi.hProcess)==pi.dwProcessId,"actual process handle PID mismatch")
+        proof["child_identity"]={**ident,"job_assigned":True,"script_sha256":api.file_sha(script),"constructed_environment_keys":sorted(env),"working_directory_sha256":api.path_sha(work)}
+        require(api.exit_code(pi.hProcess)==259 and not marker.exists(),"child not suspended before read")
+        proof["phase"]="actual-held-command-line-query"
+        start=time.monotonic_ns();observed,rawsha=observer.observe_argv(pi.hProcess)
+        proof["query_elapsed_ns"]=time.monotonic_ns()-start
+        proof["observer_method"]=observer.METHOD
+        proof["raw_utf8_sha256"]=rawsha
+        proof["observed_argv_sha256"]=digest(canonical(observed))
+        require(observed==argv,"actual parsed command line differs")
+        wrong=list(argv);wrong[-1]+=" wrong"
+        try:require(observed==wrong,"deliberately incorrect expected argument rejected")
+        except ValueError:proof["wrong_expected_rejected"]=True
+        else:raise RuntimeError("wrong expected argument falsely accepted")
+        require(not marker.exists() and api.exit_code(pi.hProcess)==259,"worker marker present before resume")
+        proof["marker_absent_before_resume"]=True
+        proof["phase"]="harmless-worker-resume"
+        api.resume(pi)
+        proof["actual_exit_code"]=api.wait_exit(pi.hProcess,20)
+        require(proof["actual_exit_code"]==0,"actual harmless child exit nonzero")
+        require(marker.is_file() and marker.stat().st_size<=2048,"worker evidence absent or oversized")
+        worker_result=json.loads(marker.read_bytes())
+        require(worker_result=={"pid":ident["pid"],"raw_utf8_sha256":rawsha,"orig_argv_sha256":proof["observed_argv_sha256"],"isolated":True,"dont_write_bytecode":True},"independent worker command line/PID mismatch")
+        proof["worker_independent_observation"]=worker_result
+        proof["native_and_self_raw_equal"]=True;proof["native_and_self_argv_equal"]=True
+        accounting=api.accounting(job);proof["job_active_processes"]=accounting["active_processes"]
+        require(accounting["active_processes"]==0 and accounting["total_processes"]==1,"unexpected child job accounting")
+        proof["job_total_processes"]=accounting["total_processes"]
+        proof["status"]="green";proof["phase"]="observed-complete"
+    except BaseException as exc:proof["failure"]=safe_error(exc)
+    finally:
+        try:
+            if pi is not None:
+                if api.exit_code(pi.hProcess)==259:
+                    # Kill only the previously created job/process, even if assignment failed.
+                    if job is not None and api.in_job(pi.hProcess,job):api.win(api.TerminateJob(job,71))
+                    else:api.win(api.TerminateProcess(pi.hProcess,71))
+                proof["actual_exit_code"]=api.wait_exit(pi.hProcess,10)
+            if job is not None:proof["job_active_processes"]=api.accounting(job)["active_processes"]
+        except BaseException as exc:
+            proof["status"]="red";proof["cleanup_process_error"]=safe_error(exc)
+        finally:
+            if pi is not None:api.CloseHandle(pi.hThread);api.CloseHandle(pi.hProcess)
+            if job is not None:api.CloseHandle(job)
+        if root is not None:
+            try:
+                for base,dirs,files in os.walk(root,followlinks=False):
+                    for name in dirs+files:api.safe_path(pathlib.Path(base)/name)
+                shutil.rmtree(root);proof["workspace_removed"]=not root.exists()
+            except BaseException as exc:
+                proof["status"]="red";proof["cleanup_workspace_error"]=safe_error(exc)
+        save(out,proof)
+    return 0 if proof["status"]=="green" and proof["workspace_removed"] and proof["actual_exit_code"]==0 and proof["job_active_processes"]==0 else 1
+
+if __name__=="__main__":
+    if sys.argv[1:2]==["--worker"]:raise SystemExit(worker())
+    p=argparse.ArgumentParser();p.add_argument("--native-source",required=True);p.add_argument("--lock",required=True);p.add_argument("--portable-zip",required=True);p.add_argument("--fixture-parent",required=True);p.add_argument("--output",required=True)
+    raise SystemExit(main(p.parse_args()))
