@@ -1,0 +1,186 @@
+--- /dev/fd/63	2026-12-29 02:00:13.905348156 +0900
++++ /tmp/mw-nominal-physical-v1/marketworld/scenarios/network_world.py	2026-12-29 01:59:48.691913057 +0900
+@@ -100,6 +100,26 @@
+ 
+ 
+ @dataclass(frozen=True, slots=True)
++class _NominalPhysicalProjection(NetworkWorld):
++    """Explicit composed research profile; no legacy writer accepts this type."""
++    physical_shock: PhysicalShock | None = None
++
++    def ledger_chunks(self) -> Iterator[bytes]:
++        chunks = NetworkWorld.ledger_chunks(self)
++        header = json.loads(next(chunks))
++        header["version"] = NOMINAL_PHYSICAL_VERSION
++        header["research"] = {
++            "start_absolute_day": self.config.history_days,
++            "nominal_budget_rule": "existing-current-exogenous-units-times-genesis-goods-ask-v1",
++            "competitive_ask_enabled": True,
++            "physical_shock": asdict(self.physical_shock) if self.physical_shock else None,
++            "eligibility": "research-only-not-a-competitive-trial",
++        }
++        yield _canonical(header) + b"\n"
++        yield from chunks
++
++
++@dataclass(frozen=True, slots=True)
+ class _CompetitiveAskProjection(NetworkWorld):
+     """Explicit research-only goods repricing; ordinary ledger writer rejects type."""
+ 
+@@ -179,6 +199,7 @@
+ 
+ def _independent_nominal_budgets(
+     config: WorldConfig, firms: tuple[Firm, ...], specs: tuple[AccountedFirm, ...],
++    *, physical_shock: PhysicalShock | None = None,
+ ) -> dict[int, dict[str, int]]:
+     """Seed/day exogenous demand reconstruction, independent of market prices/ledger."""
+     events = _scenario_events(config.scenario)
+@@ -196,6 +217,11 @@
+                 if (not event.unverified and event.industry == f.industry
+                         and event.effective_day <= day < event.effective_day + event.duration_days):
+                     rate = rate * event.demand_bps // BPS
++            if physical_shock is not None and (
++                physical_shock.effective_day <= day < physical_shock.effective_day + physical_shock.duration_days
++                and physical_shock.target == (f.industry if physical_shock.target_kind == "industry" else f.symbol)
++            ):
++                rate = rate * physical_shock.demand_bps // BPS
+             noise = streams.stream(f"network-v2-demand-{f.symbol}").randint(9500, 10500)
+             units = f.base_demand * macro * rate * noise * share[f.industry] // (BPS**4)
+             row[f.symbol] = units * genesis[f.symbol]
+@@ -210,10 +236,18 @@
+     physical_shock: PhysicalShock | None = None,
+     competitive_ask_research: bool = False,
+     nominal_final_demand_research: bool = False,
++    nominal_physical_profile: str | None = None,
+ ) -> NetworkWorld:
+     """Internal distinct research primitives; no unstated mixed event schedule."""
++    if nominal_physical_profile is not None and (
++        nominal_physical_profile != NOMINAL_PHYSICAL_VERSION
++        or competitive_ask_research is not True or nominal_final_demand_research is not True
++        or service_schedule is not None or schedule_version != "fixed-engineering-v1"
++        or config.scenario != "normal"
++    ):
++        raise ValueError("invalid explicit nominal physical profile")
+     if (type(competitive_ask_research) is not bool or type(nominal_final_demand_research) is not bool) or ((competitive_ask_research or nominal_final_demand_research) and (
+-        service_schedule is not None or physical_shock is not None
++        service_schedule is not None or (physical_shock is not None and nominal_physical_profile is None)
+         or schedule_version != "fixed-engineering-v1"
+         or config.scenario not in ("normal", "transition")
+     )):
+@@ -233,7 +267,7 @@
+         physical_shock.validate(config, firms)
+     firm_service_schedule: dict[int, dict[str, int]] = {}
+     specs, opening, wallet = _genesis(config, firms)
+-    independent_budgets = (_independent_nominal_budgets(config, firms, specs)
++    independent_budgets = (_independent_nominal_budgets(config, firms, specs, physical_shock=physical_shock)
+                            if nominal_final_demand_research else {})
+     opening_accounts = {a.symbol: a for a in opening}
+     by_spec = {f.symbol: f for f in specs}
+@@ -418,14 +452,22 @@
+                 )
+             )
+         prior_macro = macro
++    if nominal_physical_profile is not None:
++        # Independent schedule derives from committed shock, not the recorded cap/rate.
++        independent_rates = _audit_nominal_physical_limits(config, firms, opening, tuple(truth), physical_shock)
++        if firm_service_schedule != independent_rates:
++            raise ValueError("live physical service schedule differs from independent schedule")
++        firm_service_schedule = independent_rates
+     summary = audit_accounted_days(
+         specs, opening, wallet, truth, service_schedule=service_schedule,
+         firm_service_schedule=firm_service_schedule,
+         competitive_ask_start_day=config.history_days if competitive_ask_research else None,
+         nominal_final_budget_schedule=independent_budgets if nominal_final_demand_research else None,
+     )
+-    if physical_shock is not None:
+-        world_type: type[NetworkWorld] = _PhysicalDirectorProjection
++    if nominal_physical_profile is not None:
++        world_type: type[NetworkWorld] = _NominalPhysicalProjection
++    elif physical_shock is not None:
++        world_type = _PhysicalDirectorProjection
+     else:
+         world_type = (_NominalDemandProjection if nominal_final_demand_research else
+                       _CompetitiveAskProjection if competitive_ask_research else
+@@ -442,8 +484,8 @@
+         tuple(trading),
+         summary,
+         schedule_version,
+-        **({"competitive_ask_enabled": competitive_ask_research}
+-           if nominal_final_demand_research else {}),
++        **({"physical_shock": physical_shock} if nominal_physical_profile is not None else
++           {"competitive_ask_enabled": competitive_ask_research} if nominal_final_demand_research else {}),
+     )
+ 
+ 
+@@ -578,3 +620,71 @@
+         if stream.read(1):
+             raise ValueError("network ledger contains unexpected trailing evidence")
+     return digest.hexdigest(), regenerated
++
++
++NOMINAL_PHYSICAL_VERSION: Final = "economic-network-accounting-v2-nominal-physical-v1-research"
++
++
++def _audit_nominal_physical_limits(
++    config: WorldConfig, firms: tuple[Firm, ...], opening: tuple[CompanyAccount, ...],
++    truth: tuple[AccountedDay, ...], shock: PhysicalShock | None,
++) -> dict[int, dict[str, int]]:
++    """Independent cap/service schedule from committed shock & reconciled opening stocks."""
++    if config.scenario != "normal" or len(truth) != config.history_days + config.trading_days:
++        raise ValueError("invalid nominal physical audit horizon")
++    stocks = {a.symbol: a.output.units for a in opening}
++    schedule = {}
++    for index, record in enumerate(truth):
++        day = index - config.history_days
++        rates = {}
++        expected_limits = {}
++        for f in firms:
++            active = shock is not None and (
++                shock.effective_day <= day < shock.effective_day + shock.duration_days
++                and shock.target == (f.industry if shock.target_kind == "industry" else f.symbol)
++            )
++            multiplier = shock.capacity_bps if shock is not None and active else BPS
++            if shock is not None and active:
++                rates[f.symbol] = shock.service_bps
++            expected_limits[f.symbol] = min(f.capacity * multiplier // BPS, max(0, 2*f.capacity - stocks[f.symbol]))
++        if record.day != index or dict(record.capacity_limits) != expected_limits:
++            raise ValueError("nominal physical capacity schedule differs")
++        if rates:
++            schedule[index] = rates
++        stocks = {r.symbol: r.closing.output.units for r in record.flows}
++    return schedule
++
++
++def generate_nominal_physical_world(
++    config: WorldConfig, *, physical_shock: PhysicalShock | None = None,
++) -> NetworkWorld:
++    return _generate_network_world(
++        config, physical_shock=physical_shock, competitive_ask_research=True,
++        nominal_final_demand_research=True, nominal_physical_profile=NOMINAL_PHYSICAL_VERSION,
++    )
++
++
++def write_nominal_physical_ledger(world: NetworkWorld, path: Path) -> str:
++    if type(world) is not _NominalPhysicalProjection:
++        raise ValueError("nominal physical ledger requires exact composed profile")
++    digest = sha256()
++    with path.open("xb") as stream:
++        for chunk in world.ledger_chunks():
++            stream.write(chunk)
++            digest.update(chunk)
++    return digest.hexdigest()
++
++
++def verify_nominal_physical_ledger(
++    config: WorldConfig, path: Path, *, physical_shock: PhysicalShock | None = None,
++) -> tuple[str, NetworkWorld]:
++    regenerated = generate_nominal_physical_world(config, physical_shock=physical_shock)
++    digest = sha256()
++    with path.open("rb") as stream:
++        for expected in regenerated.ledger_chunks():
++            if stream.readline(MAX_LEDGER_LINE + 1) != expected:
++                raise ValueError("retained nominal physical ledger differs")
++            digest.update(expected)
++        if stream.read(1):
++            raise ValueError("unexpected trailing nominal physical ledger")
++    return digest.hexdigest(), regenerated
