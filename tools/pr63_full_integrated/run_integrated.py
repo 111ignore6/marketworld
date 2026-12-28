@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import subprocess
 import sys
 import time
@@ -98,7 +99,12 @@ try:
     checkpoint.update(stage="actual-host-client-complete",success=True,operator_receipt_sha256=sha(root/"operator-receipt.json"),trace_sha256=receipt["trace_sha256"])
     write(safe,checkpoint);print(json.dumps(checkpoint,sort_keys=True),flush=True)
 except Exception as exc:
-    checkpoint["error"]=str(exc).replace(token if 'token' in locals() and token else "NO_TOKEN_PLACEHOLDER","<redacted>").replace(url if 'url' in locals() and url else "NO_URL_PLACEHOLDER","<redacted>")[:350]
+    checkpoint["error_type"]=type(exc).__name__
+    message=str(exc)
+    if re.fullmatch(r"(?:independent client|operator host) exited -?\d+",message):
+        checkpoint["error"]=message
+    else:
+        checkpoint["error_sha256"]=hashlib.sha256(message.encode()).hexdigest()
     trace=root/"client.jsonl"
     if trace.exists():
         checkpoint["trace_sha256"]=sha(trace)
@@ -130,7 +136,11 @@ except Exception as exc:
         p=root/name
         if p.exists():
             lines=p.read_text(encoding="utf8",errors="replace").splitlines()
-            # Last exception text only, no raw packet/log, redact credentials.
+            checkpoint[name+"_sha256"]=sha(p)
+            # Never publish arbitrary exception text: it may quote a private packet.
             if lines:
-                checkpoint[name+"_tail"]=lines[-1].replace(token if 'token' in locals() and token else "NO_TOKEN_PLACEHOLDER","<redacted>").replace(url if 'url' in locals() and url else "NO_URL_PLACEHOLDER","<redacted>")[:250]
-    write(safe,checkpoint);print(json.dumps(checkpoint,sort_keys=True),flush=True);raise
+                exception_name=re.match(r"([A-Za-z_][A-Za-z0-9_.]*):",lines[-1])
+                winerror=re.search(r"\[WinError (\d+)\]",lines[-1])
+                if exception_name:checkpoint[name+"_type"]=exception_name.group(1)
+                if winerror:checkpoint[name+"_winerror"]=int(winerror.group(1))
+    write(safe,checkpoint);print(json.dumps(checkpoint,sort_keys=True),flush=True);raise SystemExit(1) from None
