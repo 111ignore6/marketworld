@@ -1,0 +1,11 @@
+{
+  "client.stderr_tail": "urllib.error.URLError: <urlopen error [WinError 10048] Only one usage of each socket address (protocol/network address/port) is normally permitted>",
+  "error": "independent client exited 1",
+  "last_kind": "decision",
+  "last_round": 180,
+  "precommit_sha256": "e6c8527e98782230eb5e7ea331d0486a15f9bb57fd1f72da1af685b203ef363d",
+  "stage": "entrant-started",
+  "success": false,
+  "trace_rows": 183,
+  "trace_sha256": "a8a93639921e9525d37fa81fc68a70fe71fa6923168a3fedb0cfd8da42102e86"
+}
