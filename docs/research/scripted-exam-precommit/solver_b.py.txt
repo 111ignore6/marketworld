@@ -1,0 +1,301 @@
+"""Independent cautious reference-value/diversification entrant for the public HTTP contract.
+
+Only the supplied loopback URL, approved edition digest, expected protocol version,
+and entrant-scoped environment bearer are inputs. It neither imports MarketWorld nor
+reads a host checkout, policy seed, plan, operator evidence, or another entrant's data.
+The 180-round known-seed demo is engineering evidence, not a blinded policy evaluation.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import statistics
+import sys
+import time
+from collections import defaultdict, deque
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+MAX_RESPONSE = 16 * 1024 * 1024
+POSITION_NOTIONAL_TICKS = 30_000
+MAX_SHARES = 20
+MAX_INDUSTRIES = 5
+EXIT_WINDOWS = 12
+COOLDOWN_WINDOWS = 6
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+                      allow_nan=False).encode("utf-8")
+
+
+def digest(value):
+    return hashlib.sha256(canonical(value)).hexdigest()
+
+
+class Transport:
+    def __init__(self, url, token):
+        parsed = urlsplit(url)
+        if not (parsed.scheme == "http" and parsed.hostname == "127.0.0.1" and parsed.port
+                and not (parsed.path or parsed.query or parsed.fragment or
+                         parsed.username or parsed.password)):
+            raise ValueError("explicit loopback URL required")
+        self.url, self.token = url, token
+        self.opener = build_opener(ProxyHandler({}), NoRedirect())
+
+    def call(self, path, body=None, *, post=False, ready=False):
+        data = canonical(body) if body is not None else b"" if post or ready else None
+        headers = {"Authorization": "Bearer " + self.token, "Content-Type": "application/json"}
+        if ready:
+            headers["X-MarketWorld-Terminal-Ack"] = "v1"
+        request = Request(self.url + path, data=data, headers=headers)
+        try:
+            reply = self.opener.open(request, timeout=5)
+        except HTTPError as error:
+            reply = error
+        with reply:
+            code = reply.status
+            raw = reply.read(MAX_RESPONSE + 1)
+            if len(raw) > MAX_RESPONSE:
+                raise RuntimeError("response exceeds bounded client budget")
+            return code, json.loads(raw) if raw else None
+
+
+def references(obj):
+    raw = obj.get("reference_ticks", []) if isinstance(obj, dict) else []
+    try:
+        values = raw.items() if isinstance(raw, dict) else raw
+        return {str(k): int(v) for k, v in values if type(v) is int and v > 0}
+    except (TypeError, ValueError):
+        return {}
+
+
+def top(quote, side):
+    q = quote.get(side)
+    if not isinstance(q, (tuple, list)) or len(q) != 2:
+        return None
+    price, quantity = q
+    if type(price) is int and type(quantity) is int and price > 0 and quantity > 0:
+        return price, quantity
+    return None
+
+
+class Portfolio:
+    def __init__(self):
+        self.held = defaultdict(int)
+        self.cost = defaultdict(float)
+        self.seen_fills = set()
+        self.refs = defaultdict(lambda: deque(maxlen=20))
+        self.last_ref_day = None
+        self.industries = {}
+        self.cooldown = {}
+        self.order_count = 0
+
+    def update(self, window):
+        round_ = window["round"]
+        self.industries.update({p["symbol"]: p["industry"]
+                                for p in window.get("public_company_profiles", [])})
+        if round_ == 1:
+            for day in window.get("public_reference_history", []):
+                for symbol, value in references(day).items():
+                    self.refs[symbol].append(value)
+        feed = window.get("execution_updates", {})
+        for fill in feed.get("fills", []):
+            symbol, side = fill.get("instrument_id"), fill.get("side")
+            quantity, price = fill.get("quantity"), fill.get("price_ticks")
+            key = (symbol, fill.get("trade_id"), fill.get("order_id"), side,
+                   fill.get("executed_at"))
+            if key in self.seen_fills:
+                continue
+            self.seen_fills.add(key)
+            if not isinstance(symbol, str) or type(quantity) is not int or type(price) is not int:
+                continue
+            if side == "buy" and quantity > 0:
+                self.held[symbol] += quantity
+                self.cost[symbol] += quantity * price
+            elif side == "sell" and quantity > 0 and self.held[symbol] > 0:
+                old = self.held[symbol]
+                sold = min(old, quantity)
+                self.held[symbol] -= sold
+                self.cost[symbol] *= (old - sold) / old
+                if self.held[symbol] == 0:
+                    self.cooldown[symbol] = round_ + COOLDOWN_WINDOWS
+        current = references(window.get("world", {}))
+        # Historical medians are computed before admitting the currently observed reference.
+        median = {symbol: statistics.median(xs) for symbol, xs in self.refs.items() if xs}
+        day = window.get("world", {}).get("day", (round_ - 1) // 6 + 1)
+        if day != self.last_ref_day:
+            for symbol, value in current.items():
+                self.refs[symbol].append(value)
+            self.last_ref_day = day
+        return current, median, feed
+
+    def submit(self, round_, symbol, side, price, quantity):
+        # Frozen deterministic ID unique to each logical action within this one-entrant run.
+        self.order_count += 1
+        identity = hashlib.sha256(
+            f"reference-value-B:{round_}:{symbol}:{side}:{self.order_count}".encode()
+        ).hexdigest()[:24]
+        return {"kind": "submit", "order_id": "b-" + identity, "instrument_id": symbol,
+                "side": side, "price_ticks": price, "quantity": quantity}
+
+    def decide(self, window, total):
+        current, med, feed = self.update(window)
+        round_ = window["round"]
+        quotes = {q["instrument_id"]: q for q in window["observation"]["instruments"]}
+        max_actions = min(4, int(window.get("max_actions", 4)))
+        actions = []
+        # Cancel stale residuals rather than double commitments. Only cancel an order
+        # with an explicitly positive residual, and never depend on a transport receipt.
+        for order in window.get("own_orders", []):
+            oid = order.get("order_id")
+            rem = order.get("remaining_quantity", order.get("remaining"))
+            if isinstance(oid, str) and type(rem) is int and rem > 0:
+                actions.append({"kind": "cancel", "order_id": oid})
+        if actions:
+            return actions[:max_actions]
+        if feed.get("has_more") is True or feed.get("complete") is False:
+            return []  # Incomplete own execution feed: don't infer available inventory.
+        exiting = round_ > total - EXIT_WINDOWS
+        sold = set()
+        for symbol in sorted(self.held):
+            quantity = self.held[symbol]
+            if not quantity:
+                continue
+            b = top(quotes.get(symbol, {}), "best_bid")
+            if b is None:
+                continue
+            bid, depth = b
+            avg = self.cost[symbol] / quantity
+            ref = current.get(symbol, med.get(symbol))
+            # Cut risk, take reasonable gains, and reduce exposure near known horizon.
+            if exiting or bid <= avg * .90 or bid >= avg * 1.08 or (
+                    ref is not None and ref < avg * .92):
+                actions.append(self.submit(round_, symbol, "sell", bid, min(quantity, depth)))
+                sold.add(symbol)
+                if len(actions) >= max_actions:
+                    return actions
+        if exiting:
+            return actions
+        held_industries = {self.industries.get(s) for s, q in self.held.items() if q > 0}
+        candidates = []
+        for symbol, quote in quotes.items():
+            industry = self.industries.get(symbol)
+            ask = top(quote, "best_ask")
+            if not industry or industry in held_industries or symbol in sold or ask is None:
+                continue
+            if self.held[symbol] or round_ < self.cooldown.get(symbol, 0):
+                continue
+            price, depth = ask
+            ref, historical = current.get(symbol, med.get(symbol)), med.get(symbol)
+            if ref is None or historical is None:
+                continue
+            # Treat reference valuation as an imperfect anchor, not a prediction.
+            discount = price / ref
+            history_ratio = price / historical
+            if discount <= 1.025 and history_ratio <= 1.10:
+                candidates.append((discount + .25 * history_ratio, symbol, industry, price, depth))
+        account = window["observation"].get("account", {})
+        cash = account.get("available_cash_minor", account.get("cash_minor"))
+        # The fixed small per-industry cap is the fallback when the account schema
+        # does not advertise an exact available-cash value in minor units.
+        remaining_notional = min(150_000, max(0, int(cash * .65))) if type(cash) is int else 150_000
+        for _, symbol, industry, price, depth in sorted(candidates):
+            if len(actions) >= max_actions or len(held_industries) >= MAX_INDUSTRIES:
+                break
+            if industry in held_industries:
+                continue
+            budget = min(POSITION_NOTIONAL_TICKS, remaining_notional)
+            quantity = min(MAX_SHARES, depth, budget // price)
+            if quantity <= 0:
+                continue
+            actions.append(self.submit(round_, symbol, "buy", price, quantity))
+            remaining_notional -= quantity * price
+            held_industries.add(industry)
+        return actions
+
+
+def emit(row):
+    sys.stdout.buffer.write(canonical(row) + b"\n")
+    sys.stdout.buffer.flush()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--url", required=True)
+    parser.add_argument("--edition-sha", required=True)
+    parser.add_argument("--protocol-version", required=True)
+    args = parser.parse_args()
+    if len(args.edition_sha) != 64 or any(c not in "0123456789abcdef" for c in args.edition_sha):
+        raise ValueError("approved edition SHA256 required")
+    token = os.environ["MW_PRODUCT_ENTRANT_TOKEN"]
+    client = Transport(args.url, token)
+    code, contract = client.call("/contract")
+    if code != 200 or contract.get("mode") != "scripted-exam-demo":
+        raise RuntimeError("unexpected exam mode")
+    if contract.get("version") != args.protocol_version:
+        raise RuntimeError("unexpected protocol version")
+    if contract.get("exam_commitment", {}).get("launch_edition_sha256") != args.edition_sha:
+        raise RuntimeError("unapproved edition identity")
+    emit({"type": "contract", "status": code, "contract": contract})
+    ready_code, ready_receipt = client.call("/ready", ready=True)
+    if ready_code != 200:
+        raise RuntimeError("ready rejected")
+    portfolio = Portfolio()
+    round_ = submitted = holds = 0
+    total = 180  # Fixed known demo protocol, not a hidden plan/event schedule.
+    deadline = time.monotonic() + 600
+    emit({"type": "ready", "edition_sha256": args.edition_sha, "contract_version": args.protocol_version, "status": ready_code, "receipt": ready_receipt})
+    while time.monotonic() < deadline:
+        code, window = client.call("/window")
+        if code == 204:
+            time.sleep(.025)
+            continue
+        if code != 200:
+            raise RuntimeError(f"window HTTP {code}")
+        if window.get("terminal") == "completed":
+            if round_ != total or window.get("completed_rounds") != total:
+                raise RuntimeError("incomplete terminal sequence")
+            status, terminal = client.call("/terminal")
+            if status != 200 or terminal.get("completed_rounds") != total:
+                raise RuntimeError("terminal verification absent")
+            ack_code, ack_receipt = client.call(f"/terminal-ack?completed_rounds={total}", post=True)
+            if ack_code != 200:
+                raise RuntimeError("terminal acknowledgement rejected")
+            emit({"type": "terminal", "completed_rounds": round_, "submitted_actions": submitted,
+                  "explicit_holds": holds, "terminal_sha256": digest(terminal),
+                  "terminal_message": window, "terminal": terminal, "terminal_status": status,
+                  "ack_status": ack_code, "ack_receipt": ack_receipt, "acknowledged": True})
+            return
+        if window.get("round") != round_ + 1:
+            raise RuntimeError("nonsequential decision window")
+        round_ += 1
+        d = {"protocol": window["protocol"], "round": round_,
+             "observed_revision": window["observation"]["market_revision"],
+             "actions": portfolio.decide(window, total)}
+        # At most one identical replay after transport failure; no changed retries.
+        try:
+            code, receipt = client.call("/decision", d)
+        except (URLError, TimeoutError, OSError):
+            code, receipt = client.call("/decision", d)
+        if code != 202 or receipt.get("status") not in ("received", "already_received"):
+            raise RuntimeError(f"decision admission HTTP {code}")
+        submitted += len(d["actions"])
+        holds += not d["actions"]
+        emit({"type": "decision", "round": round_, "tick": window["tick"],
+              "observation_sha256": digest(window), "window": window, "decision": d,
+              "http_status": code, "receipt": receipt,
+              "private_grant_seen": "private_physical_fact" in window})
+    raise RuntimeError("session wall budget elapsed")
+
+
+if __name__ == "__main__":
+    main()

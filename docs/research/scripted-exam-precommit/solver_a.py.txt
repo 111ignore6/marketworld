@@ -1,0 +1,290 @@
+"""Independent deterministic risk-aware public/scoped-information entrant A.
+Only the participant HTTP contract is used. No host package, hidden plan or future tape.
+"""
+import hashlib
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+MAX_ACTIONS_PER_ROUND = 12
+MAX_TOTAL_ACTIONS = 240
+MAX_POSITION_BPS = 900
+MAX_PORTFOLIO_BPS = 4500
+FEE_BUFFER_NUM = 1001
+FEE_BUFFER_DEN = 1000
+MAX_SPREAD_BPS = 120
+ROUNDS = 180
+FINAL_ACK_CAP = "v1"
+
+
+def encoded(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+
+
+def emit(value):
+    print(encoded(value).decode(), flush=True)
+
+
+def digest(value):
+    return hashlib.sha256(encoded(value)).hexdigest()
+
+
+def request(base, token, path, method="GET", payload=None):
+    headers = {"Authorization": "Bearer " + token, "X-MarketWorld-Terminal-Ack": FINAL_ACK_CAP}
+    data = None
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+        data = encoded(payload)
+    req = urllib.request.Request(base + path, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=7) as response:
+            raw = response.read()
+            return response.status, json.loads(raw) if raw else None
+    except urllib.error.HTTPError as exc:
+        raw = exc.read()
+        return exc.code, json.loads(raw) if raw else None
+
+
+class Policy:
+    """Hold a small sector-diversified valuation tilt; react to observable risk.
+
+    Public rumor reduces only the matching sector to 25% of its ordinary
+    allocation. Explicit negative confirmed news or authenticated committed
+    adverse physical action reduces allocation to zero while relevant. Correction
+    removes only its named rumor; physical expiry/recovery uses disclosed duration.
+    No price predictions, hidden information or assumed event schedule.
+    """
+
+    def __init__(self):
+        self.profiles = {}
+        self.disclosures = {}
+        self.events = {}
+        self.seen = set()
+        self.physical = {}
+        self.total_actions = 0
+
+    def step(self, packet):
+        n = packet["round"]
+        obs = packet["observation"]
+        world = packet["world"]
+        day = world["day"]
+        for p in packet.get("public_company_profiles", []):
+            self.profiles[p["symbol"]] = p
+        for p in world.get("disclosures", []):
+            self.disclosures[p["symbol"]] = p
+
+        for event in world.get("news", []):
+            event_id = event.get("event_id")
+            if not isinstance(event_id, str) or event_id in self.seen:
+                continue
+            self.seen.add(event_id)
+            correction = event.get("corrects_event_id")
+            if isinstance(correction, str) and correction:
+                self.events.pop(correction, None)
+                continue
+            industry = event.get("industry")
+            signal = event.get("signal_bps")
+            kind = event.get("kind")
+            if isinstance(industry, str) and type(signal) is int and signal < 0:
+                self.events[event_id] = (industry, 2500 if kind == "rumor" else 0, day + 4)
+
+        fact = packet.get("private_physical_fact")
+        if isinstance(fact, dict):
+            # A recipient-scoped commitment is not future realized returns.
+            # Only explicitly documented target/industry/duration may be used.
+            action = fact.get("action")
+            if isinstance(action, dict):
+                target = action.get("target")
+                industry = target if action.get("target_kind") == "industry" else None
+                if not isinstance(industry, str) and isinstance(target, str):
+                    industry = self.profiles.get(target, {}).get("industry")
+                duration = action.get("duration_days")
+                effective = action.get("effective_day")
+                impacts = [action.get(key) for key in ("capacity_bps", "demand_bps", "service_bps")]
+                adverse = any(type(value) is int and value < 10_000 for value in impacts)
+                if (
+                    isinstance(industry, str) and type(duration) is int and 1 <= duration <= 30
+                    and type(effective) is int and adverse
+                ):
+                    self.physical.setdefault(industry, effective + duration + 2)
+
+        risk = {}
+        for sector, scale, expiry in self.events.values():
+            if day < expiry:
+                risk[sector] = min(scale, risk.get(sector, 10_000))
+        for sector, expiry in self.physical.items():
+            if day < expiry:
+                risk[sector] = 0
+
+        quotes = {q["instrument_id"]: q for q in obs["instruments"]}
+        account = obs["account"]
+        positions = {p["instrument_id"]: p["available_quantity"] for p in account["positions"]}
+        cash = account["available_cash_minor"]
+        equity = cash + account.get("reserved_cash_minor", 0)
+        equity += sum(
+            p["quantity"] * quotes[p["instrument_id"]]["last_price_ticks"]
+            for p in account["positions"] if p["instrument_id"] in quotes
+        )
+
+        # Selection uses only already disclosed financials and currently visible
+        # asks. Rebuild the best candidates on day open; the risk reaction is
+        # available each round. Orders cap at actual first FIFO depth.
+        candidates = {}
+        for symbol, q in quotes.items():
+            p = self.profiles.get(symbol, {})
+            report = self.disclosures.get(symbol, {})
+            industry = p.get("industry")
+            bid, ask = q.get("best_bid"), q.get("best_ask")
+            if not isinstance(industry, str) or not bid or not ask:
+                continue
+            if ask[0] < bid[0] or (ask[0] - bid[0]) * 10000 > ask[0] * MAX_SPREAD_BPS:
+                continue
+            income, book = report.get("income_minor"), report.get("book_equity_minor")
+            reference = report.get("reference_ticks")
+            if type(income) is not int or type(book) is not int or book <= 0:
+                continue
+            if type(reference) is not int or reference < 1:
+                continue
+            # Relative earnings/book scaled by valuation discount. Tie by symbol.
+            score = income * 10**12 // book * reference // ask[0]
+            if score <= 0:
+                continue
+            # Include a held security when within 10% of the best valuation
+            # to suppress unnecessary rotation.
+            if positions.get(symbol, 0) > 0:
+                score = score * 110 // 100
+            prior = candidates.get(industry)
+            if prior is None or (score, symbol) > prior:
+                candidates[industry] = (score, symbol)
+
+        targets = {}
+        if candidates:
+            per_sector = min(MAX_POSITION_BPS, MAX_PORTFOLIO_BPS // len(candidates))
+            for industry, (_, symbol) in candidates.items():
+                q = quotes[symbol]
+                ask = q["best_ask"][0]
+                cap = equity * per_sector // 10000 * risk.get(industry, 10000) // 10000
+                targets[symbol] = cap // ask
+
+        actions = []
+        reasons = []
+        limit = min(MAX_ACTIONS_PER_ROUND, MAX_TOTAL_ACTIONS - self.total_actions)
+        if limit <= 0:
+            return [], {"risk": risk, "reason": "total action budget exhausted"}
+
+        def order(symbol, side, price, qty, reason):
+            if qty > 0 and len(actions) < limit:
+                actions.append({
+                    "kind": "submit", "order_id": f"a-{n}-{len(actions)}",
+                    "instrument_id": symbol, "side": side, "price_ticks": price, "quantity": qty,
+                })
+                reasons.append(reason)
+
+        # De-risk promptly, rebalance on day open only. Avoid forced final
+        # liquidation, as the independent score will preserve actual liquidity.
+        for symbol in sorted(positions):
+            pos = positions[symbol]
+            industry = self.profiles.get(symbol, {}).get("industry")
+            if not pos or not quotes.get(symbol, {}).get("best_bid"):
+                continue
+            risk_active = risk.get(industry, 10000) < 10000
+            target = targets.get(symbol, 0)
+            if not risk_active and world["window"] != 0:
+                continue
+            excess = pos - target
+            # 1% position-band hysteresis except explicit risk cuts.
+            if excess <= max(1, pos // 100) and not risk_active:
+                continue
+            bid_price, bid_qty = quotes[symbol]["best_bid"]
+            order(symbol, "sell", bid_price, min(excess, bid_qty),
+                  "observed-sector-risk" if risk_active else "valuation-rebalance")
+
+        # No assumption that sale proceeds are available in this batch.
+        # Only buy on day-open using existing available cash.
+        if world["window"] == 0 and n < ROUNDS - 5:
+            for symbol in sorted(targets):
+                pct = targets[symbol]
+                pos = positions.get(symbol, 0)
+                shortage = pct - pos
+                if shortage <= max(1, pct // 20):
+                    continue
+                ask_price, ask_qty = quotes[symbol]["best_ask"]
+                affordable = cash * FEE_BUFFER_DEN // (ask_price * FEE_BUFFER_NUM)
+                qty = min(shortage, ask_qty, affordable)
+                before = len(actions)
+                order(symbol, "buy", ask_price, qty, "public-valuation-allocation")
+                if len(actions) > before:
+                    cash -= (qty * ask_price * FEE_BUFFER_NUM + FEE_BUFFER_DEN - 1) // FEE_BUFFER_DEN
+        self.total_actions += len(actions)
+        return actions, {"risk": risk, "target_quantity": targets, "reasons": reasons}
+
+
+def main():
+    url = os.environ["MW_PRODUCT_URL"].rstrip("/")
+    token = os.environ["MW_PRODUCT_ENTRANT_TOKEN"]
+    expected = os.environ["MW_EXAM_EDITION_SHA256"]
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "localhost", "::1"):
+        raise RuntimeError("configured isolated loopback required")
+    if len(expected) != 64:
+        raise RuntimeError("missing precommitted edition")
+    t0 = time.monotonic()
+    policy = Policy()
+    code, contract = request(url, token, "/contract")
+    emit({"kind": "contract", "status": code, "body": contract})
+    if (
+        code != 200 or contract.get("mode") != "scripted-exam-demo"
+        or contract.get("exam_commitment", {}).get("launch_edition_sha256") != expected
+    ):
+        raise RuntimeError("wrong exam contract or edition")
+    code, ready = request(url, token, "/ready", "POST")
+    emit({"kind": "ready", "status": code, "body": ready})
+    if code != 200:
+        raise RuntimeError("ready rejected")
+    rounds = 0
+    while True:
+        if time.monotonic() - t0 > 600:
+            raise RuntimeError("solver wall budget exceeded")
+        code, w = request(url, token, "/window")
+        if code == 204:
+            time.sleep(0.015)
+            continue
+        if code != 200:
+            emit({"kind": "window-error", "status": code, "body": w})
+            raise RuntimeError("window rejected")
+        if w.get("terminal") == "completed":
+            tc, terminal = request(url, token, "/terminal")
+            ac, ack = request(url, token, "/terminal-ack?completed_rounds=" + str(rounds), "POST")
+            emit({"kind": "terminal", "window": w, "terminal_status": tc, "terminal": terminal,
+                  "ack_status": ac, "ack": ack, "completed_rounds": rounds,
+                  "wall_seconds": time.monotonic() - t0, "submitted_actions": policy.total_actions})
+            if tc != 200 or ac != 200 or rounds != ROUNDS or w.get("completed_rounds") != ROUNDS:
+                raise RuntimeError("incomplete terminal lifecycle")
+            break
+        n = w["round"]
+        if w.get("exam_commitment", {}).get("launch_edition_sha256") != expected:
+            raise RuntimeError("window edition differs")
+        if n != rounds + 1:
+            raise RuntimeError("nonconsecutive round")
+        actions, reasons = policy.step(w)
+        decision = {"protocol": w["protocol"], "round": n,
+                    "observed_revision": w["observation"]["market_revision"], "actions": actions}
+        admitted_ns = time.monotonic_ns()
+        # Record observations and decisions BEFORE actual submission, no token.
+        emit({"kind": "decision", "round": n, "request": w, "request_sha256": digest(w),
+              "decision": decision, "decision_sha256": digest(decision), "rationale": reasons,
+              "client_admitted_ns": admitted_ns})
+        status, response = request(url, token, "/decision", "POST", decision)
+        emit({"kind": "receipt", "round": n, "status": status, "response": response,
+              "client_response_ns": time.monotonic_ns()})
+        if status != 202:
+            raise RuntimeError("decision rejected")
+        rounds = n
+
+
+if __name__ == "__main__":
+    main()
