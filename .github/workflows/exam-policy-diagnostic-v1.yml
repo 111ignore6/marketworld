@@ -1,0 +1,63 @@
+name: Public seed exam diagnostics (research only)
+on:
+  push:
+    branches: [experiment/exam-policy-diagnostic-v1]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        seed: [314159265, 271828182]
+        scene: [information_noise, supply_crisis]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Attest exact source, native platform and frozen input
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'wrong checkout' }
+          if ((git rev-parse HEAD^) -ne 'f516b1805401a6e2ae4f43676f887b4afdbdd415') { throw 'wrong base' }
+          $changed = git diff --name-only HEAD^ HEAD
+          $expected = @('exam_policy.py', 'exam_runner.py', 'exam_reduce.py', 'exam_preregister.json', '.github/workflows/exam-policy-diagnostic-v1.yml')
+          if (Compare-Object ($changed | Sort-Object) ($expected | Sort-Object)) { throw 'unexpected source change' }
+          python -c "import platform,struct; assert platform.system()=='Windows' and struct.calcsize('P')==8 and platform.machine().lower() in ('amd64','x86_64')"
+          if ($LASTEXITCODE) { throw 'not native x64' }
+          New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/exam-evidence" | Out-Null
+          @{'head'=(git rev-parse HEAD); 'tree'=(git rev-parse 'HEAD^{tree}'); 'base'=(git rev-parse HEAD^); 'python'=(python --version); 'seed'=${{ matrix.seed }}; 'scene'='${{ matrix.scene }}'; 'qualification'='known-public-seed engineering only'} | ConvertTo-Json -Compress | Out-File -Encoding utf8 "$env:RUNNER_TEMP/exam-evidence/source.json"
+      - run: python -m pip install ".[dev,storage-next]"
+      - name: Verify source module and frozen entrant bytes
+        shell: pwsh
+        run: |
+          python -c "import hashlib,importlib,pathlib; p=pathlib.Path('src/marketworld/scenarios/background_market.py'); m=importlib.import_module('marketworld.scenarios.background_market'); norm=lambda x:x.replace(bytes([13,10]),bytes([10])); assert norm(p.read_bytes())==norm(pathlib.Path(m.__file__).read_bytes()); assert hashlib.sha256(norm(p.read_bytes())).hexdigest()=='ff19ff1e0362e7cbc737972bd8b5df6f9f61659e91aa3d81666ccccd3fc528a2'; assert hashlib.sha256(norm(pathlib.Path('exam_policy.py').read_bytes())).hexdigest()=='e32c245638797d5e11db33e6db103fc8a5b1ba34f466e7b5732e09f86836f667'; assert hashlib.sha256(norm(pathlib.Path('examples/entrants/economic_baseline.py').read_bytes())).hexdigest()=='32d34f325a1f3bf65b07fc82960fb7df9bc11d3581e6d9fc21ffd84e591b7f74'"
+          if ($LASTEXITCODE) { throw 'source mismatch' }
+      - name: Three actual independent research worlds
+        shell: pwsh
+        run: |
+          $private="$env:RUNNER_TEMP/exam-private"
+          $evidence="$env:RUNNER_TEMP/exam-evidence"
+          New-Item -ItemType Directory $private | Out-Null
+          $failures=0
+          foreach ($arm in @('full-react','graded-risk','hold')) {
+            $name="${{ matrix.seed }}-${{ matrix.scene }}-$arm"
+            python exam_runner.py ${{ matrix.seed }} ${{ matrix.scene }} $arm "$private/$name" 2>&1 | Tee-Object "$evidence/$name.log"
+            if ($LASTEXITCODE) { $failures++ }
+            if (Test-Path "$private/$name-trace.jsonl") { Copy-Item "$private/$name-trace.jsonl" "$evidence/$name-trace.jsonl" }
+          }
+          if ($failures -gt 0) { throw "$failures arms failed, no aggregate" }
+          python exam_reduce.py $private ${{ matrix.seed }} ${{ matrix.scene }} | Out-File -Encoding utf8 "$evidence/analysis.json"
+          if ($LASTEXITCODE) { throw 'independent reducer failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exam-diagnostic-${{ matrix.seed }}-${{ matrix.scene }}
+          path: ${{ runner.temp }}/exam-evidence
+          if-no-files-found: error
