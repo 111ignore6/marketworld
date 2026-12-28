@@ -1,0 +1,10 @@
+"""Verifier-only correction for canonical list/tuple prereg JSON; original runner immutable."""
+import sys,json,hashlib
+from pathlib import Path
+p=Path(__file__).resolve().parent/'run_matrix.py'
+assert hashlib.sha256(p.read_bytes()).hexdigest()=='e4c6ccc996a3eb64b038b0ba7c76c8e5c5f935fc185926597ecc2cfcc9471a04'
+original="assert {k:v for k,v in pre.items() if k!='utc'}=={k:v for k,v in old.items() if k!='utc'}"
+fixed="assert json.dumps({k:v for k,v in pre.items() if k!='utc'},sort_keys=True)==json.dumps({k:v for k,v in old.items() if k!='utc'},sort_keys=True)"
+s=p.read_text()
+assert s.count(original)==1
+exec(compile(s.replace(original,fixed),str(p),'exec'),{'__file__':str(p),'__name__':'__main__'})

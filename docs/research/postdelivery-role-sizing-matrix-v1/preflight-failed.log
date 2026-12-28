@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  File "/workspace/scratch/e4da45c6e76e/mw-role-sizing-matrix-v1/run_matrix.py", line 15, in <module>
+    old=json.loads((P/'precommit.json').read_text());assert {k:v for k,v in pre.items() if k!='utc'}=={k:v for k,v in old.items() if k!='utc'}
+                                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
