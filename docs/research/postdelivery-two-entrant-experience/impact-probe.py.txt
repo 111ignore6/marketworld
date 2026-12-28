@@ -1,0 +1,59 @@
+"""Known-plan exact product short matched FIFO depth consumption probe, intentionally incomplete."""
+import subprocess,sys,os,pathlib,json,time,urllib.request,urllib.error,hashlib,concurrent.futures
+P=pathlib.Path(__file__).parent
+def run(name):
+ d=P/name;d.mkdir(mode=0o700)
+ with (d/'stderr').open('w') as err:
+  p=subprocess.Popen([sys.executable,'-B','-m','marketworld.scenarios.paced_http_full_runtime',str(d/'private-market'),'--profile','v2-scripted'],env={**os.environ,'PYTHONPATH':'/tmp/pr56-audit/runtime/packages'},stdout=subprocess.PIPE,stderr=err,text=True)
+  try:
+   h=json.loads(p.stdout.readline());base=h['url'];token=h['entrant_token']
+   def req(path,method='GET',data=None):
+    body=json.dumps(data).encode() if data is not None else (b'' if method=='POST' else None)
+    hdr={'Authorization':'Bearer '+token,'X-MarketWorld-Terminal-Ack':'v1','Content-Type':'application/json'}
+    try:
+     with urllib.request.urlopen(urllib.request.Request(base+path,method=method,data=body,headers=hdr),timeout=4) as r:return r.status,json.loads(r.read()) if r.status!=204 else None
+    except urllib.error.HTTPError as e:return e.code,None
+   while True:
+    code,hist=req('/history')
+    if code==200:break
+    assert code==409;time.sleep(.05)
+   assert req('/ready','POST')[0]==200
+   out={'history_sha256':hist['history_sha256'],'windows':[],'rows':[],'plan_commitment':h['plan_commitment']}
+   for r in range(1,5):
+    while True:
+     code,w=req('/window')
+     if code==200:break
+     assert code==204;time.sleep(.01)
+    assert w['round']==r
+    actions=[]
+    if r==1:
+     cash=w['observation']['account']['available_cash_minor'];fee=w['trading_rules']['fee_bps'];qs=w['observation']['instruments']
+     # Largest visible FIFO ask notional costing at most half available cash, including fee; lexicographic symbol tie-break. Identical selection both arms.
+     eligible=[q for q in qs if not q['trading_halted'] and q['best_ask'] and 0<q['best_ask'][0]*q['best_ask'][1]+q['best_ask'][0]*q['best_ask'][1]*fee//10000<=cash//2]
+     q=sorted(eligible,key=lambda q:(-q['best_ask'][0]*q['best_ask'][1],q['instrument_id']))[0]
+     out['chosen']=q;out['initial_cash']=cash
+     if name=='take':actions=[{'kind':'submit','order_id':'probe-take-one-fifo','instrument_id':q['instrument_id'],'side':'buy','price_ticks':q['best_ask'][0],'quantity':q['best_ask'][1]}]
+    if r==2 and name=='take' and any(o['order_id']=='probe-take-one-fifo' for o in w['own_orders']):actions=[{'kind':'cancel','order_id':'probe-take-one-fifo'}]
+    out['windows'].append({'round':r,'account':w['observation']['account'],'previous_receipts':w['previous_receipts'],'own_orders':w['own_orders'],'fills':w['execution_updates']['fills']})
+    if r==4:
+     code,feed=req('/market-feed?after=0');assert code==200 and feed['latest_market_window']==13;out['rows']=feed['windows'];break
+    b={'protocol':w['protocol'],'round':r,'observed_revision':w['observation']['market_revision'],'actions':actions}
+    code,receipt=req('/decision','POST',b);assert code==202
+    out['windows'][-1]['submitted']=b;out['windows'][-1]['transport']=receipt
+   (d/'private-trace.json').write_text(json.dumps(out,sort_keys=True))
+   return out
+  finally:
+   p.terminate()
+   try:p.wait(timeout=5)
+   except subprocess.TimeoutExpired:p.kill();p.wait()
+with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:a,b=ex.map(run,['hold','take'])
+assert a['history_sha256']==b['history_sha256'] and a['plan_commitment']==b['plan_commitment'] and a['chosen']==b['chosen']
+s=a['chosen']['instrument_id']
+def row(f):return next(x for x in f['quotes'] if x['instrument_id']==s)
+assert [x['world'] for x in a['rows']]==[x['world'] for x in b['rows']]
+assert a['rows'][0]['quotes']==b['rows'][0]['quotes']
+rows=[]
+for x,y in zip(a['rows'],b['rows']):
+ q,r=row(x),row(y);rows.append({'market_window':x['market_window'],'hold':{k:q[k] for k in ('best_bid','best_ask','last_price_ticks','cumulative_volume','cumulative_turnover_minor')},'take':{k:r[k] for k in ('best_bid','best_ask','last_price_ticks','cumulative_volume','cumulative_turnover_minor')}})
+res={'scope':'known public same-plan exact packaged source Linux; intentional partial stop while fourth decision pending, no score/complete terminal','precommit_sha256':hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(),'same_history_world_and_first_quotes':True,'selected_instrument':s,'initial_cash':a['initial_cash'],'first_fifo_ask':a['chosen']['best_ask'],'take_actual_first_receipt':b['windows'][1]['previous_receipts'],'hold_account_cash_round2':a['windows'][1]['account']['cash_minor'],'take_account_cash_round2':b['windows'][1]['account']['cash_minor'],'take_remaining_own_orders_round2':len(b['windows'][1]['own_orders']),'rows':rows}
+(P/'safe-result.json').write_text(json.dumps(res,indent=2,sort_keys=True)+'\n');print(json.dumps(res))
