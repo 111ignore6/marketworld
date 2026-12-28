@@ -1,0 +1,5 @@
+# Frozen actor refresh native gate preflight RED, no market
+
+Workflow [52342463585](https://github.com/111ignore6/marketworld/actions/runs/52342463585), exact fa7cfaccf987cfaf0a10a30d327cb602b34b100d. Candidate commit b82becf73cc5115655f2497f18cce7bce01a0ad3 tree6b04214a687eb6cd12745208c35eec972ee3ac5d. Frozen driver remote text SHA e45910ab12a1b915112e686117e0303267afba2de1fd2d298adc0e601bf794cf (locally checked AST/SHA).
+
+Native build and wheel installation completed, CPython3.12.10, fastapi0.169.1, pydantic2.14.4, uvicorn0.58.0, zstandard0.26.0. Preflight rejects driver bytes at raw SHA before checking package files, no actual driver/market step ran (skipped). No safe artifact generated because first assertion precedes file creation; original CI log preserved excerpt. The driver was checked out from a .txt path with no LF pin, rather than extracted from the corrected raw Git archive, plausible CRLF mismatch but exact native driver hash not logged. No causal claim until raw-byte comparison. Do not rerun original workflow or relax SHA. No database, economic outcome, actor order or actual verification result. Scope remains preflight only.
