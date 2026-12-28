@@ -41,7 +41,7 @@ from marketworld.scenarios.network_world import (
     verify_network_ledger,
     write_network_ledger,
 )
-from marketworld.scenarios.paced_http_full_plan import LADDER_SHAPE, SEED, Plan
+from marketworld.scenarios.paced_http_full_plan import LADDER_SHAPE, ROLE_SIZING, SEED, Plan
 from marketworld.scenarios.paced_http_full_research import (
     DECISIONS,
     WINDOWS,
@@ -77,13 +77,14 @@ def run_session(
     *,
     aggregate_top_depth: bool = False,
     market_shape: str | None = None,
+    role_sizing: str | None = None,
 ) -> dict[str, Any]:
     """Trusted operator engine; never executes a user-supplied entrant program."""
     root = output.resolve()
     root.mkdir()
     db = root / "full.sqlite3"
     started = time.perf_counter()
-    plan = Plan(profile, source_plan, market_shape=market_shape)
+    plan = Plan(profile, source_plan, market_shape=market_shape, role_sizing=role_sizing)
     require(
         plan.commitment == expected_plan_sha,
         "actual plan differs from external commitment",
@@ -122,6 +123,14 @@ def run_session(
         )
 
         ladder_roster = tuple(LadderBackgroundTrader(**asdict(trader)) for trader in roster)
+    sizing_roster: tuple[Any, ...] = ()
+    sizing_audit: dict[str, dict[str, int]] = {}
+    if role_sizing == ROLE_SIZING:
+        from marketworld.scenarios.background_market_role_sizing_research import (
+            BackgroundTrader as SizingBackgroundTrader,
+        )
+
+        sizing_roster = tuple(SizingBackgroundTrader(**asdict(trader)) for trader in roster)
     sentiment = PublicSentiment(24)
     industry = {f.symbol: f.industry for f in world.firms}
     bridge = ProductPacedSessionBridge(
@@ -130,6 +139,7 @@ def run_session(
         plan.commitment,
         aggregate_top_depth=aggregate_top_depth,
         market_shape=plan.identity.get("market_shape"),
+        role_sizing=plan.identity.get("role_sizing"),
     )
     depth_capture_ns: list[int] = []
     bridge.company_profiles = [
@@ -156,6 +166,7 @@ def run_session(
                     "mode": "http-paced-accelerated-research",
                     "profile": profile,
                     **({"market_shape": plan.identity["market_shape"]} if market_shape else {}),
+                    **({"role_sizing": plan.identity["role_sizing"]} if role_sizing else {}),
                     "version": PRODUCT_VERSION,
                     "plan_commitment": plan.commitment,
                     "ranking_eligible": False,
@@ -234,6 +245,27 @@ def run_session(
                             maker_policy="inventory-ladder-research-v1",
                             maker_quote_anchor_policy="reference-on-untraded-v1",
                             willingness_policy="bounded-willingness-v1",
+                        )
+                    elif role_sizing == ROLE_SIZING:
+                        from marketworld.scenarios.background_market_role_sizing_research import (
+                            execute_background_window as sizing_window,
+                        )
+
+                        bg = sizing_window(
+                            manager,
+                            RUN_ID,
+                            sizing_roster,
+                            actors,
+                            dict(public.reference_ticks),
+                            cfg.seed,
+                            tick,
+                            group_traders=16,
+                            sentiments={s: sent[i] for s, i in industry.items()},
+                            maker_policy="inventory-v1",
+                            maker_quote_anchor_policy="reference-on-untraded-v1",
+                            willingness_policy="bounded-willingness-v1",
+                            role_sizing_policy="role-notional-sizing-v1",
+                            role_sizing_audit=sizing_audit,
                         )
                     else:
                         bg = execute_background_window(
@@ -625,6 +657,11 @@ def run_session(
     evidence = {
         **depth_summary,
         **({"market_shape": plan.identity["market_shape"]} if market_shape else {}),
+        **(
+            {"role_sizing": plan.identity["role_sizing"], "role_sizing_audit": sizing_audit}
+            if role_sizing
+            else {}
+        ),
         "version": PRODUCT_VERSION,
         "research_only": True,
         "score_eligible": False,
@@ -670,6 +707,7 @@ def run_session(
     public_result = {
         **depth_summary,
         **({"market_shape": plan.identity["market_shape"]} if market_shape else {}),
+        **({"role_sizing": plan.identity["role_sizing"]} if role_sizing else {}),
         "version": PRODUCT_VERSION,
         "profile": profile,
         "model": plan.model,
@@ -712,6 +750,8 @@ def source_attestation() -> dict[str, Any]:
     return {"module_sha256": hashes, "commitment": digest(hashes)}
 
 
+KNOWN_SIZING_PLAN = "d4c2d7d6334bb723e4fa661f3356ad4cbafb23df7402ae24e19594c75b08d91f"
+
 KNOWN_LADDER_PLAN = "5a590c1f15997706f7c3fde14a66f46dc6c782dc0723c5e0fca895bf0ba731ec"
 
 KNOWN_PLANS = {
@@ -743,10 +783,22 @@ def main(argv: Sequence[str] | None = None) -> None:
         choices=(LADDER_SHAPE,),
         help="explicit research-only ladder shape; v2-scripted only",
     )
+    p.add_argument(
+        "--role-sizing", choices=(ROLE_SIZING,),
+        help="explicit research-only role sizing; v2-scripted without maker-ladder-v1 only",
+    )
     a = p.parse_args(argv)
     if a.market_shape is not None and a.profile != "v2-scripted":
         p.error("maker-ladder-v1 requires v2-scripted")
-    expected = KNOWN_LADDER_PLAN if a.market_shape else KNOWN_PLANS[a.profile]
+    if a.role_sizing is not None and (a.profile != "v2-scripted" or a.market_shape is not None):
+        p.error("role-notional-sizing-v1 requires v2-scripted without maker-ladder-v1")
+    expected = (
+        KNOWN_SIZING_PLAN
+        if a.role_sizing
+        else KNOWN_LADDER_PLAN
+        if a.market_shape
+        else KNOWN_PLANS[a.profile]
+    )
     if a.expected_plan_sha is not None and a.expected_plan_sha != expected:
         p.error("expected plan does not match installed known engineering edition")
     result = run_session(
@@ -756,6 +808,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         expected,
         aggregate_top_depth=a.aggregate_top_depth,
         market_shape=a.market_shape,
+        role_sizing=a.role_sizing,
     )
     print(
         json.dumps(
