@@ -17,7 +17,10 @@ from marketworld.evaluation.intraday_research_scoring import _match_action
 from marketworld.market.models import Side
 from marketworld.participants.service import OpenOrderNotFoundError, RunManager
 from marketworld.runs.state_stream import stream_state_fingerprint
-from marketworld.scenarios.background_market import build_roster, execute_background_window
+from marketworld.scenarios.background_market import (
+    build_roster,
+    execute_background_window,
+)
 from marketworld.scenarios.continuous_history import (
     execute_continuous_history,
     verify_continuous_history,
@@ -67,7 +70,12 @@ def require(ok: Any, message: str) -> None:
 
 
 def run_session(
-    output: Path, profile: str, source_plan: Path, expected_plan_sha: str
+    output: Path,
+    profile: str,
+    source_plan: Path,
+    expected_plan_sha: str,
+    *,
+    aggregate_top_depth: bool = False,
 ) -> dict[str, Any]:
     """Trusted operator engine; never executes a user-supplied entrant program."""
     root = output.resolve()
@@ -75,7 +83,10 @@ def run_session(
     db = root / "full.sqlite3"
     started = time.perf_counter()
     plan = Plan(profile, source_plan)
-    require(plan.commitment == expected_plan_sha, "actual plan differs from external commitment")
+    require(
+        plan.commitment == expected_plan_sha,
+        "actual plan differs from external commitment",
+    )
     cfg = plan.config
     world = plan.world()
     canonical_world = world
@@ -105,7 +116,10 @@ def run_session(
     )
     sentiment = PublicSentiment(24)
     industry = {f.symbol: f.industry for f in world.firms}
-    bridge = ProductPacedSessionBridge(root, plan.model, plan.commitment)
+    bridge = ProductPacedSessionBridge(
+        root, plan.model, plan.commitment, aggregate_top_depth=aggregate_top_depth
+    )
+    depth_capture_ns: list[int] = []
     bridge.company_profiles = [
         {"symbol": f.symbol, "industry": f.industry, "shares": f.shares} for f in world.firms
     ]
@@ -215,9 +229,39 @@ def run_session(
                     tape.write(payload)
                     tape.flush()
                     quote_digest.update(payload)
-                    feed = bridge.publish_market(
-                        w, tick, obs.market_revision, asdict(public), quotes
-                    )
+                    if aggregate_top_depth:
+                        depth_start = time.perf_counter_ns()
+                        run = manager.get_run(RUN_ID)
+                        depth = []
+                        for q in quotes:
+                            bid = run.top_price_depth(q["instrument_id"], Side.BUY)
+                            ask = run.top_price_depth(q["instrument_id"], Side.SELL)
+                            depth.append(
+                                {
+                                    "instrument_id": q["instrument_id"],
+                                    "trading_halted": q["trading_halted"],
+                                    "bid": asdict(bid) if bid is not None else None,
+                                    "ask": asdict(ask) if ask is not None else None,
+                                }
+                            )
+                        require(
+                            run.market_revision == obs.market_revision,
+                            "depth capture revision differs",
+                        )
+                        feed = bridge.publish_market_with_depth(
+                            w,
+                            tick,
+                            obs.market_revision,
+                            asdict(public),
+                            quotes,
+                            depth,
+                            time.perf_counter_ns() - depth_start,
+                        )
+                        depth_capture_ns.append(time.perf_counter_ns() - depth_start)
+                    else:
+                        feed = bridge.publish_market(
+                            w, tick, obs.market_revision, asdict(public), quotes
+                        )
                     event = {
                         "market_window": w,
                         "tick": tick,
@@ -520,7 +564,33 @@ def run_session(
             ),
         )
         require(ack, "missing negotiated terminal ACK")
+    depth_summary: dict[str, Any] = {}
+    if aggregate_top_depth:
+        require(len(bridge.depth_feed) == WINDOWS, "incomplete depth evidence")
+        depth_path = root / "public-market-depth.json"
+        depth_path.write_bytes(
+            canonical(
+                {
+                    "version": "aggregate-top-depth-v1",
+                    "windows": bridge.depth_feed,
+                    "capture_ns": depth_capture_ns,
+                }
+            )
+            + b"\n"
+        )
+        depth_summary = {
+            "aggregate_top_depth": {
+                "version": "aggregate-top-depth-v1",
+                "windows": len(bridge.depth_feed),
+                "raw_sha256": hashlib.sha256(depth_path.read_bytes()).hexdigest(),
+                "experiment_source_sha256": hashlib.sha256(
+                    (Path(__file__).resolve().parents[1] / "runs" / "experiment.py").read_bytes()
+                ).hexdigest(),
+                "independent_depth_replay": False,
+            }
+        }
     evidence = {
+        **depth_summary,
         "version": PRODUCT_VERSION,
         "research_only": True,
         "score_eligible": False,
@@ -564,6 +634,7 @@ def run_session(
     }
     (root / "full-evidence.json").write_bytes(canonical(evidence) + b"\n")
     public_result = {
+        **depth_summary,
         "version": PRODUCT_VERSION,
         "profile": profile,
         "model": plan.model,
@@ -625,11 +696,22 @@ def main(argv: Sequence[str] | None = None) -> None:
         "--expected-plan-sha",
         help="optional independent known-edition commitment; mismatch rejected",
     )
+    p.add_argument(
+        "--aggregate-top-depth",
+        action="store_true",
+        help="opt-in gross top-price depth sidecar",
+    )
     a = p.parse_args(argv)
     expected = KNOWN_PLANS[a.profile]
     if a.expected_plan_sha is not None and a.expected_plan_sha != expected:
         p.error("expected plan does not match installed known engineering edition")
-    result = run_session(a.output, a.profile, a.source_plan, expected)
+    result = run_session(
+        a.output,
+        a.profile,
+        a.source_plan,
+        expected,
+        aggregate_top_depth=a.aggregate_top_depth,
+    )
     print(
         json.dumps(
             {
