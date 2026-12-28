@@ -1,0 +1,95 @@
+{
+  "actual_windows": 13,
+  "default_route404": true,
+  "depth_cells": 520,
+  "exact_repeat": true,
+  "fixture_fifo1_aggregate1000": true,
+  "future_negative_cursor409": true,
+  "max_capture_ms": 0.403184,
+  "median_capture_ms": 0.223219,
+  "non_equal_fifo_aggregate_cells": 370,
+  "same_old_projection": true,
+  "sample": [
+    {
+      "aggregate_quantity": 8651,
+      "first_fifo_quantity": 4324,
+      "instrument_id": "F01",
+      "market_window": 1,
+      "price_ticks": 5257,
+      "side": "bid"
+    },
+    {
+      "aggregate_quantity": 8650,
+      "first_fifo_quantity": 4324,
+      "instrument_id": "F01",
+      "market_window": 1,
+      "price_ticks": 5267,
+      "side": "ask"
+    },
+    {
+      "aggregate_quantity": 11202,
+      "first_fifo_quantity": 5610,
+      "instrument_id": "F02",
+      "market_window": 1,
+      "price_ticks": 4072,
+      "side": "bid"
+    },
+    {
+      "aggregate_quantity": 11161,
+      "first_fifo_quantity": 5570,
+      "instrument_id": "F02",
+      "market_window": 1,
+      "price_ticks": 4080,
+      "side": "ask"
+    },
+    {
+      "aggregate_quantity": 11869,
+      "first_fifo_quantity": 5935,
+      "instrument_id": "F03",
+      "market_window": 1,
+      "price_ticks": 2530,
+      "side": "bid"
+    },
+    {
+      "aggregate_quantity": 9229,
+      "first_fifo_quantity": 4626,
+      "instrument_id": "F04",
+      "market_window": 1,
+      "price_ticks": 3536,
+      "side": "bid"
+    },
+    {
+      "aggregate_quantity": 9175,
+      "first_fifo_quantity": 4572,
+      "instrument_id": "F04",
+      "market_window": 1,
+      "price_ticks": 3542,
+      "side": "ask"
+    },
+    {
+      "aggregate_quantity": 7883,
+      "first_fifo_quantity": 3937,
+      "instrument_id": "F05",
+      "market_window": 1,
+      "price_ticks": 4005,
+      "side": "ask"
+    },
+    {
+      "aggregate_quantity": 11904,
+      "first_fifo_quantity": 5964,
+      "instrument_id": "F06",
+      "market_window": 1,
+      "price_ticks": 3571,
+      "side": "bid"
+    },
+    {
+      "aggregate_quantity": 9180,
+      "first_fifo_quantity": 4598,
+      "instrument_id": "F07",
+      "market_window": 1,
+      "price_ticks": 4969,
+      "side": "bid"
+    }
+  ],
+  "scope": "actual short 20/100 Linux source, opt-in vs default, exact same public projection all13; intentional stop round4 pending"
+}
