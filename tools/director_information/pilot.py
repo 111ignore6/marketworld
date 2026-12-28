@@ -9,7 +9,9 @@ import json
 import os
 import re
 import secrets
+import socket
 import subprocess
+import sys
 import threading
 import time
 from contextlib import closing
@@ -40,6 +42,9 @@ from marketworld.storage.v10_init import initialize_v10
 VERSION = "director-information-pilot-v1"
 N = 8
 MAX_BODY = 4096
+MAX_CONNECTIONS = 8
+SOCKET_TIMEOUT_SECONDS = 2.0
+CONNECTION_DEADLINE_SECONDS = 6.0
 PREFIX = "director-"
 AUDIENCES = ("public", "entrant:" + ENTRANT)
 BASE = "f516b1805401a6e2ae4f43676f887b4afdbdd415"
@@ -222,6 +227,64 @@ class Director:
         self.boundary = True
 
 
+class BoundedDirectorServer(ThreadingHTTPServer):
+    """Research-only loopback transport with a hard cap before header parsing."""
+
+    def __init__(self, address: tuple[str, int], handler: type[BaseHTTPRequestHandler]):
+        self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        self._active_lock = threading.Lock()
+        self._active: dict[socket.socket, float] = {}
+        super().__init__(address, handler)
+
+    def get_request(self) -> tuple[socket.socket, Any]:
+        request, address = super().get_request()
+        request.settimeout(SOCKET_TIMEOUT_SECONDS)
+        return request, address
+
+    def process_request(self, request: socket.socket, client_address: Any) -> None:
+        # No thread creation and no attempt to parse a potentially incomplete
+        # request when the global cap is already reached.
+        if not self._slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        with self._active_lock:
+            self._active[request] = time.monotonic() + CONNECTION_DEADLINE_SECONDS
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            with self._active_lock:
+                self._active.pop(request, None)
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request: socket.socket, client_address: Any) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            with self._active_lock:
+                self._active.pop(request, None)
+            self._slots.release()
+
+    def handle_error(self, request: socket.socket, client_address: Any) -> None:
+        # Closing a peer at the deadline may race its response write.
+        # Suppress only expected transport disconnects, not application bugs.
+        if isinstance(sys.exc_info()[1], (BrokenPipeError, ConnectionResetError, TimeoutError)):
+            return
+        super().handle_error(request, client_address)
+
+    def service_actions(self) -> None:
+        # BaseServer runs this at every accept/poll cycle. Inactivity timeout
+        # alone does not limit a peer sending a partial header a byte at a time.
+        now = time.monotonic()
+        with self._active_lock:
+            for request, deadline in self._active.items():
+                if now >= deadline:
+                    try:
+                        request.shutdown(socket.SHUT_RDWR)
+                    except OSError:
+                        pass
+
+
 def host(d: Director, participant: Any = None) -> ThreadingHTTPServer:
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_: object) -> None:
@@ -237,7 +300,12 @@ def host(d: Director, participant: Any = None) -> ThreadingHTTPServer:
             self.wfile.write(b)
 
         def auth(self, token: str) -> bool:
-            return hmac.compare_digest(self.headers.get("Authorization", ""), "Bearer " + token)
+            values = self.headers.get_all("Authorization", [])
+            return (
+                len(values) == 1
+                and values[0].isascii()
+                and hmac.compare_digest(values[0], "Bearer " + token)
+            )
 
         def do_GET(self) -> None:
             with d.lock:
@@ -277,9 +345,14 @@ def host(d: Director, participant: Any = None) -> ThreadingHTTPServer:
                 self.response(403, {"error": "forbidden"})
                 return
             try:
-                n = int(self.headers.get("Content-Length", ""))
+                lengths = self.headers.get_all("Content-Length", [])
+                require(
+                    len(lengths) == 1 and not self.headers.get("Transfer-Encoding"),
+                    "ambiguous body framing",
+                )
+                n = int(lengths[0])
                 require(0 < n <= MAX_BODY, "body size")
-                self.connection.settimeout(2.0)
+                self.connection.settimeout(SOCKET_TIMEOUT_SECONDS)
                 raw = self.rfile.read(n)
 
                 def pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -317,7 +390,7 @@ def host(d: Director, participant: Any = None) -> ThreadingHTTPServer:
                     },
                 )
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server = BoundedDirectorServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     return server
