@@ -120,3 +120,7 @@ tools/paced_installed_acceptance/entrant_transport_corrected.py text eol=lf
 tools/paced_installed_acceptance/precommit.json text eol=lf
 docs/research/paced-functional-windows-board.json -text
 tools/test_paced_product_portable.py text eol=lf
+
+# Independent actual guard probe, frozen raw bytes.
+tools/guarded_paced_portable_probe.py text eol=lf
+tools/test_guarded_paced_product_portable.py text eol=lf
