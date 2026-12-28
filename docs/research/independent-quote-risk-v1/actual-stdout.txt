@@ -1,0 +1,434 @@
+{"research_policy": "6cbc684a8bdd4b84fbfa0b9ac467342dacae5e16dcf1d8db3aa8344849341b40", "manifest": "7b36cd3bef85519c17f1109cf608cd5d05bcfbb7fa5105c83e47e621c918ef88", "fixture_variants_predeclared": ["exact_archived_paid_orders", "complete_quote_support_adds_only_nonexecuting_quotes"]}
+{
+  "exact_existing_paid_orders": {
+    "exact_paid_settlements_and_trade_multisets": true,
+    "settlement": {
+      "cash_minor": 100949488,
+      "positions": {},
+      "paid_fees_minor": 50504,
+      "paid_turnover_minor": 101009800,
+      "actually_cash_only": true,
+      "actual_cash_only_return": 0.00949488
+    },
+    "coverage": {
+      "expected_market_points": 13,
+      "supported_quote_points": 6,
+      "expected_decision_points": 4,
+      "supported_quote_decision_points": 2,
+      "fully_executable_points": 5
+    },
+    "old_mdd_pair": [
+      0.01065012,
+      0.00985012
+    ],
+    "quote_mdd": null,
+    "quote_curve": null,
+    "decision_quote_curve": null,
+    "full_execution_curve": null,
+    "quote_path_x2": [
+      200000000,
+      null,
+      null,
+      null,
+      null,
+      197949976,
+      null,
+      null,
+      null,
+      201898976,
+      201898976,
+      201898976,
+      201898976
+    ],
+    "original_mark_path_A": [
+      100000000,
+      99975000,
+      99975000,
+      99975000,
+      99975000,
+      98934988,
+      99974988,
+      99974988,
+      99974988,
+      100949488,
+      100949488,
+      100949488,
+      100949488
+    ],
+    "original_mark_path_B": [
+      100000000,
+      99975000,
+      99975000,
+      99975000,
+      99975000,
+      99014988,
+      99974988,
+      99974988,
+      99974988,
+      100949488,
+      100949488,
+      100949488,
+      100949488
+    ],
+    "round_tick5_A": {
+      "tick": 5,
+      "revision": 6,
+      "through_timeline_sequence": 17,
+      "through_timeline_sha256": "8713ae1b7af04bd1d9daa852a3beaf0ee9e4394683bb446736e02470d180f463",
+      "settled_cash_minor": 49974988,
+      "paid_fees_minor": 25004,
+      "paid_turnover_minor": 50009800,
+      "old_last_trade_mark_equity_minor": 98934988,
+      "quote_mark_equity_minor_x2": 197949976,
+      "quote_supported": true,
+      "counterfactual_partial_cash_minor_not_bound": 54863647,
+      "counterfactual_full_equity_minor": null,
+      "fully_immediately_executable": false,
+      "positions_and_prints": [
+        {
+          "instrument_id": "F01",
+          "held_quantity": 10000,
+          "independent_bid": {
+            "price_ticks": 4896,
+            "quantity": 999,
+            "fresh_quantity": 999,
+            "oldest_age_ticks": 0,
+            "newest_age_ticks": 0
+          },
+          "independent_ask": {
+            "price_ticks": 4904,
+            "quantity": 999,
+            "fresh_quantity": 999,
+            "oldest_age_ticks": 0,
+            "newest_age_ticks": 0
+          },
+          "own_bid_excluded": null,
+          "own_ask_excluded": null,
+          "trading_halted": false,
+          "needed_fresh_depth": 500,
+          "quote_supported": true,
+          "quote_midpoint_ticks_x2": 9800,
+          "last_paid_print": {
+            "trade_id": "F01-2",
+            "tick": 5,
+            "age_ticks": 0,
+            "quantity": 1,
+            "price_ticks": 4896,
+            "entrant_involved": true,
+            "small_relative_to_holding": true,
+            "small_entrant_print": true
+          },
+          "last_third_party_print": null,
+          "immediate_sale_quantity": 999,
+          "residual_unsold_quantity": 9001,
+          "counterfactual_gross_minor": 4891104,
+          "counterfactual_fee_minor": 2445,
+          "flags": [
+            "small_entrant_involved_last_print",
+            "residual_inventory_not_immediately_executable"
+          ]
+        }
+      ]
+    },
+    "round_tick5_B": {
+      "tick": 5,
+      "revision": 6,
+      "through_timeline_sequence": 17,
+      "through_timeline_sha256": "9eff4c2a69a17617957979c3a5f6fb8f09c92839dcd38329cbac3c8f00f5c76b",
+      "settled_cash_minor": 49974988,
+      "paid_fees_minor": 25004,
+      "paid_turnover_minor": 50009800,
+      "old_last_trade_mark_equity_minor": 99014988,
+      "quote_mark_equity_minor_x2": 197949976,
+      "quote_supported": true,
+      "counterfactual_partial_cash_minor_not_bound": 54863647,
+      "counterfactual_full_equity_minor": null,
+      "fully_immediately_executable": false,
+      "positions_and_prints": [
+        {
+          "instrument_id": "F01",
+          "held_quantity": 10000,
+          "independent_bid": {
+            "price_ticks": 4896,
+            "quantity": 999,
+            "fresh_quantity": 999,
+            "oldest_age_ticks": 0,
+            "newest_age_ticks": 0
+          },
+          "independent_ask": {
+            "price_ticks": 4904,
+            "quantity": 999,
+            "fresh_quantity": 999,
+            "oldest_age_ticks": 0,
+            "newest_age_ticks": 0
+          },
+          "own_bid_excluded": null,
+          "own_ask_excluded": null,
+          "trading_halted": false,
+          "needed_fresh_depth": 500,
+          "quote_supported": true,
+          "quote_midpoint_ticks_x2": 9800,
+          "last_paid_print": {
+            "trade_id": "F01-2",
+            "tick": 5,
+            "age_ticks": 0,
+            "quantity": 1,
+            "price_ticks": 4904,
+            "entrant_involved": true,
+            "small_relative_to_holding": true,
+            "small_entrant_print": true
+          },
+          "last_third_party_print": null,
+          "immediate_sale_quantity": 999,
+          "residual_unsold_quantity": 9001,
+          "counterfactual_gross_minor": 4891104,
+          "counterfactual_fee_minor": 2445,
+          "flags": [
+            "small_entrant_involved_last_print",
+            "residual_inventory_not_immediately_executable"
+          ]
+        }
+      ]
+    },
+    "risk_rows_sha256_A": "7041dd4d633d9e0139c55acf5b266f0124569f502231758709a39d041a560f06",
+    "risk_rows_sha256_B": "8c5575d41ac425b75bbf0535c316eed6fb79a2d8858eccea0b3894aaebe72d3a",
+    "ranking_eligible": false
+  },
+  "additional_quote_support": {
+    "exact_paid_settlements_and_trade_multisets": true,
+    "settlement": {
+      "cash_minor": 100949488,
+      "positions": {},
+      "paid_fees_minor": 50504,
+      "paid_turnover_minor": 101009800,
+      "actually_cash_only": true,
+      "actual_cash_only_return": 0.00949488
+    },
+    "coverage": {
+      "expected_market_points": 13,
+      "supported_quote_points": 13,
+      "expected_decision_points": 4,
+      "supported_quote_decision_points": 4,
+      "fully_executable_points": 12
+    },
+    "old_mdd_pair": [
+      0.01065012,
+      0.00985012
+    ],
+    "quote_mdd": 0.01025012,
+    "quote_curve": {
+      "metric_version": "marketworld-equity-v1",
+      "value_scale": 2,
+      "initial_equity_scaled_minor": 200000000,
+      "final_equity_scaled_minor": 201898976,
+      "observation_count": 13,
+      "period_count": 12,
+      "period_ticks": 1,
+      "start_tick": 0,
+      "end_tick": 12,
+      "total_return": 0.009494880000000094,
+      "maximum_drawdown": 0.01025012,
+      "period_volatility": 0.004911992463737984,
+      "downside_deviation": 0.0028884095965760193,
+      "positive_period_ratio": 0.16666666666666666
+    },
+    "decision_quote_curve": {
+      "metric_version": "marketworld-equity-v1",
+      "value_scale": 2,
+      "initial_equity_scaled_minor": 200000000,
+      "final_equity_scaled_minor": 201898976,
+      "observation_count": 4,
+      "period_count": 3,
+      "period_ticks": 4,
+      "start_tick": 0,
+      "end_tick": 12,
+      "total_return": 0.009494880000000094,
+      "maximum_drawdown": 0.00025012,
+      "period_volatility": 0.00465505812429058,
+      "downside_deviation": 0.0001443375839334102,
+      "positive_period_ratio": 0.3333333333333333
+    },
+    "full_execution_curve": null,
+    "quote_path_x2": [
+      200000000,
+      199950000,
+      199950000,
+      199950000,
+      199950000,
+      197949976,
+      199949976,
+      199949976,
+      199949976,
+      201898976,
+      201898976,
+      201898976,
+      201898976
+    ],
+    "original_mark_path_A": [
+      100000000,
+      99975000,
+      99975000,
+      99975000,
+      99975000,
+      98934988,
+      99974988,
+      99974988,
+      99974988,
+      100949488,
+      100949488,
+      100949488,
+      100949488
+    ],
+    "original_mark_path_B": [
+      100000000,
+      99975000,
+      99975000,
+      99975000,
+      99975000,
+      99014988,
+      99974988,
+      99974988,
+      99974988,
+      100949488,
+      100949488,
+      100949488,
+      100949488
+    ],
+    "round_tick5_A": {
+      "tick": 5,
+      "revision": 11,
+      "through_timeline_sequence": 22,
+      "through_timeline_sha256": "005b47ff0f99aa2dd80930a2d0ec6a566d40f97c1629d1c239929a7b58330270",
+      "settled_cash_minor": 49974988,
+      "paid_fees_minor": 25004,
+      "paid_turnover_minor": 50009800,
+      "old_last_trade_mark_equity_minor": 98934988,
+      "quote_mark_equity_minor_x2": 197949976,
+      "quote_supported": true,
+      "counterfactual_partial_cash_minor_not_bound": 54863647,
+      "counterfactual_full_equity_minor": null,
+      "fully_immediately_executable": false,
+      "positions_and_prints": [
+        {
+          "instrument_id": "F01",
+          "held_quantity": 10000,
+          "independent_bid": {
+            "price_ticks": 4896,
+            "quantity": 999,
+            "fresh_quantity": 999,
+            "oldest_age_ticks": 0,
+            "newest_age_ticks": 0
+          },
+          "independent_ask": {
+            "price_ticks": 4904,
+            "quantity": 999,
+            "fresh_quantity": 999,
+            "oldest_age_ticks": 0,
+            "newest_age_ticks": 0
+          },
+          "own_bid_excluded": {
+            "price_ticks": 4902,
+            "quantity": 1,
+            "fresh_quantity": 1,
+            "oldest_age_ticks": 0,
+            "newest_age_ticks": 0
+          },
+          "own_ask_excluded": null,
+          "trading_halted": false,
+          "needed_fresh_depth": 500,
+          "quote_supported": true,
+          "quote_midpoint_ticks_x2": 9800,
+          "last_paid_print": {
+            "trade_id": "F01-2",
+            "tick": 5,
+            "age_ticks": 0,
+            "quantity": 1,
+            "price_ticks": 4896,
+            "entrant_involved": true,
+            "small_relative_to_holding": true,
+            "small_entrant_print": true
+          },
+          "last_third_party_print": null,
+          "immediate_sale_quantity": 999,
+          "residual_unsold_quantity": 9001,
+          "counterfactual_gross_minor": 4891104,
+          "counterfactual_fee_minor": 2445,
+          "flags": [
+            "small_entrant_involved_last_print",
+            "residual_inventory_not_immediately_executable"
+          ]
+        }
+      ]
+    },
+    "round_tick5_B": {
+      "tick": 5,
+      "revision": 11,
+      "through_timeline_sequence": 22,
+      "through_timeline_sha256": "680cb77e5f0a1af60a5922c166ac83c8a6fffdd8a1fd19752478f96da25375df",
+      "settled_cash_minor": 49974988,
+      "paid_fees_minor": 25004,
+      "paid_turnover_minor": 50009800,
+      "old_last_trade_mark_equity_minor": 99014988,
+      "quote_mark_equity_minor_x2": 197949976,
+      "quote_supported": true,
+      "counterfactual_partial_cash_minor_not_bound": 54863647,
+      "counterfactual_full_equity_minor": null,
+      "fully_immediately_executable": false,
+      "positions_and_prints": [
+        {
+          "instrument_id": "F01",
+          "held_quantity": 10000,
+          "independent_bid": {
+            "price_ticks": 4896,
+            "quantity": 999,
+            "fresh_quantity": 999,
+            "oldest_age_ticks": 0,
+            "newest_age_ticks": 0
+          },
+          "independent_ask": {
+            "price_ticks": 4904,
+            "quantity": 999,
+            "fresh_quantity": 999,
+            "oldest_age_ticks": 0,
+            "newest_age_ticks": 0
+          },
+          "own_bid_excluded": {
+            "price_ticks": 4902,
+            "quantity": 1,
+            "fresh_quantity": 1,
+            "oldest_age_ticks": 0,
+            "newest_age_ticks": 0
+          },
+          "own_ask_excluded": null,
+          "trading_halted": false,
+          "needed_fresh_depth": 500,
+          "quote_supported": true,
+          "quote_midpoint_ticks_x2": 9800,
+          "last_paid_print": {
+            "trade_id": "F01-2",
+            "tick": 5,
+            "age_ticks": 0,
+            "quantity": 1,
+            "price_ticks": 4904,
+            "entrant_involved": true,
+            "small_relative_to_holding": true,
+            "small_entrant_print": true
+          },
+          "last_third_party_print": null,
+          "immediate_sale_quantity": 999,
+          "residual_unsold_quantity": 9001,
+          "counterfactual_gross_minor": 4891104,
+          "counterfactual_fee_minor": 2445,
+          "flags": [
+            "small_entrant_involved_last_print",
+            "residual_inventory_not_immediately_executable"
+          ]
+        }
+      ]
+    },
+    "risk_rows_sha256_A": "50317021e97c22d1612ebe594cd826fd16e7141f394154baa63aa840b390ebb5",
+    "risk_rows_sha256_B": "e75a5dc3112edb8ccfdcb02ff5ce18f3b7954428b2905e202a3efb3541efbb43",
+    "ranking_eligible": false
+  },
+  "paid_tape_and_final_accounts_same_even_across_fixture_variants": true
+}

@@ -1,0 +1,1 @@
+Original driver parse failure, before any source module or market launch:\nSyntaxError: closing parenthesis '}' does not match opening parenthesis '[' on line 21\nCorrection: add the closing participants list-comprehension bracket. Only that syntax correction; no experiment started in first attempt.
