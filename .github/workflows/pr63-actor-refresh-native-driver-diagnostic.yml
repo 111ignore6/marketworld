@@ -1,0 +1,52 @@
+name: Actor developer no-market raw-driver diagnosis
+on:
+  push:
+    branches: [evidence/pr63-actor-refresh-native-driver-diagnostic-v1]
+jobs:
+  preflight-only:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Raw archive all frozen harness inputs and diagnose driver translation
+        shell: pwsh
+        run: |
+          $p="docs/research/pr63-actor-refresh-short-gate-v1"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$env:RUNNER_TEMP\harness.zip" HEAD $p
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$env:RUNNER_TEMP\harness.zip" "$env:RUNNER_TEMP\harness"
+          python -I -B "$env:RUNNER_TEMP\harness\$p\native_driver_diagnostic.py" "$env:RUNNER_TEMP\safe-diagnostic.json" "$env:RUNNER_TEMP\harness"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - name: Build and install exact raw candidate wheel
+        shell: pwsh
+        run: |
+          $hostCommit="b82becf73cc5115655f2497f18cce7bce01a0ad3"
+          if ((git rev-parse "$hostCommit^{tree}") -ne "6b04214a687eb6cd12745208c35eec972ee3ac5d") {throw "tree differs"}
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$env:RUNNER_TEMP\actor-host.zip" $hostCommit
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$env:RUNNER_TEMP\actor-host.zip" "$env:RUNNER_TEMP\actor-host"
+          python -m pip wheel --no-deps --wheel-dir "$env:RUNNER_TEMP\actor-wheel" "$env:RUNNER_TEMP\actor-host"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          $wheel=(Get-ChildItem "$env:RUNNER_TEMP\actor-wheel\marketworld-*.whl").FullName
+          python -m pip install $wheel
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - name: No-market raw input package preflight
+        shell: pwsh
+        run: |
+          $p="$env:RUNNER_TEMP\harness\docs\research\pr63-actor-refresh-short-gate-v1"
+          $wheel=(Get-ChildItem "$env:RUNNER_TEMP\actor-wheel\marketworld-*.whl").FullName
+          python -I -B "$p\native_preflight.py" "$env:RUNNER_TEMP\actor-host" $wheel "$p\driver.py.txt" "$env:RUNNER_TEMP\safe-preflight.json"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actor-refresh-driver-diagnostic-safe
+          path: |
+            ${{ runner.temp }}/safe-diagnostic.json
+            ${{ runner.temp }}/safe-preflight.json
+          if-no-files-found: warn
