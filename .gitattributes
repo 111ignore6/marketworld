@@ -111,3 +111,4 @@ tools/portable_product_session.py text eol=lf
 tools/portable_product_prepare_exam.py text eol=lf
 docs/research/exam-cohort-demo-windows-board.json text eol=lf
 docs/research/exam-cohort-demo-windows-board-status.json -text
+src/marketworld/doctor.py text eol=lf

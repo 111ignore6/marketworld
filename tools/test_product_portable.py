@@ -115,6 +115,7 @@ def run(archive: Path, output: Path) -> None:
     assert runtime.is_file()
     meta = json.loads((app/"PRODUCT-SOURCE.json").read_bytes())
     assert meta["ranking_eligible"] is False
+    assert digest(app/"runtime/packages/marketworld/doctor.py")==meta["doctor_source_sha256"]
     for name in (
         "Start.cmd","Batch.cmd","ControlServer.cmd","Terminal.cmd",
         "marketworld.cmd","doctor.cmd","control.cmd","economic.cmd",
@@ -148,6 +149,7 @@ def run(archive: Path, output: Path) -> None:
         host_source_commit=meta["host_source_commit"],
         package_source_commit=meta["package_source_commit"],
         host_source_sha256=meta["host_source_sha256"],
+        doctor_source_sha256=meta["doctor_source_sha256"],
         legacy_doctor_ok=doctor["ok"],legacy_start_batch_help=True,
     )
     save()

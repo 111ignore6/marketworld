@@ -129,7 +129,7 @@ evidence; merely launching or comparing returns is not official scoring.
 ## 4. Public research board and provenance
 
 This delivery includes the independently verified **native Windows two-entrant
-scripted engineering reproduction** from exact host S; start that current
+scripted engineering reproduction** from original exact host S; start that current
 unranked publication first:
 
     .\ProductBoard.cmd demo ".\examples\current-engineering-board.json" --sha256 "3997f41a3c77f43408485ffb12e592b985c3ecdbf11792ada912e14535a6f507"
@@ -163,3 +163,11 @@ is not a signature. Product acceptance must use a fresh extraction with no
 system Python on PATH, actual external one-buy order/fill and terminal ACK, retained
 independent replay, and exact precommitted package edition. No hidden seed,
 full-hour timing, generalized multi-agent security or formal leaderboard claim.
+
+The delivery host is the separately native-focused Unicode Doctor compatibility
+child of S (3a3f03018c0801c684f2e74ea9674bfef9693767). Only the worker-import check removed an unnecessary
+Unicode installation path print; real subprocess import and nonzero failure
+gate unchanged. The selected economic/product engine source digest and all
+previous T board results remain exact original S, not a new competitive run.
+The rebuilt package has a new exact host Git identity and must validate its
+own operator/source edition and fresh extraction.

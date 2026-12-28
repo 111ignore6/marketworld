@@ -31,7 +31,7 @@ jobs:
       - name: Exact clean host-source package, no alternate runtime
         shell: pwsh
         env:
-          QUALIFIED_HOST: ${{ inputs.qualified_host || '0f733372a13e5a8f9928a3791f6064f0738170a7' }}
+          QUALIFIED_HOST: ${{ inputs.qualified_host || '3a3f03018c0801c684f2e74ea9674bfef9693767' }}
           PACKAGE_HEAD: ${{ inputs.expected_package_head || github.sha }}
         run: |
           if ((git rev-parse HEAD).Trim() -ne $env:PACKAGE_HEAD) { throw 'Wrong package source' }

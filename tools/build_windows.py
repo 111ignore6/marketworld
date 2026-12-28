@@ -210,7 +210,7 @@ def product_source_manifest(
     raw = json.dumps(files, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
     if hashlib.sha256(raw).hexdigest() != reported["host_source_sha256"]:
         raise ValueError("product source map digest differs")
-    for name in ("scenarios/run_product_board.py", "scenarios/product_client.py"):
+    for name in ("scenarios/run_product_board.py", "scenarios/product_client.py", "doctor.py"):
         expected = _exact_checkout_bytes(root, commit, f"src/marketworld/{name}")
         if (vendor / "marketworld" / name).read_bytes() != expected:
             raise ValueError(f"product auxiliary source mismatch: {name}")
@@ -234,6 +234,9 @@ def product_source_manifest(
         "host_source_sha256": reported["host_source_sha256"],
         "source_file_sha256": files,
         "project_wheel_sha256": wheel_sha,
+        "doctor_source_sha256": hashlib.sha256(
+            _exact_checkout_bytes(root, commit, "src/marketworld/doctor.py"),
+        ).hexdigest(),
         "known_demo_plan_sha256": plan_sha,
         "reference_agent_sha256": reference_sha,
         "demo_entrants_sha256": hashlib.sha256(demo_entrants).hexdigest(),
