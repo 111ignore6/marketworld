@@ -1,0 +1,40 @@
+"""Verify retained native artifacts; no engine or official score."""
+import hashlib,json,zipfile
+from pathlib import Path
+ROOT=Path(__file__).resolve().parent
+metadata=json.loads('''[
+  {
+    "id": 18035580210,
+    "name": "delayed-pilot-12856c511896553a4860147eabcfa414067963e8-late",
+    "digest": "sha256:2425fa64da62221472a4c8408a502d364b0100301638e934b4bf976135e349b0",
+    "size": 1415
+  },
+  {
+    "id": 18035161895,
+    "name": "delayed-pilot-12856c511896553a4860147eabcfa414067963e8-invalid",
+    "digest": "sha256:30ccc9c882fb1d02ab784f08be153c40081a05580e99fb6d516e3e006be545c0",
+    "size": 1403
+  },
+  {
+    "id": 18032809856,
+    "name": "delayed-pilot-12856c511896553a4860147eabcfa414067963e8-success",
+    "digest": "sha256:2d68dc0c7e9d0ba076d84c457cac208800ecc2e49208f4c6a6e225b606007aed",
+    "size": 3021
+  }
+]''')
+for m in metadata:
+ arm=m["name"].split("-")[-1]; p=ROOT/f"windows-{arm}.zip"
+ raw=p.read_bytes()
+ assert len(raw)==m["size"] and "sha256:"+hashlib.sha256(raw).hexdigest()==m["digest"]
+ with zipfile.ZipFile(p) as z:
+  assert z.testzip() is None and z.namelist()==["evidence.json"]
+  row=json.loads(z.read("evidence.json"))
+  assert row==json.loads((ROOT/f"windows-{arm}.json").read_text())
+ assert row["head"]=="12856c511896553a4860147eabcfa414067963e8" and row["source_parent"]=="f516b1805401a6e2ae4f43676f887b4afdbdd415"
+ assert row["platform"]=="Windows" and row["clock"]["implementation"]=="QueryPerformanceCounter()" and row["clock"]["resolution"]==1e-7
+ assert row["recovered_read_only"] and not row["official_report_exists"] and not row["full_trial_completed"]
+ if arm=="success":
+  assert row["actor_ticks"]==[4,4,8] and row["schedule"]["completed_windows"]==12 and row["intents"][2]["receipts"]==[]
+ else:
+  assert not row["actor_ticks"] and row["failure"] and not row["intents"]
+ print(arm,"verified",m["digest"])
