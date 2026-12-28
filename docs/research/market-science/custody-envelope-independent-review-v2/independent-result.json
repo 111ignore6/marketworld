@@ -1,0 +1,66 @@
+{
+  "authenticated_helper_entered_after_burn": true,
+  "concurrent_duplicate": {
+    "attempts": 8,
+    "helper_calls": 1,
+    "private_successes": 1,
+    "sanitized_failures": 7
+  },
+  "counts": {
+    "authenticated_failure_burned": 3,
+    "preauth_rejected_without_burn": 15
+  },
+  "cryptography": "50.0.0",
+  "duplicate_trace_flags": {
+    "decrypt_helper_frame": false,
+    "exception_context_present": false,
+    "ordinary_trace_contains_marker": false,
+    "plaintext_or_cek_in_open_frame": false
+  },
+  "openssl": "OpenSSL 4.0.1 9 Jun 2026",
+  "rejections": [
+    "nonce_length_11",
+    "nonce_length_13",
+    "wrapped_key_length_383",
+    "wrapped_key_length_385",
+    "signed_ciphertext_length_0",
+    "signed_ciphertext_length_16",
+    "signed_ciphertext_length_1048593",
+    "bool_length",
+    "noncanonical_b64",
+    "duplicate_context_key",
+    "bool_clock",
+    "exclusive_expiry",
+    "wrong_context_same_once_identity",
+    "unsigned_invalid_wrap",
+    "unsigned_context_changed",
+    "ttl_above_300",
+    "registry_duplicate_keys",
+    "seal_wrong_registered_pair",
+    "cross_purpose_old_context",
+    "cross_purpose_expected_changed",
+    "cross_purpose_public_verify",
+    "signed_invalid_wrap_burned_no_retry",
+    "signed_invalid_tag_burned_no_retry",
+    "signed_wrong_cek_length_burned_no_retry",
+    "duplicate_direct_open",
+    "signed_bad_tag_direct",
+    "post_open_failure_no_retry"
+  ],
+  "residuals": {
+    "caller_changed_registry_with_distinct_roles_can_reauthorize": true,
+    "caller_time_is_trusted_not_external_clock": true,
+    "fresh_gate_allows_replay": true,
+    "no_durable_burn_or_OS_isolation_test": true,
+    "plaintext_length_exactly_revealed": true
+  },
+  "scope": "synthetic ephemeral keys only; no real seed/key/ciphertext/trace values exported; no market/native launch",
+  "signed_bad_tag_trace_flags": {
+    "decrypt_helper_frame": false,
+    "exception_context_present": false,
+    "ordinary_trace_contains_marker": false,
+    "plaintext_or_cek_in_open_frame": false
+  },
+  "source_sha256": "cf5242a1c6d104fbbfaf6dfe420ce23addc18e66ce126d0079c5218b56724e15",
+  "unexpected_helper_failure_sanitized_and_burned": true
+}
