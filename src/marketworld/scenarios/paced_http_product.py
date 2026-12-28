@@ -6,13 +6,16 @@ import json
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from secrets import compare_digest
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 
 from marketworld.scenarios.paced_http_full_research import AcceleratedHTTPBridge
 from marketworld.scenarios.product_research import canonical, digest, require
+
+if TYPE_CHECKING:
+    from marketworld.scenarios.economic_trial import EconomicDecision
 
 VERSION = "marketworld-http-paced-accelerated-product-research-v1"
 
@@ -22,6 +25,7 @@ class ProductPacedSessionBridge(AcceleratedHTTPBridge):
 
     def __init__(self, root: Path, model: str, plan_commitment: str) -> None:
         self.history_view: dict[str, Any] | None = None
+        self._accepted_submit_ids: set[str] = set()
         super().__init__(root, model, plan_commitment)
 
     def publish_history(
@@ -69,6 +73,17 @@ class ProductPacedSessionBridge(AcceleratedHTTPBridge):
             }
             self.history_view = json.loads(canonical({**body, "history_sha256": digest(body)}))
 
+    def _validate_new_submit_ids(self, decision: EconomicDecision) -> tuple[str, ...]:
+        ids = tuple(action.order_id for action in decision.actions if action.kind == "submit")
+        if len(ids) != len(set(ids)) or self._accepted_submit_ids.intersection(ids):
+            # No reply, ID consumption or partial execution. The same active
+            # decision remains open for a valid corrected request.
+            raise HTTPException(409, "duplicate new submit order_id; use unique IDs")
+        return ids
+
+    def _record_new_submit_ids(self, ids: tuple[str, ...]) -> None:
+        self._accepted_submit_ids.update(ids)
+
     def _app(self) -> FastAPI:
         from marketworld.scenarios.economic_trial import EconomicDecision
 
@@ -110,6 +125,10 @@ class ProductPacedSessionBridge(AcceleratedHTTPBridge):
                 "model": self.model_label,
                 "plan_commitment": self.plan_commitment,
                 "decision_schema": EconomicDecision.model_json_schema(),
+                "new_submit_order_id_policy": (
+                    "unique across session and within each batch; "
+                    "exact accepted retry is idempotent; duplicate new ID returns409 before receipt"
+                ),
                 "public_history": "GET /history; wait until available before ready",
                 "feed": "GET /market-feed?after=<cursor>; bounded pages of 32 released ticks",
                 "entrant": {

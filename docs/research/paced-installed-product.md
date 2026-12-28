@@ -87,3 +87,18 @@ fills. Product terminal result is captured before seal and retained; supported
 writer/gateway uses `_HybridWriteStore`, not internal read-only verifier's
 hot-only method. No general storage/host changes made to address an unsupported
 read-store fill query convenience gap.
+
+New submit order IDs must be unique across the session and within a decision
+batch, including earlier accepted submissions that the market later rejects.
+An exact retry of the same already-accepted decision bytes remains idempotent.
+The duplicate-admission correction returns HTTP409 with a clear unique-ID
+error **before** a 202 transport receipt or any batch action; no accepted ID is
+consumed, and the same still-open decision may submit a valid corrected body.
+Cancellation references a previously used submission ID normally (cancel IDs
+are not new submit IDs). Market matching/rejection semantics unchanged.
+
+Original PR53 actual malicious/invalid duplicate same-batch fixture retained:
+202 received then first actual submit committed, second duplicate failed own
+session `order ID reused`, no completed report, sibling host unaffected. See
+[evidence/security-native-proof-v1 PR53 scope and duplicate proof](https://github.com/111ignore6/marketworld/blob/evidence/security-native-proof-v1/docs/research/security-native-proof-v1/PR53-PACED-SCOPE-AND-DUPLICATE.md).
+Correction is a separate child, older packaged validation remains exact.
