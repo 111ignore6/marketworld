@@ -1,0 +1,43 @@
+name: PR63 exact-source native diagnostic NO MARKET
+on:
+  push:
+    branches: [evidence/pr63-integrated-native-preflight-diagnostic-v1]
+jobs:
+  inspect-only:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Original archive and installed wheel byte map (no market)
+        shell: pwsh
+        run: |
+          $hostCommit = "0a5bc93045898eb2b7a54b14d4dcfaac6d046bd7"
+          git archive --format=zip --output="$env:RUNNER_TEMP\original.zip" $hostCommit
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Expand-Archive -LiteralPath "$env:RUNNER_TEMP\original.zip" -DestinationPath "$env:RUNNER_TEMP\original"
+          python -m pip install "$env:RUNNER_TEMP\original"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/pr63_full_integrated/diagnose_exact_source.py tools/pr63_full_integrated/precommit.json "$env:RUNNER_TEMP\original.zip" "$env:RUNNER_TEMP\original-safe.json" original
+      - name: Explicit raw archive mode and installed wheel exact check (no market)
+        shell: pwsh
+        run: |
+          $hostCommit = "0a5bc93045898eb2b7a54b14d4dcfaac6d046bd7"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$env:RUNNER_TEMP\corrected.zip" $hostCommit
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Expand-Archive -LiteralPath "$env:RUNNER_TEMP\corrected.zip" -DestinationPath "$env:RUNNER_TEMP\corrected"
+          python -m pip install --no-deps --force-reinstall "$env:RUNNER_TEMP\corrected"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/pr63_full_integrated/diagnose_exact_source.py tools/pr63_full_integrated/precommit.json "$env:RUNNER_TEMP\corrected.zip" "$env:RUNNER_TEMP\corrected-safe.json" corrected
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr63-no-market-diagnostic-safe
+          path: |
+            ${{ runner.temp }}/original-safe.json
+            ${{ runner.temp }}/corrected-safe.json
+          if-no-files-found: warn
