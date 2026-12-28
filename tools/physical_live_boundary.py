@@ -69,7 +69,10 @@ def attest(source, tree):
             and struct.calcsize("P")==8, "native Windows x64 required")
     require(git("rev-parse","HEAD").decode().strip()==source
             and git("rev-parse","HEAD^{tree}").decode().strip()==tree
-            and git("rev-parse","HEAD^1").decode().strip()==M["parent"]
+            and git("rev-parse","HEAD^1").decode().strip()==
+                "13841e9f6a04a0941102015113e127253e414312"
+            and git("rev-parse","13841e9f6a04a0941102015113e127253e414312^1").decode().strip()
+                ==M["parent"]
             and git("rev-parse",M["parent"]+"^{tree}").decode().strip()==M["parent_tree"],
             "exact physical live source differs")
     installed = unified_attest(source,tree)
@@ -219,7 +222,8 @@ def arm(work, label, command):
                       "news":[asdict(n) for n in release.news],
                       "target_disclosures":[asdict(d) for d in release.disclosures
                                             if d.symbol in target_symbols]}
-    return {"arm":label,"live_receipt":receipt,"status":"verified","ranking_eligible":False,"score_eligible":False,
+    return {"arm":label,"live_receipt":receipt,"status":"verified",
+            "ranking_eligible":False,"score_eligible":False,
             "ledger_sha256":ledger_hash,
             "report_sha256":hashfile(root/"physical-research-report.json"),
             "proof_sha256":digest(canonical(proof)),"resource":resource,"valuation":valuation,
@@ -237,7 +241,8 @@ def operator_main(directory):
     require(request["boundary"]["tick"]==156 and request["boundary"]["completed_decisions"]==36,
             "operator saw wrong boundary")
     # A prospectively frozen engineering command is submitted only after the real request.
-    publish(Path(directory)/"response.json",signed_response(key,request,PhysicalShock(**M["command"])))
+    publish(Path(directory)/"response.json",
+            signed_response(key,request,PhysicalShock(**M["command"])))
     return 0
 
 
@@ -253,7 +258,8 @@ def main():
     a.evidence.mkdir(parents=True,exist_ok=False)
     a.work.mkdir(parents=True,exist_ok=False)
     evidence={"source":attest(a.source,a.tree),"seed":M["seed"],"command":M["command"],
-              "scope":"live trusted operator command; regenerated future projection, not incremental",
+              "scope":("live trusted operator command; regenerated future projection, "
+                       "not incremental"),
               "comparison":M["comparison"]}
     try:
         row=arm(a.work,"live",PhysicalShock(**M["command"]))
@@ -262,7 +268,8 @@ def main():
             "actual_tape","ledger_sha256","history_boundary","pre_release_public_sha256",
             "prehistory_sha256","public_release","valuation",
         )) and all(row["reaction"][key]==expected["reaction"][key] for key in (
-            "pre_disclosure_prefix_sha256","pre_disclosure_actions","reaction_actions","reaction_fills",
+            "pre_disclosure_prefix_sha256","pre_disclosure_actions",
+            "reaction_actions","reaction_fills",
         ))
         evidence["row"]=row
         evidence["status"]="verified" if valid else "comparison-mismatch"

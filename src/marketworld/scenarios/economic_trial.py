@@ -32,6 +32,7 @@ from marketworld.evaluation.metrics import EvaluationInputError, evaluate_equity
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Side
 from marketworld.participants.service import (
+    ParticipantPrincipal,
     RunManager,
     experimental_checkpoint_registration_projection,
 )
@@ -43,6 +44,7 @@ from marketworld.runs.checkpoint import (
 )
 from marketworld.runs.experiment import RunStatus
 from marketworld.runs.state_stream import stream_state_fingerprint
+from marketworld.scenarios import live_physical_operator as live_operator_protocol
 from marketworld.scenarios.background_market import (
     BACKGROUND_ROLE_ALLOCATION_POLICIES,
     DEFAULT_BACKGROUND_ROLE_ALLOCATION,
@@ -58,7 +60,6 @@ from marketworld.scenarios.background_market import (
     build_roster,
     execute_background_window,
 )
-from marketworld.scenarios import live_physical_operator as live_operator_protocol
 from marketworld.scenarios.batch import _agent_environment
 from marketworld.scenarios.continuous_history import (
     HISTORY_MODE,
@@ -265,6 +266,26 @@ def _init_manifest(
             {"participant_id": ENTRANT, "cash_minor": config.initial_participant_cash_minor},
         ],
     })
+
+
+def _live_boundary(
+    manager: RunManager, entrant: ParticipantPrincipal, manifest: InitManifest,
+    completed_decisions: int, root: Path,
+) -> dict[str, Any]:
+    current = manager.observation(entrant)
+    return {
+        "manifest_sha256": sha256(_canonical(manifest.model_dump(mode="json"))).hexdigest(),
+        "completed_decisions": completed_decisions,
+        "tick": current.current_tick,
+        "revision": current.market_revision,
+        "durable_head": manager._store.timeline_head_sequence(RUN_ID),
+        "state_sha256": stream_state_fingerprint(
+            manager.get_run(RUN_ID), include_journal=True,
+        ),
+        "consumed_public_log_sha256": sha256((
+            root / "public-window-evidence.jsonl"
+        ).read_bytes()).hexdigest(),
+    }
 
 
 def _score(
@@ -1337,31 +1358,21 @@ def run_economic_trial(
                             pacer.complete(number)
                         latencies.append((time.perf_counter() - before) * 1000)
                         completed_decisions += 1
-                        if live_physical_operator is not None and completed_decisions == live_operator_protocol.CUTOFF:
+                        if (
+                            live_physical_operator is not None
+                            and completed_decisions == live_operator_protocol.CUTOFF
+                        ):
                             require_idle_transaction(manager)
                             log.flush()
-                            if not isinstance(world, NetworkWorld) or (public.day, public.window) != (5, 5):
+                            if (
+                                not isinstance(world, NetworkWorld)
+                                or (public.day, public.window) != (5, 5)
+                            ):
                                 raise RuntimeError("live operator cutoff differs")
 
-                            def boundary() -> dict[str, Any]:
-                                current = manager.observation(entrant)
-                                return {
-                                    "manifest_sha256": sha256(_canonical(
-                                        manifest.model_dump(mode="json"),
-                                    )).hexdigest(),
-                                    "completed_decisions": completed_decisions,
-                                    "tick": current.current_tick,
-                                    "revision": current.market_revision,
-                                    "durable_head": manager._store.timeline_head_sequence(RUN_ID),
-                                    "state_sha256": stream_state_fingerprint(
-                                        manager.get_run(RUN_ID), include_journal=True,
-                                    ),
-                                    "consumed_public_log_sha256": sha256((
-                                        root / "public-window-evidence.jsonl"
-                                    ).read_bytes()).hexdigest(),
-                                }
-
-                            before_boundary = boundary()
+                            before_boundary = _live_boundary(
+                                manager, entrant, manifest, completed_decisions, root,
+                            )
                             physical_shock = live_physical_operator.receive(before_boundary)
                             live_baseline = world
                             physical_world = branch_physical_world(config, physical_shock)
@@ -1372,21 +1383,28 @@ def run_economic_trial(
                                 or _init_manifest(
                                     candidate, maker_depth_multiplier, liquidity_profile,
                                     history_mode,
-                                    background_role_allocation_policy=background_role_allocation_policy,
+                                    background_role_allocation_policy=(
+                                        background_role_allocation_policy
+                                    ),
                                 ) != manifest
                             ):
-                                raise RuntimeError("live physical branch changed consumed projection")
+                                raise RuntimeError(
+                                    "live physical branch changed consumed projection",
+                                )
                             prior_network_sha = network_sha
                             network_sha = write_physical_ledger(
                                 physical_world, root / "private-live-physical-ledger.jsonl",
                             )
-                            after_boundary = boundary()
+                            after_boundary = _live_boundary(
+                                manager, entrant, manifest, completed_decisions, root,
+                            )
                             if after_boundary != before_boundary:
                                 raise RuntimeError("live physical branch changed matching state")
                             live_receipt = {
                                 "version": live_operator_protocol.VERSION,
                                 "request": live_physical_operator.request,
-                                "authenticated_response_sha256": live_physical_operator.response_sha256,
+                                "authenticated_response_sha256":
+                                    live_physical_operator.response_sha256,
                                 "command": asdict(physical_shock),
                                 "before": before_boundary, "after": after_boundary,
                                 "baseline_ledger_sha256": prior_network_sha,
@@ -1394,7 +1412,9 @@ def run_economic_trial(
                                 "prefix_truth_sha256": physical_world.prefix_truth_sha256,
                                 "prefix_public_sha256": physical_world.prefix_public_sha256,
                             }
-                            _write_private(root / "private-live-operator-receipt.json", live_receipt)
+                            _write_private(
+                                root / "private-live-operator-receipt.json", live_receipt,
+                            )
                             world = candidate
                             actual_world_model = PHYSICAL_DIRECTOR_VERSION
                             public_digest = sha256(_canonical({
@@ -1573,8 +1593,12 @@ def run_economic_trial(
                                     or live_receipt["before"] != live_receipt["after"]
                                     or sha256(b"".join((
                                         root / "public-window-evidence.jsonl"
-                                    ).read_bytes().splitlines(keepends=True)[:live_operator_protocol.CUTOFF]))
-                                    .hexdigest() != live_receipt["before"]["consumed_public_log_sha256"]
+                                    ).read_bytes().splitlines(keepends=True)[
+                                        :live_operator_protocol.CUTOFF
+                                    ]))
+                                    .hexdigest() != live_receipt["before"][
+                                        "consumed_public_log_sha256"
+                                    ]
                                 ):
                                     raise RuntimeError("retained live operator prefix differs")
                                 ledger_path = root / "private-live-physical-ledger.jsonl"
