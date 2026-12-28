@@ -1,0 +1,357 @@
+{
+  "scope": "Native Windows engineering only, public seeds two clusters, no inference or formal ranking",
+  "source": "86dabe73009c9913c6fb450ced5e29bfe47ce076",
+  "tree": "61980227b8c70bb1dd9f99b563c2e1e4efcfb7e5",
+  "parent": "b460a541d7ad20e7b02febac245ed5e15abd117a",
+  "workflow": 52258284080,
+  "aggregateJob": 161612129389,
+  "artifacts": [
+    {
+      "id": 18036540131,
+      "name": "discrimination-pilot-aggregate",
+      "sha256": "3ccba7e0e198dc531f0ebc8f754c40c91e94049254c4cebcdaee0493221864e5",
+      "bytes": 12438
+    },
+    {
+      "id": 18036061039,
+      "name": "discrimination-pilot-271828182-normal",
+      "sha256": "910cba16597f80fdea529e5318f29dfbea705d89d40dd90db6dafbd708c22600",
+      "bytes": 14553
+    },
+    {
+      "id": 18035666362,
+      "name": "discrimination-pilot-314159265-normal",
+      "sha256": "2c48c0e41fc4789f3e8291d228392c84ead95931cdee2d059ca25eaf9e070c58",
+      "bytes": 14568
+    },
+    {
+      "id": 18035651143,
+      "name": "discrimination-pilot-314159265-supply_crisis",
+      "sha256": "bd68475d8e9c5b30e4d6fece31e77b74b8318d3349eb120207b112e9428e3b52",
+      "bytes": 14634
+    },
+    {
+      "id": 18035356753,
+      "name": "discrimination-pilot-271828182-supply_crisis",
+      "sha256": "691fd1aa8887a16f600cc353e2b1e15d18b8693b965a945117aa8760fee6c67c",
+      "bytes": 14619
+    }
+  ],
+  "rows": [
+    {
+      "seed": 271828182,
+      "scenario": "normal",
+      "strategy": "cash",
+      "mark": 0,
+      "liq": 0,
+      "drawdown": 0,
+      "fills": 0,
+      "wall": 37.1932932,
+      "p95": 219.1891999999882,
+      "p99": 246.9191000000137,
+      "rss": 102805504,
+      "workspace": 48373688,
+      "db": 3497984
+    },
+    {
+      "seed": 271828182,
+      "scenario": "normal",
+      "strategy": "buy-hold",
+      "mark": 0.01800727999999996,
+      "liq": 0.01655464,
+      "drawdown": 0.00076008,
+      "fills": 21,
+      "wall": 39.00269540000002,
+      "p95": 233.64809999998215,
+      "p99": 266.99329999999577,
+      "rss": 105783296,
+      "workspace": 48410608,
+      "db": 3497984
+    },
+    {
+      "seed": 271828182,
+      "scenario": "normal",
+      "strategy": "momentum",
+      "mark": 0.014292949999999971,
+      "liq": 0.01297653,
+      "drawdown": 0.00099545,
+      "fills": 309,
+      "wall": 39.5357793,
+      "p95": 240.25159999996504,
+      "p99": 335.9102000000007,
+      "rss": 103518208,
+      "workspace": 48574512,
+      "db": 3518464
+    },
+    {
+      "seed": 271828182,
+      "scenario": "normal",
+      "strategy": "fundamental",
+      "mark": 0.007439849999999915,
+      "liq": 0.00604351,
+      "drawdown": 0.00129883,
+      "fills": 156,
+      "wall": 38.65930519999995,
+      "p95": 229.89649999999529,
+      "p99": 269.3965000000276,
+      "rss": 105279488,
+      "workspace": 48467984,
+      "db": 3506176
+    },
+    {
+      "seed": 314159265,
+      "scenario": "normal",
+      "strategy": "cash",
+      "mark": 0,
+      "liq": 0,
+      "drawdown": 0,
+      "fills": 0,
+      "wall": 67.56866349999999,
+      "p95": 389.3523999999786,
+      "p99": 445.56270000001064,
+      "rss": 101122048,
+      "workspace": 48519168,
+      "db": 3510272
+    },
+    {
+      "seed": 314159265,
+      "scenario": "normal",
+      "strategy": "buy-hold",
+      "mark": 0.017252119999999982,
+      "liq": 0.01568249,
+      "drawdown": 0.00091763,
+      "fills": 26,
+      "wall": 68.4688352,
+      "p95": 409.09499999997934,
+      "p99": 475.9851000000026,
+      "rss": 99811328,
+      "workspace": 48506344,
+      "db": 3506176
+    },
+    {
+      "seed": 314159265,
+      "scenario": "normal",
+      "strategy": "momentum",
+      "mark": 0.011336240000000108,
+      "liq": 0.00968933,
+      "drawdown": 0.00141017,
+      "fills": 327,
+      "wall": 69.0895726,
+      "p95": 391.91099999999324,
+      "p99": 443.44999999998436,
+      "rss": 90173440,
+      "workspace": 48649824,
+      "db": 3530752
+    },
+    {
+      "seed": 314159265,
+      "scenario": "normal",
+      "strategy": "fundamental",
+      "mark": 0.007680820000000033,
+      "liq": 0.0062569,
+      "drawdown": 0.00156659,
+      "fills": 160,
+      "wall": 67.78373800000003,
+      "p95": 396.3136999999506,
+      "p99": 468.400900000006,
+      "rss": 93212672,
+      "workspace": 48552512,
+      "db": 3522560
+    },
+    {
+      "seed": 314159265,
+      "scenario": "supply_crisis",
+      "strategy": "cash",
+      "mark": 0,
+      "liq": 0,
+      "drawdown": 0,
+      "fills": 0,
+      "wall": 50.724417700000004,
+      "p95": 299.4860000000017,
+      "p99": 352.23849999999857,
+      "rss": 101302272,
+      "workspace": 48678711,
+      "db": 3522560
+    },
+    {
+      "seed": 314159265,
+      "scenario": "supply_crisis",
+      "strategy": "buy-hold",
+      "mark": 0.0056557500000000704,
+      "liq": 0.0041021,
+      "drawdown": 0.007052718003684341,
+      "fills": 26,
+      "wall": 50.79279380000003,
+      "p95": 298.86420000002545,
+      "p99": 334.18570000003456,
+      "rss": 105984000,
+      "workspace": 48707335,
+      "db": 3526656
+    },
+    {
+      "seed": 314159265,
+      "scenario": "supply_crisis",
+      "strategy": "momentum",
+      "mark": 0.006970520000000091,
+      "liq": 0.00540264,
+      "drawdown": 0.00658409193859629,
+      "fills": 334,
+      "wall": 52.33931389999998,
+      "p95": 309.3390999999883,
+      "p99": 349.63059999995494,
+      "rss": 102596608,
+      "workspace": 48895887,
+      "db": 3555328
+    },
+    {
+      "seed": 314159265,
+      "scenario": "supply_crisis",
+      "strategy": "fundamental",
+      "mark": 0.004388279999999911,
+      "liq": 0.00271198,
+      "drawdown": 0.0052971813318819115,
+      "fills": 198,
+      "wall": 51.49211319999995,
+      "p95": 308.4038000001783,
+      "p99": 342.38009999990027,
+      "rss": 92672000,
+      "workspace": 48686375,
+      "db": 3530752
+    },
+    {
+      "seed": 271828182,
+      "scenario": "supply_crisis",
+      "strategy": "cash",
+      "mark": 0,
+      "liq": 0,
+      "drawdown": 0,
+      "fills": 0,
+      "wall": 49.1261942000001,
+      "p95": 362.7003000000286,
+      "p99": 499.3372999999792,
+      "rss": 100589568,
+      "workspace": 48647827,
+      "db": 3514368
+    },
+    {
+      "seed": 271828182,
+      "scenario": "supply_crisis",
+      "strategy": "buy-hold",
+      "mark": 0.010987260000000054,
+      "liq": 0.00953813,
+      "drawdown": 0.003543539626515271,
+      "fills": 21,
+      "wall": 46.88876729999993,
+      "p95": 293.0413999999928,
+      "p99": 444.8128999999881,
+      "rss": 107905024,
+      "workspace": 48631947,
+      "db": 3522560
+    },
+    {
+      "seed": 271828182,
+      "scenario": "supply_crisis",
+      "strategy": "momentum",
+      "mark": 0.01466498000000005,
+      "liq": 0.01334129,
+      "drawdown": 0.004781426799597512,
+      "fills": 314,
+      "wall": 44.48363169999993,
+      "p95": 270.7184999999299,
+      "p99": 449.9418999998852,
+      "rss": 103944192,
+      "workspace": 48791451,
+      "db": 3534848
+    },
+    {
+      "seed": 271828182,
+      "scenario": "supply_crisis",
+      "strategy": "fundamental",
+      "mark": 0.0025134700000000176,
+      "liq": 0.00111346,
+      "drawdown": 0.0027645163779253315,
+      "fills": 213,
+      "wall": 40.08475720000001,
+      "p95": 240.02139999993233,
+      "p99": 276.50530000005347,
+      "rss": 94203904,
+      "workspace": 48697067,
+      "db": 3530752
+    }
+  ],
+  "ranges": {
+    "normal": {
+      "cash": {
+        "seed_contrasts": [
+          -1.6554639999999998,
+          -1.568249
+        ],
+        "mean": -1.6118565,
+        "range": [
+          -1.6554639999999998,
+          -1.568249
+        ]
+      },
+      "momentum": {
+        "seed_contrasts": [
+          -0.3578109999999999,
+          -0.5993160000000001
+        ],
+        "mean": -0.4785635,
+        "range": [
+          -0.5993160000000001,
+          -0.3578109999999999
+        ]
+      },
+      "fundamental": {
+        "seed_contrasts": [
+          -1.051113,
+          -0.9425590000000001
+        ],
+        "mean": -0.996836,
+        "range": [
+          -1.051113,
+          -0.9425590000000001
+        ]
+      }
+    },
+    "supply_crisis": {
+      "cash": {
+        "seed_contrasts": [
+          -0.41021,
+          -0.953813
+        ],
+        "mean": -0.6820115,
+        "range": [
+          -0.953813,
+          -0.41021
+        ]
+      },
+      "momentum": {
+        "seed_contrasts": [
+          0.13005400000000003,
+          0.380316
+        ],
+        "mean": 0.255185,
+        "range": [
+          0.13005400000000003,
+          0.380316
+        ]
+      },
+      "fundamental": {
+        "seed_contrasts": [
+          -0.139012,
+          -0.8424670000000001
+        ],
+        "mean": -0.49073950000000005,
+        "range": [
+          -0.8424670000000001,
+          -0.139012
+        ]
+      }
+    }
+  },
+  "aggregateEquality": true,
+  "aggregateStatus": "verified",
+  "errors": []
+}
