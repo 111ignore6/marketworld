@@ -1,0 +1,97 @@
+--- 
++++ 
+@@ -38,26 +38,73 @@
+     tmp=path.with_name(path.name+".tmp")
+     with tmp.open("xb") as f:f.write(canon(body))
+     os.replace(tmp,path)
++DIRECT="$ErrorActionPreference='Stop'; $a=[System.IO.Directory]::GetAccessControl($env:MW_ACL_CHECK_PATH); [Console]::WriteLine(('OWNER|{0}' -f $a.GetOwner([System.Security.Principal.SecurityIdentifier]).Value)); [Console]::WriteLine(('PROTECTED|{0}' -f $a.AreAccessRulesProtected)); foreach($r in $a.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier])){[Console]::WriteLine(('RULE|{0}|{1}|{2}|{3}|{4}|{5}' -f $r.IdentityReference.Value,$r.AccessControlType,$r.IsInherited,([int]$r.FileSystemRights),([int]$r.InheritanceFlags),([int]$r.PropagationFlags)))}"
++SET_DIRECT="$ErrorActionPreference='Stop'; $d=[System.Security.AccessControl.DirectorySecurity]::new(); $d.SetAccessRuleProtection($true,$false); $o=[System.Security.Principal.SecurityIdentifier]::new($env:MW_ACL_OWNER_SID); $d.SetOwner($o); foreach($id in @($o,[System.Security.Principal.SecurityIdentifier]::new('S-1-5-18'))){$r=[System.Security.AccessControl.FileSystemAccessRule]::new($id,[System.Security.AccessControl.FileSystemRights]::FullControl,([System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit),[System.Security.AccessControl.PropagationFlags]::None,[System.Security.AccessControl.AccessControlType]::Allow); $d.AddAccessRule($r)}; [System.IO.Directory]::SetAccessControl($env:MW_ACL_CHECK_PATH,$d)"
++def windows_system()->Path:
++    return Path(os.environ["SystemRoot"]).absolute()/"System32"
++def current_sid()->str:
++    row=next(csv.reader([subprocess.check_output([str(windows_system()/"whoami.exe"),"/user","/fo","csv","/nh"],text=True,errors="replace").strip()]))
++    need(len(row)==2 and row[1].startswith("S-1-"),"cannot identify current Windows principal")
++    return row[1]
++def acl_command(path:Path,sid:str,script:str)->str:
++    powershell=windows_system()/"WindowsPowerShell"/"v1.0"/"powershell.exe"
++    modules=powershell.parent/"Modules"
++    need(powershell.is_file() and modules.is_dir(),"native Windows PowerShell unavailable")
++    env={k:v for k,v in os.environ.items() if k.upper()!="PSMODULEPATH"}
++    env.update(PSModulePath=str(modules),MW_ACL_CHECK_PATH=str(path),MW_ACL_OWNER_SID=sid)
++    r=subprocess.run([str(powershell),"-NoProfile","-NonInteractive","-Command",script],env=env,
++                     capture_output=True,text=True,errors="replace",timeout=15)
++    need(r.returncode==0,"direct Windows ACL query/set failed")
++    return r.stdout
++def read_acl(path:Path,sid:str,*,file:bool=False)->dict:
++    text=acl_command(path,sid,DIRECT.replace("System.IO.Directory","System.IO.File") if file else DIRECT)
++    out={"rules":[]}
++    for line in text.splitlines():
++        x=line.strip().split("|")
++        if x[0]=="OWNER" and len(x)==2 and "owner" not in out:out["owner"]=x[1]
++        elif x[0]=="PROTECTED" and len(x)==2 and "protected" not in out and x[1] in ("True","False"):out["protected"]=x[1]=="True"
++        elif x[0]=="RULE" and len(x)==7 and x[3] in ("True","False"):
++            out["rules"].append({"sid":x[1],"access":x[2],"inherited":x[3]=="True","rights":int(x[4]),"inheritance":int(x[5]),"propagation":int(x[6])})
++        else:raise RuntimeError("unexpected native ACL output")
++    need(set(out)=={"owner","protected","rules"} and bool(out["rules"]),"incomplete ACL output")
++    return out
++def directory_acl_ok(a:dict,sid:str)->bool:
++    return (a["protected"] and a["owner"]==sid and len(a["rules"])==2
++        and {r["sid"] for r in a["rules"]}=={sid,"S-1-5-18"} and all(
++        r["access"]=="Allow" and not r["inherited"] and r["rights"]==2032127 and r["inheritance"]==3 and r["propagation"]==0
++        for r in a["rules"]))
++def inherited_file_acl_ok(a:dict,sid:str)->bool:
++    return (not a["protected"] and len(a["rules"])==2 and {r["sid"] for r in a["rules"]}=={sid,"S-1-5-18"} and all(
++        r["access"]=="Allow" and r["inherited"] and r["rights"]==2032127 and r["inheritance"]==0 and r["propagation"]==0
++        for r in a["rules"]))
+ def own_session()->Path:
+     # Fresh path inside current account's LocalAppData only. Not a sandbox
+     # against the same Windows identity, administrator or hostile host.
+     parent=Path(os.environ["LOCALAPPDATA"]).absolute()
+     no_reparse(parent);need(parent.is_dir(),"missing local user data directory")
+     root=parent/("MarketWorld-bound-preview-"+uuid.uuid4().hex)
+-    root.mkdir();no_reparse(root)
+-    sid_row=next(csv.reader([subprocess.check_output(["whoami.exe","/user","/fo","csv","/nh"],text=True,errors="replace").strip()]))
+-    need(len(sid_row)==2 and sid_row[1].startswith("S-1-"),"cannot identify current Windows principal")
+-    sid=sid_row[1]
+-    # Remove inherited entries and apply current account plus LocalSystem only.
+-    subprocess.run(["icacls.exe",str(root),"/inheritance:r","/grant:r",f"*{sid}:(OI)(CI)F","*S-1-5-18:(OI)(CI)F"],
++    root.mkdir();no_reparse(root);sid=current_sid()
++    icacls=str(windows_system()/"icacls.exe")
++    # Establish current owner; icacls alone is NOT sufficient because extra
++    # explicit ACEs can survive. Replace the ENTIRE DACL via fresh, exact
++    # DirectorySecurity (protected; only current and LocalSystem).
++    subprocess.run([icacls,str(root),"/inheritance:r","/grant:r",f"*{sid}:(OI)(CI)F","*S-1-5-18:(OI)(CI)F"],
+                    stdout=subprocess.DEVNULL,stderr=subprocess.STDOUT,check=True)
+-    subprocess.run(["icacls.exe",str(root),"/setowner",f"*{sid}"],stdout=subprocess.DEVNULL,stderr=subprocess.STDOUT,check=True)
+-    ps="$a=Get-Acl -LiteralPath $env:MW_ACL_CHECK_PATH; $r=@($a.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier])|ForEach-Object{ @{sid=$_.IdentityReference.Value;allow=($_.AccessControlType -eq 'Allow');inherited=$_.IsInherited} }); @{protected=$a.AreAccessRulesProtected;owner=$a.GetOwner([System.Security.Principal.SecurityIdentifier]).Value;rules=$r}|ConvertTo-Json -Compress -Depth 4"
+-    env=dict(os.environ,MW_ACL_CHECK_PATH=str(root))
+-    check=json.loads(subprocess.check_output(["powershell.exe","-NoProfile","-NonInteractive","-Command",ps],env=env,text=True))
+-    need(check["protected"] and check["owner"]==sid
+-         and {r["sid"] for r in check["rules"]}=={sid,"S-1-5-18"}
+-         and all(r["allow"] and not r["inherited"] for r in check["rules"]),"owner-only session ACL not verified")
++    subprocess.run([icacls,str(root),"/setowner",f"*{sid}"],stdout=subprocess.DEVNULL,stderr=subprocess.STDOUT,check=True)
++    acl_command(root,sid,SET_DIRECT)
++    a=read_acl(root,sid)
++    need(directory_acl_ok(a,sid),"owner-only exact directory ACL not verified")
++    # Confirm child file inheritance without writing any credential.
++    child=root/"acl-check-not-a-credential.txt"
++    try:
++        with child.open("xb") as f:f.write(b"disposable ACL check only")
++        ca=read_acl(child,sid,file=True)
++        need(inherited_file_acl_ok(ca,sid),"owner-only inherited child file ACL not verified")
++    finally:
++        if child.exists():child.unlink()
++    atom(root/"safe-owner-acl.json",{"owner_current":True,"protected_dacl":True,"exact_current_and_system_rules":2,
++        "full_control_inheritable_no_inherited_parent_aces":True,"synthetic_child_inherited_private_only":True,
++        "synthetic_child_deleted":not child.exists(),"credential_created":False,"market_started":False,"database_created":False})
+     return root
+ def checked_run(argv:list[str],log:Path)->None:
+     # Only the protected local owner diagnostic file receives helper output;
+@@ -124,6 +171,7 @@
+         atom(handoff,{"schema":"marketworld-bound-preview-local-session-v1","mode":"trusted-local-unranked-preview",
+                       "environment":values,"actual_protocol_decision_seconds":2,"terminal_ack_seconds":5,
+                       "ready_wait_after_history_seconds":180,"ranking_eligible":False})
++        need(inherited_file_acl_ok(read_acl(handoff,current_sid(),file=True),current_sid()),"actual handoff file ACL not verified")
+         announced=True
+         # No bearer or credential value on console; only protected file path.
+         print("SESSION FILE (current Windows owner only):",handoff,flush=True)
