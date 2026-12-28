@@ -1,0 +1,14 @@
+{
+  "accepted_decision_retry_no_duplicate_coverage": true,
+  "ack_failed_send_not_confirmed": true,
+  "continuation_failed_send_not_credited": true,
+  "disconnect_and_non200_not_credited": true,
+  "first_failed_send_not_credited": true,
+  "header_failure_not_credited": true,
+  "platform": "Windows-2025Server-10.0.26100-SP0",
+  "replaced_identity_not_credited": true,
+  "scope": "injected server-facing ASGI failure, synthetic pending/completed states and successful retry; not actual 2s/full market/network receipt",
+  "stale_successful_send_not_credited": true,
+  "successful_retry": true,
+  "terminal_failed_send_not_credited": true
+}
