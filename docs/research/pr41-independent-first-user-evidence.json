@@ -1,0 +1,3499 @@
+Warning: truncated output (original token count: 26710)
+Total output lines: 3891
+
+{
+  "decision_reasoning": [
+    "Tick1/2 explicitly hold with no scoped news.",
+    "Tick3 private positive but unconfirmed materials report maps to F01 F06 F11 F16. F11 relatively narrow spread1697/1699 and no preceding traded print. Allocate small risk budget 5 at actual ask1699, then passive9 at midpoint1698; speculative signal not guaranteed advantage.",
+    "Tick4 rest remains9, feed contains exactly one actual immediate fill5; no manufactured passive trade.",
+    "Tick5 correction withdraws rumor, cancel resting9 to avoid increasing exposure; actual reserved cash release15289. Refresh countdown falls39,573\u219220,359ms without extending window; hold remaining5.",
+    "Tick8 last_window true, intentionally hold residual5 instead of manufacturing liquidation or testing deadline with last-second order. Participant-only file after normal close truthfully retains 5 shares, one fee of4 minor loss on last-trade mark; no cash liquidation."
+  ],
+  "journal_kind_counts": {
+    "accepted": 2,
+    "boundary": 8,
+    "closed": 1,
+    "participant-action": 9,
+    "participant-close": 8,
+    "released": 2
+  },
+  "known_public_seed": 42,
+  "limitations": "Single synthetic eight-window partial experience, no actual early factual truth, multi-entrant comparison, calibrated signal payoff, formal ranking, or real-hour qualification. No naturally occurring passive fill in this independent F11 trial (separate predeclared F08 regression evidence is not this test). Summary shows actual firm mapping and countdown, but sector membership alone does not quantify exposure, 20 issuer rows remain raw JSON. Separate independent director journal not integrated.",
+  "participant_result_selected": {
+    "liquidated": false,
+    "note": "Actual last-trade/initial mark; residual positions and open orders retained. Underlying market is partial, not an official result.",
+    "official_report": false,
+    "partial": true,
+    "pilot_session_closed": true,
+    "research_only": true,
+    "revision": 1400,
+    "selected_closed_state": {
+      "accepting": false,
+      "last_window": true,
+      "news": [
+        {
+          "corrects_event_id": null,
+          "event_id": "director-materials-order-rumor",
+          "headline": "Unconfirmed procurement report: several materials buyers may increase orders.",
+          "industry": "materials",
+          "release_tick": 3,
+          "signal_bps": 1800,
+          "unverified": true
+        },
+        {
+          "corrects_event_id": "director-materials-order-rumor",
+          "event_id": "director-materials-order-correction",
+          "headline": "Retract unverified claim director-materials-order-rumor.",
+          "industry": "materials",
+          "release_tick": 5,
+          "signal_bps": 0,
+          "unverified": false
+        }
+      ],
+      "own_fill_feed": {
+        "earlier_fills_omitted": 0,
+        "next_sequence": 1514,
+        "next_trade_index": 0,
+        "recent": [
+          {
+            "executed_at": 3,
+            "instrument_id": "F11",
+            "order_id": "f11-entry",
+            "price_ticks": 1699,
+            "quantity": 5,
+            "sequence": 581,
+            "side": "buy",
+            "trade_id": "F11-0",
+            "trade_index": 0
+          }
+        ],
+        "through_sequence": 1513,
+        "total_seen": 1
+      },
+      "own_orders": [],
+      "remaining_ms": 0,
+      "revision": 1400,
+      "session_status": "closed",
+      "tick": 8
+    },
+    "tick": 8,
+    "valuation": {
+      "cash_minor": 99991501,
+      "equity_minor": 99999996,
+      "mark_policy_version": "last-trade-or-initial-v1",
+      "market_revision": 1400,
+      "participant_id": "entrant",
+      "positions": [
+        {
+          "instrument_id": "F11",
+          "mark_source": "last_trade",
+          "mark_tick": 3,
+          "price_ticks": 1699,
+          "quantity": 5,
+          "value_minor": 8495
+        }
+      ],
+      "price_unit_version": "one-minor-unit-per-tick-v1"
+    },
+    "version": "director-manual-participant-issuers-v2"
+  },
+  "participant_result_sha256": "b795c00cebe03d78ef0ba9cc86f2c21165100c53ec4731f1cc781b9e1e99c22c",
+  "prior_first_user_failure_archive": "5c0457cd0ec3c4cdc34ddde0bac07cf10837ec5a",
+  "schema": "pr41-independent-first-user-evidence-v1",
+  "scope": "One independent user-facing documented launcher/CLI run. 45s manual windows. No source inspected before decisions; no tokens, hidden facts, paid models, or reruns. Synthetic participant scoped selected response data only.",
+  "scoped_requests": [
+    {
+      "full_scoped_local_response_sha256": "4e0ade7671ee61c061de1ae785ebf075f05749449d85c5aea6e88de83099dbb4",
+      "request": {
+        "role": "operator",
+        "verb": "state"
+      },
+      "selected_response": {
+        "response": {
+          "accepting": true,
+          "last_window": false,
+          "remaining_ms": 39281,
+          "revision": 104,
+          "session_status": "input_open",
+          "tick": 1,
+          "total_windows": 8,
+          "window_seconds": 45.0
+        },
+        "status": 200
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "014469e26ca8b7a2752120f375b5cf4c160697911fa8845ba8ccd5f6f736dbe7",
+      "request": {
+        "role": "entrant",
+        "summary": true,
+        "verb": "participant-state"
+      },
+      "selected_response": {
+        "accepting": true,
+        "available_cash_minor": 100000000,
+        "cash_minor": 100000000,
+        "explicit_hold": false,
+        "issuer_map": [
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F01"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F02"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F03"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F04"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F05"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F06"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F07"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F08"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F09"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F10"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F11"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F12"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F13"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F14"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F15"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F16"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F17"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F18"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F19"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F20"
+          }
+        ],
+        "last_window": false,
+        "materials_issuer_quotes": [
+          {
+            "ask": [
+              1363,
+              11013
+            ],
+            "bid": [
+              1361,
+              11013
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 1362,
+            "last_trade_tick": null,
+            "reference_ticks": 1362,
+            "shares": 100000,
+            "symbol": "F01"
+          },
+          {
+            "ask": [
+              2484,
+              6043
+            ],
+            "bid": [
+              2480,
+              6043
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 2482,
+            "last_trade_tick": null,
+            "reference_ticks": 2482,
+            "shares": 100000,
+            "symbol": "F06"
+          },
+          {
+            "ask": [
+              1699,
+              8833
+            ],
+            "bid": [
+              1697,
+              8833
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 1698,
+            "last_trade_tick": null,
+            "reference_ticks": 1698,
+            "shares": 100000,
+            "symbol": "F11"
+          },
+          {
+            "ask": [
+              3546,
+              4233
+            ],
+            "bid": [
+              3540,
+              4233
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 3543,
+            "last_trade_tick": null,
+            "reference_ticks": 3543,
+            "shares": 100000,
+            "symbol": "F16"
+          }
+        ],
+        "news": [],
+        "own_fill_feed": {
+          "earlier_fills_omitted": 0,
+          "next_sequence": 210,
+          "next_trade_index": 0,
+          "recent": [],
+          "through_sequence": 209,
+          "total_seen": 0
+        },
+        "own_orders": [],
+        "positions": [],
+        "recent_receipts": [],
+        "remaining_ms": 38834,
+        "reserved_cash_minor": 0,
+        "response_fields": [
+          "tick",
+          "revision",
+          "quote_semantics",
+          "session_status",
+          "remaining_ms",
+          "window_seconds",
+          "last_window",
+          "total_windows",
+          "issuers",
+          "news",
+          "accepting",
+          "explicit_hold",
+          "fee_bps",
+          "lot_size",
+          "cash_minor",
+          "available_cash_minor",
+          "reserved_cash_minor",
+          "positions",
+          "own_orders",
+          "recent_receipts",
+          "own_fill_feed"
+        ],
+        "revision": 104,
+        "session_status": "input_open",
+        "status": 200,
+        "tick": 1,
+        "total_windows": 8,
+        "window_seconds": 45.0
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "73355708c7a8ce177a82bdf33fbda21d317e7a31210abe9f8e813cf9e5e50008",
+      "request": {
+        "event": {
+          "audience": "entrant:entrant",
+          "event_id": "director-materials-order-rumor",
+          "expected_revision": 104,
+          "expected_tick": 1,
+          "headline": "Unconfirmed procurement report: several materials buyers may increase orders.",
+          "industry": "materials",
+          "kind": "rumor",
+          "release_tick": 3,
+          "signal_bps": 1800
+        },
+        "role": "operator",
+        "verb": "event"
+      },
+      "selected_response": {
+        "response": {
+          "event_id": "director-materials-order-rumor",
+          "release_tick": 3,
+          "status": "scheduled"
+        },
+        "status": 201
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "80c30550c80a2d646f6dbc094f64581b38f38219e7355c6081659034ba88a0f6",
+      "request": {
+        "action": {
+          "action_id": "wait-no-news-1",
+          "expected_revision": 104,
+          "expected_tick": 1,
+          "kind": "hold"
+        },
+        "role": "entrant",
+        "verb": "action"
+      },
+      "selected_response": {
+        "response": {
+          "accepted": true,
+          "action_id": "wait-no-news-1",
+          "kind": "hold",
+          "revision": 104,
+          "tick": 1
+        },
+        "status": 200
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "f00564a394135afc914f236aa5f6edc528bf6333739132abf1f817d8f7e5e494",
+      "request": {
+        "role": "entrant",
+        "summary": true,
+        "verb": "participant-state"
+      },
+      "selected_response": {
+        "accepting": true,
+        "available_cash_minor": 100000000,
+        "cash_minor": 100000000,
+        "explicit_hold": false,
+        "issuer_map": [
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F01"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F02"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F03"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F04"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F05"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F06"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F07"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F08"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F09"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F10"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F11"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F12"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F13"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F14"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F15"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F16"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F17"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F18"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F19"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F20"
+          }
+        ],
+        "last_window": false,
+        "materials_issuer_quotes": [
+          {
+            "ask": [
+              1363,
+              11013
+            ],
+            "bid": [
+              1361,
+              11013
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 1362,
+            "last_trade_tick": null,
+            "reference_ticks": 1362,
+            "shares": 100000,
+            "symbol": "F01"
+          },
+          {
+            "ask": [
+              2484,
+              6043
+            ],
+            "bid": [
+              2480,
+              6043
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 2482,
+            "last_trade_tick": null,
+            "reference_ticks": 2482,
+            "shares": 100000,
+            "symbol": "F06"
+          },
+          {
+            "ask": [
+              1699,
+              8833
+            ],
+            "bid": [
+              1697,
+              8833
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 1698,
+            "last_trade_tick": null,
+            "reference_ticks": 1698,
+            "shares": 100000,
+            "symbol": "F11"
+          },
+          {
+            "ask": [
+              3546,
+              4233
+            ],
+            "bid": [
+              3540,
+              4233
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 3543,
+            "last_trade_tick": null,
+            "reference_ticks": 3543,
+            "shares": 100000,
+            "symbol": "F16"
+          }
+        ],
+        "news": [],
+        "own_fill_feed": {
+          "earlier_fills_omitted": 0,
+          "next_sequence": 394,
+          "next_trade_index": 0,
+          "recent": [],
+          "through_sequence": 393,
+          "total_seen": 0
+        },
+        "own_orders": [],
+        "positions": [],
+        "recent_receipts": [
+          {
+            "accepted": true,
+            "action_id": "wait-no-news-1",
+            "kind": "hold",
+            "revision": 104,
+            "tick": 1
+          }
+        ],
+        "remaining_ms": 27931,
+        "reserved_cash_minor": 0,
+        "response_fields": [
+          "tick",
+          "revision",
+          "quote_semantics",
+          "session_status",
+          "remaining_ms",
+          "window_seconds",
+          "last_window",
+          "total_windows",
+          "issuers",
+          "news",
+          "accepting",
+          "explicit_hold",
+          "fee_bps",
+          "lot_size",
+          "cash_minor",
+          "available_cash_minor",
+          "reserved_cash_minor",
+          "positions",
+          "own_orders",
+          "recent_receipts",
+          "own_fill_feed"
+        ],
+        "revision": 287,
+        "session_status": "input_open",
+        "status": 200,
+        "tick": 2,
+        "total_windows": 8,
+        "window_seconds": 45.0
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "33c7ca432c47015cea025f9c684cf0cdeb582b035c7d6c72a63685afed685147",
+      "request": {
+        "role": "none",
+        "summary": true,
+        "verb": "public"
+      },
+      "selected_response": {
+        "issuer_map": [
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F01"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F02"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F03"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F04"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F05"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F06"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F07"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F08"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F09"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F10"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F11"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F12"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F13"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F14"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F15"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F16"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F17"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F18"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F19"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F20"
+          }
+        ],
+        "last_window": false,
+        "materials_issuer_quotes": [
+          {
+            "ask": [
+              1363,
+              11013
+            ],
+            "bid": [
+              1361,
+              11013
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 1362,
+            "last_trade_tick": null,
+            "reference_ticks": 1362,
+            "shares": 100000,
+            "symbol": "F01"
+          },
+          {
+            "ask": [
+              2484,
+              6043
+            ],
+            "bid": [
+              2480,
+              6043
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 2482,
+            "last_trade_tick": null,
+            "reference_ticks": 2482,
+            "shares": 100000,
+            "symbol": "F06"
+          },
+          {
+            "ask": [
+              1699,
+              8833
+            ],
+            "bid": [
+              1697,
+              8833
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 1698,
+            "last_trade_tick": null,
+            "reference_ticks": 1698,
+            "shares": 100000,
+            "symbol": "F11"
+          },
+          {
+            "ask": [
+              3546,
+              4233
+            ],
+            "bid": [
+              3540,
+              4233
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 3543,
+            "last_trade_tick": null,
+            "reference_ticks": 3543,
+            "shares": 100000,
+            "symbol": "F16"
+          }
+        ],
+        "news": [],
+        "remaining_ms": 27296,
+        "response_fields": [
+          "tick",
+          "revision",
+          "quote_semantics",
+          "session_status",
+          "remaining_ms",
+          "window_seconds",
+          "last_window",
+          "total_windows",
+          "issuers",
+          "news"
+        ],
+        "revision": 287,
+        "session_status": "input_open",
+        "status": 200,
+        "tick": 2,
+        "total_windows": 8,
+        "window_seconds": 45.0
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "df3246654fb4e82fd81bbbf48bd18566d1e827cdb8d6d6aef0da9708e81f1d7f",
+      "request": {
+        "action": {
+          "action_id": "wait-no-news-2",
+          "expected_revision": 287,
+          "expected_tick": 2,
+          "kind": "hold"
+        },
+        "role": "entrant",
+        "verb": "action"
+      },
+      "selected_response": {
+        "response": {
+          "accepted": true,
+          "action_id": "wait-no-news-2",
+          "kind": "hold",
+          "revision": 287,
+          "tick": 2
+        },
+        "status": 200
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "27aa5568e54141655267cb388a8b201649fbc881090f0609c7d455369f6a0658",
+      "request": {
+        "role": "entrant",
+        "summary": true,
+        "verb": "participant-state"
+      },
+      "selected_response": {
+        "accepting": true,
+        "available_cash_minor": 100000000,
+        "cash_minor": 100000000,
+        "explicit_hold": false,
+        "issuer_map": [
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F01"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F02"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F03"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F04"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F05"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F06"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F07"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F08"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F09"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F10"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F11"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F12"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F13"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F14"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F15"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F16"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F17"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F18"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F19"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F20"
+          }
+        ],
+        "last_window": false,
+        "materials_issuer_quotes": [
+          {
+            "ask": [
+              1363,
+              11013
+            ],
+            "bid": [
+              1361,
+              11013
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 1362,
+            "last_trade_tick": null,
+            "reference_ticks": 1362,
+            "shares": 100000,
+            "symbol": "F01"
+          },
+          {
+            "ask": [
+              2484,
+              6043
+            ],
+            "bid": [
+              2480,
+              6043
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 2482,
+            "last_trade_tick": null,
+            "reference_ticks": 2482,
+            "shares": 100000,
+            "symbol": "F06"
+          },
+          {
+            "ask": [
+              1699,
+              8833
+            ],
+            "bid": [
+              1697,
+              8833
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 1698,
+            "last_trade_tick": null,
+            "reference_ticks": 1698,
+            "shares": 100000,
+            "symbol": "F11"
+          },
+          {
+            "ask": [
+              3546,
+              4233
+            ],
+            "bid": [
+              3540,
+              4233
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 3543,
+            "last_trade_tick": null,
+            "reference_ticks": 3543,
+            "shares": 100000,
+            "symbol": "F16"
+          }
+        ],
+        "news": [
+          {
+            "affected_issuers": [
+              "F01",
+              "F06",
+              "F11",
+              "F16"
+            ],
+            "corrects_event_id": null,
+            "event_id": "director-materials-order-rumor",
+            "headline": "Unconfirmed procurement report: several materials buyers may increase orders.",
+            "industry": "materials",
+            "release_tick": 3,
+            "signal_bps": 1800,
+            "unverified": true
+          }
+        ],
+        "own_fill_feed": {
+          "earlier_fills_omitted": 0,
+          "next_sequence": 581,
+          "next_trade_index": 0,
+          "recent": [],
+          "through_sequence": 580,
+          "total_seen": 0
+        },
+        "own_orders": [],
+        "positions": [],
+        "recent_receipts": [
+          {
+            "accepted": true,
+            "action_id": "wait-no-news-1",
+            "kind": "hold",
+            "revision": 104,
+            "tick": 1
+          },
+          {
+            "accepted": true,
+            "action_id": "wait-no-news-2",
+            "kind": "hold",
+            "revision": 287,
+            "tick": 2
+          }
+        ],
+        "remaining_ms": 37270,
+        "reserved_cash_minor": 0,
+        "response_fields": [
+          "tick",
+          "revision",
+          "quote_semantics",
+          "session_status",
+          "remaining_ms",
+          "window_seconds",
+          "last_window",
+          "total_windows",
+          "issuers",
+          "news",
+          "accepting",
+          "explicit_hold",
+          "fee_bps",
+          "lot_size",
+          "cash_minor",
+          "available_cash_minor",
+          "reserved_cash_minor",
+          "positions",
+          "own_orders",
+          "recent_receipts",
+          "own_fill_feed"
+        ],
+        "revision": 473,
+        "session_status": "input_open",
+        "status": 200,
+        "tick": 3,
+        "total_windows": 8,
+        "window_seconds": 45.0
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "caf82d1d54b526c7b4fe013fe4d897424fd0ce761c6090866052825bc1d2db97",
+      "request": {
+        "role": "none",
+        "summary": true,
+        "verb": "public"
+      },
+      "selected_response": {
+        "issuer_map": [
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F01"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F02"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F03"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F04"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F05"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F06"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F07"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F08"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F09"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F10"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F11"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F12"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F13"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F14"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F15"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F16"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F17"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F18"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F19"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F20"
+          }
+        ],
+        "last_window": false,
+        "materials_issuer_quotes": [
+          {
+            "ask": [
+              1363,
+              11013
+            ],
+            "bid": [
+              1361,
+              11013
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 1362,
+            "last_trade_tick": null,
+            "reference_ticks": 1362,
+            "shares": 100000,
+            "symbol": "F01"
+          },
+          {
+            "ask": [
+              2484,
+              6043
+            ],
+            "bid": [
+              2480,
+              6043
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 2482,
+            "last_trade_tick": null,
+            "reference_ticks": 2482,
+            "shares": 100000,
+            "symbol": "F06"
+          },
+          {
+            "ask": [
+              1699,
+              8833
+            ],
+            "bid": [
+              1697,
+              8833
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 1698,
+            "last_trade_tick": null,
+            "reference_ticks": 1698,
+            "shares": 100000,
+            "symbol": "F11"
+          },
+          {
+            "ask": [
+              3546,
+              4233
+            ],
+            "bid": [
+              3540,
+              4233
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 3543,
+            "last_trade_tick": null,
+            "reference_ticks": 3543,
+            "shares": 100000,
+            "symbol": "F16"
+          }
+        ],
+        "news": [],
+        "remaining_ms": 36703,
+        "response_fields": [
+          "tick",
+          "revision",
+          "quote_semantics",
+          "session_status",
+          "remaining_ms",
+          "window_seconds",
+          "last_window",
+          "total_windows",
+          "issuers",
+          "news"
+        ],
+        "revision": 473,
+        "session_status": "input_open",
+        "status": 200,
+        "tick": 3,
+        "total_windows": 8,
+        "window_seconds": 45.0
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "d2261ef3813cf27803315c25f064353d60a2e47f0977c851d1a831443cf1de0d",
+      "request": {
+        "action": {
+          "action_id": "materials-entry",
+          "expected_revision": 473,
+          "expected_tick": 3,
+          "kind": "submit",
+          "limit_ticks": 1699,
+          "order_id": "f11-entry",
+          "quantity": 5,
+          "side": "buy",
+          "symbol": "F11"
+        },
+        "role": "entrant",
+        "verb": "action"
+      },
+      "selected_response": {
+        "response": {
+          "action_id": "materials-entry",
+          "kind": "submit",
+          "receipt": {
+            "accepted": true,
+            "accepted_tick": 3,
+            "action_id": "materials-entry",
+            "action_type": "submit_order",
+            "cancelled_order_id": null,
+            "error_code": null,
+            "error_message": null,
+            "market_revision": 474,
+            "participant_id": "entrant",
+            "released_cash_minor": null,
+            "remaining_quantity": null,
+            "run_id": "economic-trial",
+            "trades": [
+              {
+                "executed_at": 3,
+                "instrument_id": "F11",
+                "order_id": "f11-entry",
+                "price_ticks": 1699,
+                "quantity": 5,
+                "side": "buy",
+                "trade_id": "F11-0"
+              }
+            ]
+          },
+          "remaining_quantity": 0
+        },
+        "status": 200
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "5a19c945f3a8c85b6662a2b1198135c8846cf4ef2f17fb25429eb83ab278b87a",
+      "request": {
+        "event": {
+          "audience": "entrant:entrant",
+          "corrects_event_id": "director-materials-order-rumor",
+          "event_id": "director-materials-order-correction",
+          "expected_revision": 474,
+          "expected_tick": 3,
+          "industry": "materials",
+          "kind": "correction",
+          "release_tick": 5
+        },
+        "role": "operator",
+        "verb": "event"
+      },
+      "selected_response": {
+        "response": {
+          "event_id": "director-materials-order-correction",
+          "release_tick": 5,
+          "status": "scheduled"
+        },
+        "status": 201
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "a4a5e5f7235cba3b3ecc324c2c45c2d6bae0e2b47914617ad4f2a8af31ba1dc0",
+      "request": {
+        "action": {
+          "action_id": "materials-rest",
+          "expected_revision": 474,
+          "expected_tick": 3,
+          "kind": "submit",
+          "limit_ticks": 1698,
+          "order_id": "f11-rest",
+          "quantity": 9,
+          "side": "buy",
+          "symbol": "F11"
+        },
+        "role": "entrant",
+        "verb": "action"
+      },
+      "selected_response": {
+        "response": {
+          "action_id": "materials-rest",
+          "kind": "submit",
+          "receipt": {
+            "accepted": true,
+            "accepted_tick": 3,
+            "action_id": "materials-rest",
+            "action_type": "submit_order",
+            "cancelled_order_id": null,
+            "error_code": null,
+            "error_message": null,
+            "market_revision": 475,
+            "participant_id": "entrant",
+            "released_cash_minor": null,
+            "remaining_quantity": null,
+            "run_id": "economic-trial",
+            "trades": []
+          },
+          "remaining_quantity": 9
+        },
+        "status": 200
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "93a19c7b5835e235452181f310dfff571c9c19f2e492950ef640962b2ac93028",
+      "request": {
+        "role": "entrant",
+        "summary": true,
+        "verb": "participant-state"
+      },
+      "selected_response": {
+        "accepting": true,
+        "available_cash_minor": 99976212,
+        "cash_minor": 99991501,
+        "explicit_hold": false,
+        "issuer_map": [
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F01"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F02"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F03"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F04"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F05"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F06"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F07"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F08"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F09"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F10"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F11"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F12"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F13"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F14"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F15"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F16"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F17"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F18"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F19"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F20"
+          }
+        ],
+        "last_window": false,
+        "materials_issuer_quotes": [
+          {
+            "ask": [
+              1363,
+              11013
+            ],
+            "bid": [
+              1361,
+              11013
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 1362,
+            "last_trade_tick": null,
+            "reference_ticks": 1362,
+            "shares": 100000,
+            "symbol": "F01"
+          },
+          {
+            "ask": [
+              2484,
+              6043
+            ],
+            "bid": [
+              2480,
+              6043
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 2482,
+            "last_trade_tick": null,
+            "reference_ticks": 2482,
+            "shares": 100000,
+            "symbol": "F06"
+          },
+          {
+            "ask": [
+              1700,
+              8833
+            ],
+            "bid": [
+              1698,
+              9
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 1699,
+            "last_trade_tick": 3,
+            "reference_ticks": 1698,
+            "shares": 100000,
+            "symbol": "F11"
+          },
+          {
+            "ask": [
+              3546,
+              4233
+            ],
+            "bid": [
+              3540,
+              4233
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 3543,
+            "last_trade_tick": null,
+            "reference_ticks": 3543,
+            "shares": 100000,
+            "symbol": "F16"
+          }
+        ],
+        "news": [
+          {
+            "affected_issuers": [
+              "F01",
+              "F06",
+              "F11",
+       …2710 tokens truncated…suers": [
+              "F01",
+              "F06",
+              "F11",
+              "F16"
+            ],
+            "corrects_event_id": "director-materials-order-rumor",
+            "event_id": "director-materials-order-correction",
+            "headline": "Retract unverified claim director-materials-order-rumor.",
+            "industry": "materials",
+            "release_tick": 5,
+            "signal_bps": 0,
+            "unverified": false
+          }
+        ],
+        "own_fill_feed": {
+          "earlier_fills_omitted": 0,
+          "next_sequence": 954,
+          "next_trade_index": 0,
+          "recent": [
+            {
+              "executed_at": 3,
+              "instrument_id": "F11",
+              "order_id": "f11-entry",
+              "price_ticks": 1699,
+              "quantity": 5,
+              "sequence": 581,
+              "side": "buy",
+              "trade_id": "F11-0",
+              "trade_index": 0
+            }
+          ],
+          "through_sequence": 953,
+          "total_seen": 1
+        },
+        "own_orders": [
+          {
+            "current_tick": 5,
+            "instrument_id": "F11",
+            "limit_price_ticks": 1698,
+            "market_revision": 844,
+            "order_id": "f11-rest",
+            "remaining_quantity": 9,
+            "reserved_cash_minor": 15289,
+            "side": "buy"
+          }
+        ],
+        "positions": [
+          {
+            "available_quantity": 5,
+            "instrument_id": "F11",
+            "quantity": 5,
+            "reserved_quantity": 0
+          }
+        ],
+        "recent_receipts": [
+          {
+            "accepted": true,
+            "action_id": "wait-no-news-1",
+            "kind": "hold",
+            "revision": 104,
+            "tick": 1
+          },
+          {
+            "accepted": true,
+            "action_id": "wait-no-news-2",
+            "kind": "hold",
+            "revision": 287,
+            "tick": 2
+          },
+          {
+            "action_id": "materials-entry",
+            "kind": "submit",
+            "receipt": {
+              "accepted": true,
+              "accepted_tick": 3,
+              "action_id": "materials-entry",
+              "action_type": "submit_order",
+              "cancelled_order_id": null,
+              "error_code": null,
+              "error_message": null,
+              "market_revision": 474,
+              "participant_id": "entrant",
+              "released_cash_minor": null,
+              "remaining_quantity": null,
+              "run_id": "economic-trial",
+              "trades": [
+                {
+                  "executed_at": 3,
+                  "instrument_id": "F11",
+                  "order_id": "f11-entry",
+                  "price_ticks": 1699,
+                  "quantity": 5,
+                  "side": "buy",
+                  "trade_id": "F11-0"
+                }
+              ]
+            },
+            "remaining_quantity": 0
+          },
+          {
+            "action_id": "materials-rest",
+            "kind": "submit",
+            "receipt": {
+              "accepted": true,
+              "accepted_tick": 3,
+              "action_id": "materials-rest",
+              "action_type": "submit_order",
+              "cancelled_order_id": null,
+              "error_code": null,
+              "error_message": null,
+              "market_revision": 475,
+              "participant_id": "entrant",
+              "released_cash_minor": null,
+              "remaining_quantity": null,
+              "run_id": "economic-trial",
+              "trades": []
+            },
+            "remaining_quantity": 9
+          },
+          {
+            "accepted": true,
+            "action_id": "hold-rest-4",
+            "kind": "hold",
+            "revision": 657,
+            "tick": 4
+          }
+        ],
+        "remaining_ms": 39573,
+        "reserved_cash_minor": 15289,
+        "response_fields": [
+          "tick",
+          "revision",
+          "quote_semantics",
+          "session_status",
+          "remaining_ms",
+          "window_seconds",
+          "last_window",
+          "total_windows",
+          "issuers",
+          "news",
+          "accepting",
+          "explicit_hold",
+          "fee_bps",
+          "lot_size",
+          "cash_minor",
+          "available_cash_minor",
+          "reserved_cash_minor",
+          "positions",
+          "own_orders",
+          "recent_receipts",
+          "own_fill_feed"
+        ],
+        "revision": 844,
+        "session_status": "input_open",
+        "status": 200,
+        "tick": 5,
+        "total_windows": 8,
+        "window_seconds": 45.0
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "9f2d0722e68d3d6eaa2e50d14f1e3efaf7a2caa813e387a13b5c51239434532a",
+      "request": {
+        "role": "none",
+        "summary": true,
+        "verb": "public"
+      },
+      "selected_response": {
+        "issuer_map": [
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F01"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F02"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F03"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F04"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F05"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F06"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F07"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F08"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F09"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F10"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F11"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F12"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F13"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F14"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F15"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F16"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F17"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F18"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F19"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F20"
+          }
+        ],
+        "last_window": false,
+        "materials_issuer_quotes": [
+          {
+            "ask": [
+              1363,
+              11013
+            ],
+            "bid": [
+              1361,
+              11013
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 1362,
+            "last_trade_tick": null,
+            "reference_ticks": 1362,
+            "shares": 100000,
+            "symbol": "F01"
+          },
+          {
+            "ask": [
+              2484,
+              6043
+            ],
+            "bid": [
+              2480,
+              6043
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 2482,
+            "last_trade_tick": null,
+            "reference_ticks": 2482,
+            "shares": 100000,
+            "symbol": "F06"
+          },
+          {
+            "ask": [
+              1700,
+              8833
+            ],
+            "bid": [
+              1698,
+              9
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 1699,
+            "last_trade_tick": 3,
+            "reference_ticks": 1698,
+            "shares": 100000,
+            "symbol": "F11"
+          },
+          {
+            "ask": [
+              3546,
+              4233
+            ],
+            "bid": [
+              3540,
+              4233
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 3543,
+            "last_trade_tick": null,
+            "reference_ticks": 3543,
+            "shares": 100000,
+            "symbol": "F16"
+          }
+        ],
+        "news": [],
+        "remaining_ms": 38993,
+        "response_fields": [
+          "tick",
+          "revision",
+          "quote_semantics",
+          "session_status",
+          "remaining_ms",
+          "window_seconds",
+          "last_window",
+          "total_windows",
+          "issuers",
+          "news"
+        ],
+        "revision": 844,
+        "session_status": "input_open",
+        "status": 200,
+        "tick": 5,
+        "total_windows": 8,
+        "window_seconds": 45.0
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "cf38068a3e057cdc0a176cd55fc4c69b1fcad9310481ea3c92566c571190cca3",
+      "request": {
+        "action": {
+          "action_id": "cancel-after-correction",
+          "expected_revision": 844,
+          "expected_tick": 5,
+          "kind": "cancel",
+          "order_id": "f11-rest"
+        },
+        "role": "entrant",
+        "verb": "action"
+      },
+      "selected_response": {
+        "response": {
+          "action_id": "cancel-after-correction",
+          "kind": "cancel",
+          "receipt": {
+            "accepted": true,
+            "accepted_tick": 5,
+            "action_id": "cancel-after-correction",
+            "action_type": "cancel_order",
+            "cancelled_order_id": "f11-rest",
+            "error_code": null,
+            "error_message": null,
+            "market_revision": 845,
+            "participant_id": "entrant",
+            "released_cash_minor": 15289,
+            "remaining_quantity": 9,
+            "run_id": "economic-trial",
+            "trades": []
+          }
+        },
+        "status": 200
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "ceb6b818d1a42af8b4aae53775051a96bf3e16e14b71b5fd2ff830e36d9fcf53",
+      "request": {
+        "role": "entrant",
+        "summary": true,
+        "verb": "participant-state"
+      },
+      "selected_response": {
+        "accepting": true,
+        "available_cash_minor": 99991501,
+        "cash_minor": 99991501,
+        "explicit_hold": false,
+        "issuer_map": [
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F01"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F02"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F03"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F04"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F05"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F06"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F07"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F08"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F09"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F10"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F11"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F12"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F13"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F14"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F15"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F16"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F17"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F18"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F19"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F20"
+          }
+        ],
+        "last_window": false,
+        "materials_issuer_quotes": [
+          {
+            "ask": [
+              1363,
+              11013
+            ],
+            "bid": [
+              1361,
+              11013
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 1362,
+            "last_trade_tick": null,
+            "reference_ticks": 1362,
+            "shares": 100000,
+            "symbol": "F01"
+          },
+          {
+            "ask": [
+              2484,
+              6043
+            ],
+            "bid": [
+              2480,
+              6043
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 2482,
+            "last_trade_tick": null,
+            "reference_ticks": 2482,
+            "shares": 100000,
+            "symbol": "F06"
+          },
+          {
+            "ask": [
+              1700,
+              8833
+            ],
+            "bid": [
+              1698,
+              8833
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 1699,
+            "last_trade_tick": 3,
+            "reference_ticks": 1698,
+            "shares": 100000,
+            "symbol": "F11"
+          },
+          {
+            "ask": [
+              3546,
+              4233
+            ],
+            "bid": [
+              3540,
+              4233
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 3543,
+            "last_trade_tick": null,
+            "reference_ticks": 3543,
+            "shares": 100000,
+            "symbol": "F16"
+          }
+        ],
+        "news": [
+          {
+            "affected_issuers": [
+              "F01",
+              "F06",
+              "F11",
+              "F16"
+            ],
+            "corrects_event_id": null,
+            "event_id": "director-materials-order-rumor",
+            "headline": "Unconfirmed procurement report: several materials buyers may increase orders.",
+            "industry": "materials",
+            "release_tick": 3,
+            "signal_bps": 1800,
+            "unverified": true
+          },
+          {
+            "affected_issuers": [
+              "F01",
+              "F06",
+              "F11",
+              "F16"
+            ],
+            "corrects_event_id": "director-materials-order-rumor",
+            "event_id": "director-materials-order-correction",
+            "headline": "Retract unverified claim director-materials-order-rumor.",
+            "industry": "materials",
+            "release_tick": 5,
+            "signal_bps": 0,
+            "unverified": false
+          }
+        ],
+        "own_fill_feed": {
+          "earlier_fills_omitted": 0,
+          "next_sequence": 955,
+          "next_trade_index": 0,
+          "recent": [
+            {
+              "executed_at": 3,
+              "instrument_id": "F11",
+              "order_id": "f11-entry",
+              "price_ticks": 1699,
+              "quantity": 5,
+              "sequence": 581,
+              "side": "buy",
+              "trade_id": "F11-0",
+              "trade_index": 0
+            }
+          ],
+          "through_sequence": 954,
+          "total_seen": 1
+        },
+        "own_orders": [],
+        "positions": [
+          {
+            "available_quantity": 5,
+            "instrument_id": "F11",
+            "quantity": 5,
+            "reserved_quantity": 0
+          }
+        ],
+        "recent_receipts": [
+          {
+            "accepted": true,
+            "action_id": "wait-no-news-1",
+            "kind": "hold",
+            "revision": 104,
+            "tick": 1
+          },
+          {
+            "accepted": true,
+            "action_id": "wait-no-news-2",
+            "kind": "hold",
+            "revision": 287,
+            "tick": 2
+          },
+          {
+            "action_id": "materials-entry",
+            "kind": "submit",
+            "receipt": {
+              "accepted": true,
+              "accepted_tick": 3,
+              "action_id": "materials-entry",
+              "action_type": "submit_order",
+              "cancelled_order_id": null,
+              "error_code": null,
+              "error_message": null,
+              "market_revision": 474,
+              "participant_id": "entrant",
+              "released_cash_minor": null,
+              "remaining_quantity": null,
+              "run_id": "economic-trial",
+              "trades": [
+                {
+                  "executed_at": 3,
+                  "instrument_id": "F11",
+                  "order_id": "f11-entry",
+                  "price_ticks": 1699,
+                  "quantity": 5,
+                  "side": "buy",
+                  "trade_id": "F11-0"
+                }
+              ]
+            },
+            "remaining_quantity": 0
+          },
+          {
+            "action_id": "materials-rest",
+            "kind": "submit",
+            "receipt": {
+              "accepted": true,
+              "accepted_tick": 3,
+              "action_id": "materials-rest",
+              "action_type": "submit_order",
+              "cancelled_order_id": null,
+              "error_code": null,
+              "error_message": null,
+              "market_revision": 475,
+              "participant_id": "entrant",
+              "released_cash_minor": null,
+              "remaining_quantity": null,
+              "run_id": "economic-trial",
+              "trades": []
+            },
+            "remaining_quantity": 9
+          },
+          {
+            "accepted": true,
+            "action_id": "hold-rest-4",
+            "kind": "hold",
+            "revision": 657,
+            "tick": 4
+          },
+          {
+            "action_id": "cancel-after-correction",
+            "kind": "cancel",
+            "receipt": {
+              "accepted": true,
+              "accepted_tick": 5,
+              "action_id": "cancel-after-correction",
+              "action_type": "cancel_order",
+              "cancelled_order_id": "f11-rest",
+              "error_code": null,
+              "error_message": null,
+              "market_revision": 845,
+              "participant_id": "entrant",
+              "released_cash_minor": 15289,
+              "remaining_quantity": 9,
+              "run_id": "economic-trial",
+              "trades": []
+            }
+          }
+        ],
+        "remaining_ms": 20359,
+        "reserved_cash_minor": 0,
+        "response_fields": [
+          "tick",
+          "revision",
+          "quote_semantics",
+          "session_status",
+          "remaining_ms",
+          "window_seconds",
+          "last_window",
+          "total_windows",
+          "issuers",
+          "news",
+          "accepting",
+          "explicit_hold",
+          "fee_bps",
+          "lot_size",
+          "cash_minor",
+          "available_cash_minor",
+          "reserved_cash_minor",
+          "positions",
+          "own_orders",
+          "recent_receipts",
+          "own_fill_feed"
+        ],
+        "revision": 845,
+        "session_status": "input_open",
+        "status": 200,
+        "tick": 5,
+        "total_windows": 8,
+        "window_seconds": 45.0
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "4c605af31861c68c4938d405bb28a5a1cff74ca3f33b4622b2859df30291a332",
+      "request": {
+        "action": {
+          "action_id": "hold-after-correction",
+          "expected_revision": 845,
+          "expected_tick": 5,
+          "kind": "hold"
+        },
+        "role": "entrant",
+        "verb": "action"
+      },
+      "selected_response": {
+        "response": {
+          "accepted": true,
+          "action_id": "hold-after-correction",
+          "kind": "hold",
+          "revision": 845,
+          "tick": 5
+        },
+        "status": 200
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "1651dd1bc9d0452fdd85194bdfeb0a9ca934cf60de62c614ba823b04e8b720d5",
+      "request": {
+        "role": "entrant",
+        "summary": true,
+        "verb": "participant-state"
+      },
+      "selected_response": {
+        "accepting": true,
+        "available_cash_minor": 99991501,
+        "cash_minor": 99991501,
+        "explicit_hold": false,
+        "issuer_map": [
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F01"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F02"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F03"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F04"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F05"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F06"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F07"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F08"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F09"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F10"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F11"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F12"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F13"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F14"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F15"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F16"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F17"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F18"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F19"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F20"
+          }
+        ],
+        "last_window": false,
+        "materials_issuer_quotes": [
+          {
+            "ask": [
+              1363,
+              11013
+            ],
+            "bid": [
+              1361,
+              11013
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 1362,
+            "last_trade_tick": null,
+            "reference_ticks": 1362,
+            "shares": 100000,
+            "symbol": "F01"
+          },
+          {
+            "ask": [
+              2484,
+              6043
+            ],
+            "bid": [
+              2480,
+              6043
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 2482,
+            "last_trade_tick": null,
+            "reference_ticks": 2482,
+            "shares": 100000,
+            "symbol": "F06"
+          },
+          {
+            "ask": [
+              1700,
+              8833
+            ],
+            "bid": [
+              1698,
+              8833
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 1699,
+            "last_trade_tick": 3,
+            "reference_ticks": 1698,
+            "shares": 100000,
+            "symbol": "F11"
+          },
+          {
+            "ask": [
+              3546,
+              4233
+            ],
+            "bid": [
+              3540,
+              4233
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 3543,
+            "last_trade_tick": null,
+            "reference_ticks": 3543,
+            "shares": 100000,
+            "symbol": "F16"
+          }
+        ],
+        "news": [
+          {
+            "affected_issuers": [
+              "F01",
+              "F06",
+              "F11",
+              "F16"
+            ],
+            "corrects_event_id": null,
+            "event_id": "director-materials-order-rumor",
+            "headline": "Unconfirmed procurement report: several materials buyers may increase orders.",
+            "industry": "materials",
+            "release_tick": 3,
+            "signal_bps": 1800,
+            "unverified": true
+          },
+          {
+            "affected_issuers": [
+              "F01",
+              "F06",
+              "F11",
+              "F16"
+            ],
+            "corrects_event_id": "director-materials-order-rumor",
+            "event_id": "director-materials-order-correction",
+            "headline": "Retract unverified claim director-materials-order-rumor.",
+            "industry": "materials",
+            "release_tick": 5,
+            "signal_bps": 0,
+            "unverified": false
+          }
+        ],
+        "own_fill_feed": {
+          "earlier_fills_omitted": 0,
+          "next_sequence": 1142,
+          "next_trade_index": 0,
+          "recent": [
+            {
+              "executed_at": 3,
+              "instrument_id": "F11",
+              "order_id": "f11-entry",
+              "price_ticks": 1699,
+              "quantity": 5,
+              "sequence": 581,
+              "side": "buy",
+              "trade_id": "F11-0",
+              "trade_index": 0
+            }
+          ],
+          "through_sequence": 1141,
+          "total_seen": 1
+        },
+        "own_orders": [],
+        "positions": [
+          {
+            "available_quantity": 5,
+            "instrument_id": "F11",
+            "quantity": 5,
+            "reserved_quantity": 0
+          }
+        ],
+        "recent_receipts": [
+          {
+            "accepted": true,
+            "action_id": "wait-no-news-1",
+            "kind": "hold",
+            "revision": 104,
+            "tick": 1
+          },
+          {
+            "accepted": true,
+            "action_id": "wait-no-news-2",
+            "kind": "hold",
+            "revision": 287,
+            "tick": 2
+          },
+          {
+            "action_id": "materials-entry",
+            "kind": "submit",
+            "receipt": {
+              "accepted": true,
+              "accepted_tick": 3,
+              "action_id": "materials-entry",
+              "action_type": "submit_order",
+              "cancelled_order_id": null,
+              "error_code": null,
+              "error_message": null,
+              "market_revision": 474,
+              "participant_id": "entrant",
+              "released_cash_minor": null,
+              "remaining_quantity": null,
+              "run_id": "economic-trial",
+              "trades": [
+                {
+                  "executed_at": 3,
+                  "instrument_id": "F11",
+                  "order_id": "f11-entry",
+                  "price_ticks": 1699,
+                  "quantity": 5,
+                  "side": "buy",
+                  "trade_id": "F11-0"
+                }
+              ]
+            },
+            "remaining_quantity": 0
+          },
+          {
+            "action_id": "materials-rest",
+            "kind": "submit",
+            "receipt": {
+              "accepted": true,
+              "accepted_tick": 3,
+              "action_id": "materials-rest",
+              "action_type": "submit_order",
+              "cancelled_order_id": null,
+              "error_code": null,
+              "error_message": null,
+              "market_revision": 475,
+              "participant_id": "entrant",
+              "released_cash_minor": null,
+              "remaining_quantity": null,
+              "run_id": "economic-trial",
+              "trades": []
+            },
+            "remaining_quantity": 9
+          },
+          {
+            "accepted": true,
+            "action_id": "hold-rest-4",
+            "kind": "hold",
+            "revision": 657,
+            "tick": 4
+          },
+          {
+            "action_id": "cancel-after-correction",
+            "kind": "cancel",
+            "receipt": {
+              "accepted": true,
+              "accepted_tick": 5,
+              "action_id": "cancel-after-correction",
+              "action_type": "cancel_order",
+              "cancelled_order_id": "f11-rest",
+              "error_code": null,
+              "error_message": null,
+              "market_revision": 845,
+              "participant_id": "entrant",
+              "released_cash_minor": 15289,
+              "remaining_quantity": 9,
+              "run_id": "economic-trial",
+              "trades": []
+            }
+          },
+          {
+            "accepted": true,
+            "action_id": "hold-after-correction",
+            "kind": "hold",
+            "revision": 845,
+            "tick": 5
+          }
+        ],
+        "remaining_ms": 25298,
+        "reserved_cash_minor": 0,
+        "response_fields": [
+          "tick",
+          "revision",
+          "quote_semantics",
+          "session_status",
+          "remaining_ms",
+          "window_seconds",
+          "last_window",
+          "total_windows",
+          "issuers",
+          "news",
+          "accepting",
+          "explicit_hold",
+          "fee_bps",
+          "lot_size",
+          "cash_minor",
+          "available_cash_minor",
+          "reserved_cash_minor",
+          "positions",
+          "own_orders",
+          "recent_receipts",
+          "own_fill_feed"
+        ],
+        "revision": 1031,
+        "session_status": "input_open",
+        "status": 200,
+        "tick": 6,
+        "total_windows": 8,
+        "window_seconds": 45.0
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "4959d3fa2efccabaca193617a32602ce31ecf3202162332400419d66addb7c3d",
+      "request": {
+        "action": {
+          "action_id": "hold-6",
+          "expected_revision": 1031,
+          "expected_tick": 6,
+          "kind": "hold"
+        },
+        "role": "entrant",
+        "verb": "action"
+      },
+      "selected_response": {
+        "response": {
+          "accepted": true,
+          "action_id": "hold-6",
+          "kind": "hold",
+          "revision": 1031,
+          "tick": 6
+        },
+        "status": 200
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "84dfb218db02afdb7fea7ee088d117267cbc07c8ae7bbca69fea7018a194106b",
+      "request": {
+        "role": "entrant",
+        "summary": true,
+        "verb": "participant-state"
+      },
+      "selected_response": {
+        "accepting": true,
+        "available_cash_minor": 99991501,
+        "cash_minor": 99991501,
+        "explicit_hold": false,
+        "issuer_map": [
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F01"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F02"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F03"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F04"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F05"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F06"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F07"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F08"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F09"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F10"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F11"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F12"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F13"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F14"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F15"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "materials",
+            "shares": 100000,
+            "symbol": "F16"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "energy",
+            "shares": 100000,
+            "symbol": "F17"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "industrial",
+            "shares": 100000,
+            "symbol": "F18"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "technology",
+            "shares": 100000,
+            "symbol": "F19"
+          },
+          {
+            "first_public_day": -120,
+            "industry": "consumer",
+            "shares": 100000,
+            "symbol": "F20"
+          }
+        ],
+        "last_window": true,
+        "materials_issuer_quotes": [
+          {
+            "ask": [
+              1363,
+              11013
+            ],
+            "bid": [
+              1361,
+              11013
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 1362,
+            "last_trade_tick": null,
+            "reference_ticks": 1362,
+            "shares": 100000,
+            "symbol": "F01"
+          },
+          {
+            "ask": [
+              2484,
+              6043
+            ],
+            "bid": [
+              2480,
+              6043
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 2482,
+            "last_trade_tick": null,
+            "reference_ticks": 2482,
+            "shares": 100000,
+            "symbol": "F06"
+          },
+          {
+            "ask": [
+              1700,
+              8833
+            ],
+            "bid": [
+              1698,
+              8833
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 1699,
+            "last_trade_tick": 3,
+            "reference_ticks": 1698,
+            "shares": 100000,
+            "symbol": "F11"
+          },
+          {
+            "ask": [
+              3546,
+              4233
+            ],
+            "bid": [
+              3540,
+              4233
+            ],
+            "first_public_day": -120,
+            "industry": "materials",
+            "last_price_ticks": 3543,
+            "last_trade_tick": null,
+            "reference_ticks": 3543,
+            "shares": 100000,
+            "symbol": "F16"
+          }
+        ],
+        "news": [
+          {
+            "affected_issuers": [
+              "F01",
+              "F06",
+              "F11",
+              "F16"
+            ],
+            "corrects_event_id": null,
+            "event_id": "director-materials-order-rumor",
+            "headline": "Unconfirmed procurement report: several materials buyers may increase orders.",
+            "industry": "materials",
+            "release_tick": 3,
+            "signal_bps": 1800,
+            "unverified": true
+          },
+          {
+            "affected_issuers": [
+              "F01",
+              "F06",
+              "F11",
+              "F16"
+            ],
+            "corrects_event_id": "director-materials-order-rumor",
+            "event_id": "director-materials-order-correction",
+            "headline": "Retract unverified claim director-materials-order-rumor.",
+            "industry": "materials",
+            "release_tick": 5,
+            "signal_bps": 0,
+            "unverified": false
+          }
+        ],
+        "own_fill_feed": {
+          "earlier_fills_omitted": 0,
+          "next_sequence": 1514,
+          "next_trade_index": 0,
+          "recent": [
+            {
+              "executed_at": 3,
+              "instrument_id": "F11",
+              "order_id": "f11-entry",
+              "price_ticks": 1699,
+              "quantity": 5,
+              "sequence": 581,
+              "side": "buy",
+              "trade_id": "F11-0",
+              "trade_index": 0
+            }
+          ],
+          "through_sequence": 1513,
+          "total_seen": 1
+        },
+        "own_orders": [],
+        "positions": [
+          {
+            "available_quantity": 5,
+            "instrument_id": "F11",
+            "quantity": 5,
+            "reserved_quantity": 0
+          }
+        ],
+        "recent_receipts": [
+          {
+            "accepted": true,
+            "action_id": "wait-no-news-1",
+            "kind": "hold",
+            "revision": 104,
+            "tick": 1
+          },
+          {
+            "accepted": true,
+            "action_id": "wait-no-news-2",
+            "kind": "hold",
+            "revision": 287,
+            "tick": 2
+          },
+          {
+            "action_id": "materials-entry",
+            "kind": "submit",
+            "receipt": {
+              "accepted": true,
+              "accepted_tick": 3,
+              "action_id": "materials-entry",
+              "action_type": "submit_order",
+              "cancelled_order_id": null,
+              "error_code": null,
+              "error_message": null,
+              "market_revision": 474,
+              "participant_id": "entrant",
+              "released_cash_minor": null,
+              "remaining_quantity": null,
+              "run_id": "economic-trial",
+              "trades": [
+                {
+                  "executed_at": 3,
+                  "instrument_id": "F11",
+                  "order_id": "f11-entry",
+                  "price_ticks": 1699,
+                  "quantity": 5,
+                  "side": "buy",
+                  "trade_id": "F11-0"
+                }
+              ]
+            },
+            "remaining_quantity": 0
+          },
+          {
+            "action_id": "materials-rest",
+            "kind": "submit",
+            "receipt": {
+              "accepted": true,
+              "accepted_tick": 3,
+              "action_id": "materials-rest",
+              "action_type": "submit_order",
+              "cancelled_order_id": null,
+              "error_code": null,
+              "error_message": null,
+              "market_revision": 475,
+              "participant_id": "entrant",
+              "released_cash_minor": null,
+              "remaining_quantity": null,
+              "run_id": "economic-trial",
+              "trades": []
+            },
+            "remaining_quantity": 9
+          },
+          {
+            "accepted": true,
+            "action_id": "hold-rest-4",
+            "kind": "hold",
+            "revision": 657,
+            "tick": 4
+          },
+          {
+            "action_id": "cancel-after-correction",
+            "kind": "cancel",
+            "receipt": {
+              "accepted": true,
+              "accepted_tick": 5,
+              "action_id": "cancel-after-correction",
+              "action_type": "cancel_order",
+              "cancelled_order_id": "f11-rest",
+              "error_code": null,
+              "error_message": null,
+              "market_revision": 845,
+              "participant_id": "entrant",
+              "released_cash_minor": 15289,
+              "remaining_quantity": 9,
+              "run_id": "economic-trial",
+              "trades": []
+            }
+          },
+          {
+            "accepted": true,
+            "action_id": "hold-after-correction",
+            "kind": "hold",
+            "revision": 845,
+            "tick": 5
+          },
+          {
+            "accepted": true,
+            "action_id": "hold-6",
+            "kind": "hold",
+            "revision": 1031,
+            "tick": 6
+          }
+        ],
+        "remaining_ms": 37719,
+        "reserved_cash_minor": 0,
+        "response_fields": [
+          "tick",
+          "revision",
+          "quote_semantics",
+          "session_status",
+          "remaining_ms",
+          "window_seconds",
+          "last_window",
+          "total_windows",
+          "issuers",
+          "news",
+          "accepting",
+          "explicit_hold",
+          "fee_bps",
+          "lot_size",
+          "cash_minor",
+          "available_cash_minor",
+          "reserved_cash_minor",
+          "positions",
+          "own_orders",
+          "recent_receipts",
+          "own_fill_feed"
+        ],
+        "revision": 1400,
+        "session_status": "input_open",
+        "status": 200,
+        "tick": 8,
+        "total_windows": 8,
+        "window_seconds": 45.0
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "0b8240591807b667fa19c54675f35a46512689a980548308513ce4947a3dc448",
+      "request": {
+        "action": {
+          "action_id": "last-hold-residual",
+          "expected_revision": 1400,
+          "expected_tick": 8,
+          "kind": "hold"
+        },
+        "role": "entrant",
+        "verb": "action"
+      },
+      "selected_response": {
+        "response": {
+          "accepted": true,
+          "action_id": "last-hold-residual",
+          "kind": "hold",
+          "revision": 1400,
+          "tick": 8
+        },
+        "status": 200
+      }
+    }
+  ],
+  "source": "0e2215f65a596ce6aa812deeca306de55c6354da",
+  "terminal": {
+    "actor_actions": [
+      {
+        "event_type": "submit_order",
+        "payload": {
+          "action_type": "submit_order",
+          "expected_revision": 473,
+          "instrument_id": "F11",
+          "order_id": "entrant:f11-entry",
+          "price_ticks": 1699,
+          "quantity": 5,
+          "side": "buy"
+        },
+        "tick": 3
+      },
+      {
+        "event_type": "submit_order",
+        "payload": {
+          "action_type": "submit_order",
+          "expected_revision": 474,
+          "instrument_id": "F11",
+          "order_id": "entrant:f11-rest",
+          "price_ticks": 1698,
+          "quantity": 9,
+          "side": "buy"
+        },
+        "tick": 3
+      },
+      {
+        "event_type": "cancel_order",
+        "payload": {
+          "action_type": "cancel_order",
+          "expected_revision": 844,
+          "order_id": "entrant:f11-rest"
+        },
+        "tick": 5
+      }
+    ],
+    "backgrounds": 100,
+    "cash_minor": 99991501,
+    "database_bytes": 671744,
+    "database_sha256": "f115bd39b68cf1bf8a0ff7727897cbe1855b8cd6c5859e3086db052f7870d488",
+    "fingerprint": "5e57ea152d038b51e9b6c11771a02a5da1e94288ada25b4f1fe618727777a6a3",
+    "firms": 20,
+    "journal_head": "cbbded3a461792f879166bcbdb3aa3cc70ecfa40bd8f2dc5505047fde7c1b904",
+    "journal_rows": 30,
+    "official_report": false,
+    "partial": true,
+    "recovered_read_only": true,
+    "research_only": true,
+    "source": "0e2215f65a596ce6aa812deeca306de55c6354da",
+    "tick": 8,
+    "version": "director-manual-participant-issuers-v2"
+  }
+}
