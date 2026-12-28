@@ -1,0 +1,33 @@
+name: Optional response final dispatch injected failure acceptance
+on:
+  push:
+    branches: [experiment/paced-response-dispatch-completion-v1]
+  workflow_dispatch:
+jobs:
+  completion:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install exact ordinary wheel and test client
+        run: python -m pip install ".[dev]"
+      - name: Exact source and injected server-facing response failures
+        shell: pwsh
+        run: |
+          python -c "import hashlib, pathlib, platform, marketworld; p=pathlib.Path(marketworld.__file__).parent/'scenarios'; assert platform.system()=='Windows' and platform.machine().lower() in ('amd64','x86_64'); expected={'paced_http_product.py':'58d25dfd05ce64ffa9fe59a3cbd2f4e7fbeb262eb77dbf14007a058bc99d6afb','paced_response_completion.py':'d30ac15a4da321422cf3bf8eaabdc6d289979e364504f6f6df3b03c95cf68f32','paced_http_full_runtime.py':'3af13b65fa2507e66c4ca8af7a3b27d82d7efc3c3f4caa9de473bb2e91a3368e','paced_http_client.py':'cfa1db9457468813fae4de8ea9c929de6a713f85273bc361292e55215cda9e00'}; assert all(hashlib.sha256((p/n).read_bytes()).hexdigest()==v for n,v in expected.items())"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/paced_integrated_evidence/outer_failure_probe.py "$env:RUNNER_TEMP\mw-outer-failure"
+      - name: Actual durable combined loopback regression on corrected transport
+        shell: pwsh
+        run: python tools/paced_integrated_evidence/combined_probe.py "$env:RUNNER_TEMP\mw-live-regression"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: paced-response-completion-safe
+          path: |
+            ${{ runner.temp }}/mw-outer-failure/safe-result.json
+            ${{ runner.temp }}/mw-live-regression/safe-result.json
+          if-no-files-found: warn
