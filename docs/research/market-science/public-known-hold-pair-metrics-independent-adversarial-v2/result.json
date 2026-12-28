@@ -1,0 +1,53 @@
+{
+  "cases": [
+    {
+      "accepted_shape_only": true,
+      "case": "valid",
+      "formal_trade_count": 14400,
+      "paid_target_effect": {
+        "denominator": 1,
+        "numerator": 100
+      },
+      "reference_effect": {
+        "denominator": 1,
+        "numerator": 100
+      }
+    },
+    {
+      "accepted_shape_only": false,
+      "case": "rejected_trade",
+      "reason": "trade not attached to an accepted submit"
+    },
+    {
+      "accepted_shape_only": false,
+      "case": "cancel_trade",
+      "reason": "trade not attached to an accepted submit"
+    },
+    {
+      "accepted_shape_only": false,
+      "case": "after_cut_trade",
+      "reason": "durable event after the same-tick formal cut"
+    },
+    {
+      "accepted_shape_only": false,
+      "case": "after_last_cut_trade",
+      "reason": "durable event after the same-tick formal cut"
+    },
+    {
+      "accepted_shape_only": false,
+      "case": "cross_symbol_duplicate",
+      "reason": "invalid actual trade/own fill/duplicate"
+    },
+    {
+      "accepted_shape_only": false,
+      "case": "intraday_ref",
+      "reason": "intraday reference changed within fixed nominal day"
+    },
+    {
+      "accepted_shape_only": false,
+      "case": "nominal_duplicate_target_alias",
+      "reason": "exact physical ledger universe/horizon"
+    }
+  ],
+  "scope": "synthetic pure metric contradiction audit; not independently admitted actual data"
+}
