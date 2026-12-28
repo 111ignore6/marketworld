@@ -310,6 +310,12 @@ class MakerReplayAudit:
         return {**self.counts,"maker_roster_count":len(self.ids),"new_actual_quote_diagnostics":self.quote.result(),
                 "scope":"actual pre-maker replay snapshots/account, independently calculated maker coefficient, inventory, passive price and fresh reserve limit, matched every observed post-effect maker submit against durable replay; nonmaker policies not fully independently regenerated"}
 
+def _single_arm_linkage(rec,p,arm_commitment):
+    """Exact source-shaped one-arm identity, no historical two-arm key fallback."""
+    require(rec["arm_kind"]=="H" and rec["arm_commitment"]==p["arm"]["arm_commitment"]==arm_commitment
+            and rec["manifest_sha256"]==p["arm"]["manifest_sha256"]
+            and rec["fee_edition_sha256"]==p["arm"]["fee_edition_sha256"],"actual single H arm manifest/fee identity differs")
+
 def verify_mask_arm(root,prepared,p,arm_name,mask_plan,anchor):
     from marketworld.evaluation.fee_settlement_trace_v2 import FeeSettlementTraceV2
     from marketworld.market.models import Side
@@ -318,24 +324,21 @@ def verify_mask_arm(root,prepared,p,arm_name,mask_plan,anchor):
     from marketworld.runs.state_stream import stream_state_fingerprint
     from marketworld.scenarios.background_market_carry_actor_research import PriorTradedClose
     from marketworld.scenarios.bound_fee_history_writer import verify_fee_bound_continuous_history
-    from marketworld.scenarios.bound_formal_engine import DurableCut
     from marketworld.scenarios.carry_actor_refresh_evidence import verify_carry_actor_refresh_order
     from marketworld.scenarios.intraday_audit import _audit_bound_market_tape_with_callbacks
     from marketworld.scenarios.network_world import verify_nominal_physical_ledger
     from marketworld.scenarios.nominal_physical_adapter import AcceptedPhysicalBoundary, NominalPhysicalAdapterV1
-    from marketworld.scenarios.public_known_hold_formal import KnownNullControlBoundary
     from marketworld.scenarios.public_known_hold_pair import PreparedPublicKnownHoldGenesisV1, KNOWN_BASELINE_LEDGER_SHA256
     from marketworld.scenarios.stimulus_projection import StimulusOrigin
     from marketworld.storage.hybrid_recovery import _HybridReadStore
     require(type(prepared) is PreparedPublicKnownHoldGenesisV1 and prepared.arm.kind==arm_name=="H","exact prepared known arm required")
     fee=prepared.fee;run_id=fee.config.run_id;shocked=prepared.arm.has_physical;db=root/DB
     rec=_read_record(root/EVIDENCE,lf=True)
+    _single_arm_linkage(rec,p,prepared.arm.commitment)
     require(rec["version"]=="marketworld-public-known-hold-pair-engine-runtime-v1" and rec["external_independent_causal_verification"]=="pending"
             and rec["maker_center_plan_sha256"]==p["maker_center_plan_sha256"]
-            and rec["pair_sha256"]==p["pair_sha256"] and rec["arm_kind"]==arm_name and rec["arm_commitment"]==prepared.arm.commitment
+            and rec["pair_sha256"]==p["pair_sha256"]
             and rec["source_lock_sha256"]==p["source_lock_sha256"] and rec["public_known_seed"]==KNOWN
-            and rec["manifest_sha256"]==p["arm"]["manifest_sha256"]
-            and rec["fee_edition_sha256"]==p["arms"][arm_name]["fee_edition_sha256"]
             and rec["actual_market_windows"]==720 and rec["actual_explicit_hold_decisions"]==180
             and rec["actual_in_process_fee_cut_groups"]==181 and rec["actual_final_tick"]==841
             and rec["actual_engine_recovery_verified"] is True and rec["HTTP_session"] is False
@@ -349,13 +352,9 @@ def verify_mask_arm(root,prepared,p,arm_name,mask_plan,anchor):
     baseline_sha, baseline=verify_nominal_physical_ledger(prepared.arm.pair.config,root/"private-nominal-baseline-ledger.jsonl",physical_shock=None)
     require(baseline_sha==KNOWN_BASELINE_LEDGER_SHA256,"actual nominal baseline differs")
     _validate_nominal_rows(mask_plan["H0_rows"],baseline.trading,"archived H0 nominal shadow")
-    if shocked:
-        require(type(prepared.economy) is NominalPhysicalAdapterV1 and _hex(rec["physical_ledger_sha256"])
-                and rec["physical_ledger_sha256"]==mask_plan["H_nominal_ledger_sha256"]
-                and _sha_file(root/"private-nominal-physical-ledger.jsonl")==rec["physical_ledger_sha256"],"actual H physical ledger absent")
-    else:
-        require(rec["physical_ledger_sha256"] is None and rec["actual_own_fact_sha256"] is None,
-                "H0 must be actual no physical/fact")
+    require(shocked is True and type(prepared.economy) is NominalPhysicalAdapterV1 and _hex(rec["physical_ledger_sha256"])
+            and rec["physical_ledger_sha256"]==mask_plan["H_nominal_ledger_sha256"]
+            and _sha_file(root/"private-nominal-physical-ledger.jsonl")==rec["physical_ledger_sha256"],"actual H physical ledger absent")
     world=baseline;stimulus=prepared.stimulus();fact_sha=None;branch=None;null=False;prior_anchor=None;wcount=0;acount=0
     # Exact historical public stimulus used to reconstruct true maker sentiment.
     from marketworld.scenarios.economic_world import PublicSentiment
@@ -411,16 +410,11 @@ def verify_mask_arm(root,prepared,p,arm_name,mask_plan,anchor):
             fee_pages.append(page["pages"][0]);cut_rows.append(c)
         if w==144:
             state=stream_state_fingerprint(run)
-            if shocked:
-                b=AcceptedPhysicalBoundary(run.current_tick,w,36,head,head_hash.hex(),state,run.market_revision)
-                branch=prepared.economy.verify_branch(b,root/"private-nominal-physical-ledger.jsonl",rec["physical_ledger_sha256"])
-                _same(_read_record(root/"private-known-physical-branch.json",lf=True),_branch_record(branch),"actual verified D5 branch receipt differs")
-                stimulus.bind_accepted_branch(branch);world=branch._projection
-                _validate_nominal_rows(mask_plan["H_rows"],world.trading,"actual H true nominal")
-            else:
-                boundary=KnownNullControlBoundary(DurableCut(**c),w,36,state)
-                _same(_read_record(root/"private-known-null-boundary.json",lf=True),asdict(boundary),"actual H0 true null boundary differs")
-                null=True
+            b=AcceptedPhysicalBoundary(run.current_tick,w,36,head,head_hash.hex(),state,run.market_revision)
+            branch=prepared.economy.verify_branch(b,root/"private-nominal-physical-ledger.jsonl",rec["physical_ledger_sha256"])
+            _same(_read_record(root/"private-known-physical-branch.json",lf=True),_branch_record(branch),"actual verified D5 branch receipt differs")
+            stimulus.bind_accepted_branch(branch);world=branch._projection
+            _validate_nominal_rows(mask_plan["H_rows"],world.trading,"actual H true nominal")
     with closing(_HybridReadStore(db)) as store:
         fee.verify_store_opening(store);require(store.verify_hash_chain(run_id),"sealed actual chain invalid")
         recovered=RunManager(store).get_run(run_id)
