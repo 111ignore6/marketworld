@@ -10,6 +10,7 @@ from typing import Self, cast
 from marketworld.evaluation.metrics import EquityPoint, EvaluationResult, evaluate_equity_curve
 from marketworld.market.accounting import AccountState, OrderReservation
 from marketworld.market.exchange import Cancellation
+from marketworld.market.fee_policy import ACCOUNT_CARRY_FEE_POLICY, LEGACY_FEE_POLICY, validate_fee_policy
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.market import Market, MarketSnapshot, PortfolioValuation
 from marketworld.market.models import Order, Side, TopPriceDepth, Trade
@@ -37,6 +38,7 @@ class ExperimentConfig:
     duration_ticks: int
     fee_bps: int = 0
     equity_sample_interval_ticks: int | None = None
+    fee_policy: str = LEGACY_FEE_POLICY
 
     def __post_init__(self) -> None:
         if not self.run_id:
@@ -49,6 +51,11 @@ class ExperimentConfig:
             raise ValueError("duration_ticks must be positive")
         if not 0 <= self.fee_bps <= 10_000:
             raise ValueError("fee_bps must be between 0 and 10000")
+        validate_fee_policy(self.fee_policy)
+        if self.fee_policy == ACCOUNT_CARRY_FEE_POLICY and type(self.fee_bps) is not int:
+            raise ValueError("research fee rate must be an integer")
+        if self.fee_policy == ACCOUNT_CARRY_FEE_POLICY and any(i.lot_size != 1 for i in self.instruments):
+            raise ValueError("research carry fee requires unit lots")
         interval = self.equity_sample_interval_ticks
         if interval is not None and (
             isinstance(interval, bool)
@@ -59,6 +66,80 @@ class ExperimentConfig:
             raise ValueError("equity sampling interval must positively divide run duration")
         if interval is not None and self.duration_ticks // interval + 1 > MAX_EQUITY_SAMPLES:
             raise ValueError("equity sampling exceeds the per-run sample budget")
+
+
+@dataclass(frozen=True, slots=True)
+class FeeExecutionBinding:
+    """Exact external v2 commitments persisted in the run-created chain."""
+
+    schema_version: int
+    manifest_sha256: str
+    edition_sha256: str
+
+    def __post_init__(self) -> None:
+        if type(self.schema_version) is not int or self.schema_version != 2:
+            raise ValueError("invalid fee execution binding version")
+        for value in (self.manifest_sha256, self.edition_sha256):
+            if (
+                type(value) is not str or len(value) != 64
+                or any(char not in "0123456789abcdef" for char in value)
+            ):
+                raise ValueError("invalid fee execution commitment")
+
+    def record(self) -> dict[str, object]:
+        return {
+            "schema_version": self.schema_version,
+            "manifest_sha256": self.manifest_sha256,
+            "edition_sha256": self.edition_sha256,
+        }
+
+    @classmethod
+    def from_record(cls, value: object) -> Self:
+        if type(value) is not dict or set(value) != {
+            "schema_version", "manifest_sha256", "edition_sha256",
+        }:
+            raise ValueError("invalid execution binding record")
+        return cls(
+            schema_version=value["schema_version"],
+            manifest_sha256=value["manifest_sha256"],
+            edition_sha256=value["edition_sha256"],
+        )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FeeBoundExperimentConfig(ExperimentConfig):
+    """Separate v2 execution config. The old dataclass is unchanged."""
+
+    fee_execution_binding: FeeExecutionBinding
+
+    def __post_init__(self) -> None:
+        ExperimentConfig.__post_init__(self)
+        if (
+            self.fee_policy != ACCOUNT_CARRY_FEE_POLICY
+            or type(self.fee_execution_binding) is not FeeExecutionBinding
+        ):
+            raise ValueError("fee execution binding requires explicit carry policy")
+
+
+def bind_fee_execution_config(
+    config: ExperimentConfig, binding: FeeExecutionBinding,
+) -> FeeBoundExperimentConfig:
+    if type(config) is not ExperimentConfig or config.fee_policy != ACCOUNT_CARRY_FEE_POLICY:
+        raise ValueError("only verified unbound carry config may receive a v2 binding")
+    return FeeBoundExperimentConfig(
+        config.run_id, config.seed, config.instruments, config.duration_ticks,
+        config.fee_bps, config.equity_sample_interval_ticks, config.fee_policy,
+        fee_execution_binding=binding,
+    )
+
+
+def fee_execution_binding_record(config: ExperimentConfig) -> dict[str, object]:
+    # Conditional field: preserve all old/unbound record bytes.
+    if type(config) is FeeBoundExperimentConfig:
+        return {"fee_execution_binding": config.fee_execution_binding.record()}
+    if isinstance(config, FeeBoundExperimentConfig):
+        raise ValueError("unsupported bound configuration subclass")
+    return {}
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,7 +180,7 @@ class ExperimentRun:
 
     def __init__(self, config: ExperimentConfig) -> None:
         self.config = config
-        self._market = Market(config.instruments, fee_bps=config.fee_bps)
+        self._market = Market(config.instruments, fee_bps=config.fee_bps, fee_policy=config.fee_policy)
         self._kernel = SimulationKernel()
         self._random = SeededRandomStreams(config.seed)
         self._status = RunStatus.CREATED

@@ -6,6 +6,13 @@ from array import array
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
+from marketworld.market.fee_policy import (
+    ACCOUNT_CARRY_FEE_POLICY,
+    LEGACY_FEE_POLICY,
+    account_carry_charge,
+    unit_lot_buy_reserve,
+    validate_fee_policy,
+)
 from marketworld.market.journal_digest import JournalDigest
 from marketworld.market.models import Order, Side, Trade
 
@@ -34,11 +41,13 @@ class AccountState:
     reserved_cash_minor: int = 0
     reserved_positions: dict[str, int] = field(default_factory=dict)
 
+    fee_remainder: int = 0
+
     def detached_copy(self) -> AccountState:
         """Copy mutable balance maps; scalar account fields are immutable."""
         return AccountState(
             self.account_id, self.cash_minor, self.positions.copy(),
-            self.reserved_cash_minor, self.reserved_positions.copy(),
+            self.reserved_cash_minor, self.reserved_positions.copy(), self.fee_remainder,
         )
 
     @property
@@ -220,10 +229,14 @@ class PortfolioLedger:
     cash or inventory.
     """
 
-    def __init__(self, fee_bps: int = 0) -> None:
+    def __init__(self, fee_bps: int = 0, *, fee_policy: str = LEGACY_FEE_POLICY) -> None:
+        validate_fee_policy(fee_policy)
+        if fee_policy == ACCOUNT_CARRY_FEE_POLICY and type(fee_bps) is not int:
+            raise ValueError("research fee rate must be an integer")
         if not 0 <= fee_bps <= 10_000:
             raise ValueError("fee_bps must be between 0 and 10000")
         self.fee_bps = fee_bps
+        self.fee_policy = fee_policy
         self._accounts: dict[str, AccountState] = {
             "SYSTEM:ISSUANCE": AccountState("SYSTEM:ISSUANCE"),
             "SYSTEM:FEES": AccountState("SYSTEM:FEES"),
@@ -294,7 +307,10 @@ class PortfolioLedger:
         account = self._participant_account(order.participant_id)
         if order.side is Side.BUY:
             notional = order.price_ticks * order.quantity
-            reserve_amount = notional + self.fee_for(notional)
+            reserve_amount = (
+                unit_lot_buy_reserve(order.price_ticks, order.quantity, self.fee_bps)
+                if self.fee_policy == ACCOUNT_CARRY_FEE_POLICY else notional + self.fee_for(notional)
+            )
             if account.available_cash_minor < reserve_amount:
                 raise InsufficientFundsError(
                     f"order requires {reserve_amount} minor units; "
@@ -349,7 +365,7 @@ class PortfolioLedger:
             }
         except KeyError as exc:
             raise LedgerInvariantError(f"preflight found missing state: {exc}") from exc
-        candidate = PortfolioLedger(self.fee_bps)
+        candidate = PortfolioLedger(self.fee_bps, fee_policy=self.fee_policy)
         candidate._accounts = candidate_accounts
         candidate._accounts["SYSTEM:FEES"] = self._accounts["SYSTEM:FEES"].detached_copy()
         candidate._reservations = candidate_reservations
@@ -441,14 +457,27 @@ class PortfolioLedger:
         seller = self._participant_account(trade.seller_id)
         fee_account = self._accounts["SYSTEM:FEES"]
         notional = trade.price_ticks * trade.quantity
-        buyer_fee = self.fee_for(notional)
-        seller_fee = self.fee_for(notional)
+        buyer_rem = buyer.fee_remainder
+        seller_rem = seller.fee_remainder
+        if self.fee_policy == ACCOUNT_CARRY_FEE_POLICY:
+            buyer_fee, buyer_rem = account_carry_charge(notional, self.fee_bps, buyer_rem)
+            seller_fee, seller_rem = account_carry_charge(notional, self.fee_bps, seller_rem)
+        else:
+            buyer_fee = self.fee_for(notional)
+            seller_fee = self.fee_for(notional)
         buyer_debit = notional + buyer_fee
         seller_credit = notional - seller_fee
-        buyer_reserve_release = (
-            buyer_reservation.limit_price_ticks * trade.quantity
-            + self.fee_for(buyer_reservation.limit_price_ticks * trade.quantity)
-        )
+        if self.fee_policy == ACCOUNT_CARRY_FEE_POLICY:
+            buyer_reserve_release = unit_lot_buy_reserve(
+                buyer_reservation.limit_price_ticks, trade.quantity, self.fee_bps
+            )
+            if buyer_debit > buyer_reserve_release:
+                raise LedgerInvariantError("carry fee exceeds unit-lot reservation")
+        else:
+            buyer_reserve_release = (
+                buyer_reservation.limit_price_ticks * trade.quantity
+                + self.fee_for(buyer_reservation.limit_price_ticks * trade.quantity)
+            )
         if buyer_reservation.cash_reserved_minor < buyer_reserve_release:
             raise LedgerInvariantError("buyer cash reservation underflow")
         if buyer.reserved_cash_minor < buyer_reserve_release:
@@ -474,6 +503,8 @@ class PortfolioLedger:
         ]
         self._validate_balanced(postings)
 
+        buyer.fee_remainder = buyer_rem
+        seller.fee_remainder = seller_rem
         buyer.cash_minor -= buyer_debit
         seller.cash_minor += seller_credit
         fee_account.cash_minor += buyer_fee + seller_fee
@@ -502,6 +533,8 @@ class PortfolioLedger:
         self._mutation_epoch += 1
 
     def fee_for(self, notional_minor: int) -> int:
+        if self.fee_policy == ACCOUNT_CARRY_FEE_POLICY:
+            raise ValueError("account-carry fee requires an explicit account remainder")
         if notional_minor < 0:
             raise ValueError("notional must be non-negative")
         return (notional_minor * self.fee_bps) // 10_000

@@ -57,6 +57,7 @@ from marketworld.market.accounting import (
     PortfolioLedger,
     _CompactJournal,
 )
+from marketworld.market.fee_policy import ACCOUNT_CARRY_FEE_POLICY, LEGACY_FEE_POLICY, validate_fee_policy
 from marketworld.market.models import Order, Side, Trade
 
 _EMPTY_SLOT = -1
@@ -90,10 +91,14 @@ class CompactLedger:
     touches.
     """
 
-    def __init__(self, fee_bps: int = 0) -> None:
+    def __init__(self, fee_bps: int = 0, *, fee_policy: str = LEGACY_FEE_POLICY) -> None:
+        validate_fee_policy(fee_policy)
+        if fee_policy == ACCOUNT_CARRY_FEE_POLICY and type(fee_bps) is not int:
+            raise ValueError("research fee rate must be an integer")
         if not 0 <= fee_bps <= 10_000:
             raise ValueError("fee_bps must be between 0 and 10000")
         self.fee_bps = fee_bps
+        self.fee_policy = fee_policy
         self._accounts: dict[str, AccountState] = {
             "SYSTEM:ISSUANCE": AccountState("SYSTEM:ISSUANCE"),
             "SYSTEM:FEES": AccountState("SYSTEM:FEES"),
@@ -238,7 +243,7 @@ class CompactLedger:
         # Delegate the touched-account simulation to the reference implementation
         # so validation order, exception types, messages and journal postings
         # cannot drift from PortfolioLedger.
-        candidate = PortfolioLedger(self.fee_bps)
+        candidate = PortfolioLedger(self.fee_bps, fee_policy=self.fee_policy)
         candidate._accounts = candidate_accounts
         candidate._accounts["SYSTEM:FEES"] = self._accounts["SYSTEM:FEES"].detached_copy()
         candidate._reservations = candidate_reservations
@@ -323,6 +328,8 @@ class CompactLedger:
         return released_cash
 
     def fee_for(self, notional_minor: int) -> int:
+        if self.fee_policy == ACCOUNT_CARRY_FEE_POLICY:
+            raise ValueError("account-carry fee requires an explicit account remainder")
         if notional_minor < 0:
             raise ValueError("notional must be non-negative")
         return (notional_minor * self.fee_bps) // 10_000

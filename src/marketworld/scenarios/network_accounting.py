@@ -262,7 +262,13 @@ class AccountedNetwork:
         firms: Sequence[AccountedFirm],
         opening: Sequence[CompanyAccount],
         external_cash_minor: int,
+        *, competitive_ask_start_day: int | None = None,
     ) -> None:
+        if competitive_ask_start_day is not None and (
+            type(competitive_ask_start_day) is not int
+            or not 0 <= competitive_ask_start_day < MAX_DAYS
+        ):
+            raise ValueError("invalid competitive ask research start")
         if not 1 <= len(firms) <= MAX_FIRMS or len(firms) != len(opening):
             raise ValueError("invalid accounted network roster")
         _bounded(external_cash_minor)
@@ -309,6 +315,7 @@ class AccountedNetwork:
         self._external_cash = external_cash_minor
         self._transit: tuple[PaidShipment, ...] = ()
         self._day = 0
+        self._competitive_ask_start_day = competitive_ask_start_day
         self._offers = self._make_offers(-1, self._accounts)
 
     @property
@@ -330,13 +337,14 @@ class AccountedNetwork:
         self,
         day: int,
         accounts: Mapping[str, CompanyAccount],
+        prices: Mapping[str, int] | None = None,
     ) -> tuple[SupplierOffer, ...]:
         return tuple(
             SupplierOffer(
                 s,
                 day,
                 min(spec.physical.offer_limit_units, accounts[s].output.units),
-                spec.physical.ask_minor_per_unit,
+                spec.physical.ask_minor_per_unit if prices is None else prices[s],
             )
             for s, spec in self._firms.items()
         )
@@ -559,7 +567,24 @@ class AccountedNetwork:
                     after[s],
                 )
             )
-        offers_after = self._make_offers(day, closing)
+        prices = None
+        if self._competitive_ask_start_day is not None and day >= self._competitive_ask_start_day:
+            # All inputs are completed paid settlement, not unfilled demand.
+            prices = {}
+            for s, spec in self._firms.items():
+                prior = offers[s]
+                sold = internal_sold[s] + final_sold[s]
+                if not 0 <= sold <= prior.quantity:
+                    raise ValueError("competitive ask sold units exceed the opening offer")
+                value = prior.price_minor_per_unit
+                if prior.quantity > 0:
+                    if sold * 2 < prior.quantity:
+                        value = value * 99 // 100
+                    elif sold * 5 > prior.quantity * 4:
+                        value = value * 101 // 100
+                genesis = spec.physical.ask_minor_per_unit
+                prices[s] = max(max(1, genesis // 2), min(genesis * 3 // 2, value))
+        offers_after = self._make_offers(day, closing, prices)
         record = AccountedDay(
             day,
             self._offers,
@@ -596,6 +621,8 @@ def audit_accounted_days(
     *,
     service_schedule: Mapping[int, int] | None = None,
     firm_service_schedule: Mapping[int, Mapping[str, int]] | None = None,
+    competitive_ask_start_day: int | None = None,
+    nominal_final_budget_schedule: Mapping[int, Mapping[str, int]] | None = None,
 ) -> dict[str, int]:
     """Independent chronological evidence audit, not a call to the live allocator."""
     schedule = dict(service_schedule or {})
@@ -614,7 +641,19 @@ def audit_accounted_days(
             raise ValueError("unknown audited service rate firm")
         for rate in rates.values():
             _validate_service_bps(rate)
+    if competitive_ask_start_day is not None and (
+        type(competitive_ask_start_day) is not int
+        or not 0 <= competitive_ask_start_day < len(records)
+    ):
+        raise ValueError("audit competitive ask start outside retained days")
+    nominal_budgets = {d: dict(b) for d, b in (nominal_final_budget_schedule or {}).items()}
+    for d, budgets in nominal_budgets.items():
+        if type(d) is not int or not 0 <= d < len(records) or set(budgets) != set(specs):
+            raise ValueError("audit nominal budget day or roster differs")
+        for budget in budgets.values():
+            _bounded(budget, MAX_UNITS * MAX_PRICE_MINOR)
     accounts = {a.symbol: a for a in opening}
+    audited_prices = {s: spec.physical.ask_minor_per_unit for s, spec in specs.items()}
     pending: tuple[PaidShipment, ...] = ()
     wallet = external_opening_cash
     initial_money = wallet + sum(a.cash_minor for a in accounts.values())
@@ -628,7 +667,7 @@ def audit_accounted_days(
                 s,
                 day,
                 min(specs[s].physical.offer_limit_units, accounts[s].output.units),
-                specs[s].physical.ask_minor_per_unit,
+                audited_prices[s],
             )
             for s in sorted(specs)
         )
@@ -671,6 +710,14 @@ def audit_accounted_days(
             for s in day.settlements
             if s.buyer == EXTERNAL
         }
+        if index in nominal_budgets:
+            actual = {s.supplier: s.requested_units for s in day.settlements if s.buyer == EXTERNAL}
+            expected = {
+                symbol: min(MAX_UNITS, divmod(budget, offers[symbol].price_minor_per_unit)[0])
+                for symbol, budget in nominal_budgets[index].items()
+            }
+            if actual != expected:
+                raise ValueError("audit nominal final demand differs from pre-price budget")
         external_budgets = ration(external_requested, wallet)
         eligible: dict[str, dict[str, int]] = defaultdict(dict)
         allocated: dict[str, dict[str, int]] = defaultdict(dict)
@@ -811,6 +858,22 @@ def audit_accounted_days(
         transfer = sum(intermediate_paid.values())
         final = sum(final_receipts.values())
         wallet += services - final
+        if competitive_ask_start_day is not None and index >= competitive_ask_start_day:
+            # Reconstruct independently using settled rows and integer thresholds.
+            for s, prior in offers.items():
+                count = sum(sale.units for sale in day.settlements if sale.supplier == s)
+                if not 0 <= count <= prior.quantity:
+                    raise ValueError("audit competitive ask offer oversold")
+                change = 0
+                if prior.quantity != 0:
+                    if 100 * count < 50 * prior.quantity:
+                        change = -1
+                    elif 100 * count > 80 * prior.quantity:
+                        change = 1
+                proposed, _ = divmod(audited_prices[s] * (100 + change), 100)
+                lo = max(1, specs[s].physical.ask_minor_per_unit * 50 // 100)
+                hi = specs[s].physical.ask_minor_per_unit * 150 // 100
+                audited_prices[s] = min(hi, max(lo, proposed))
         if (
             transfer != sum(internal_receipts.values())
             or (

@@ -57,10 +57,12 @@ from marketworld.market.accounting import (
     OrderReservation,
     PortfolioLedger,
 )
+from marketworld.market.fee_policy import ACCOUNT_CARRY_FEE_POLICY, LEGACY_FEE_POLICY
 from marketworld.market.market import Market, _InstrumentState
 from marketworld.market.models import Order
 from marketworld.market.order_book import OrderBook
 from marketworld.runs.checkpoint import (
+    ACCOUNT_CARRY_CHECKPOINT_SCHEMA_VERSION,
     CHECKPOINT_SCHEMA_VERSION,
     CheckpointError,
     _config_record,
@@ -301,11 +303,13 @@ def _stream_book(book: OrderBook) -> Iterator[str]:
     )
 
 
-def _stream_account(account: AccountState) -> Iterator[str]:
+def _stream_account(account: AccountState, fee_policy: str = LEGACY_FEE_POLICY) -> Iterator[str]:
     yield from _object(
         (
             ("account_id", _scalar(account.account_id)),
             ("cash_minor", _scalar(account.cash_minor)),
+            *((("fee_remainder", _scalar(account.fee_remainder)),)
+              if fee_policy == ACCOUNT_CARRY_FEE_POLICY else ()),
             (
                 "positions",
                 _object(
@@ -369,12 +373,14 @@ def _stream_ledger(ledger: PortfolioLedger, *, include_journal: bool) -> Iterato
         (
             "accounts",
             _array(
-                _stream_account(ledger._accounts[account_id])
+                _stream_account(ledger._accounts[account_id], ledger.fee_policy)
                 for account_id in sorted(ledger._accounts)
             ),
         ),
         ("entry_sequence", _scalar(ledger._entry_sequence)),
         ("fee_bps", _scalar(ledger.fee_bps)),
+        *((("fee_policy", _scalar(ledger.fee_policy)),)
+          if ledger.fee_policy != LEGACY_FEE_POLICY else ()),
         (
             "reservations",
             _array(
@@ -483,7 +489,9 @@ def _stream_state(run: ExperimentRun, *, include_journal: bool) -> Iterator[str]
             ("participant_ids", _text_array(sorted(run._participant_ids))),
             ("random", _stream_random(run._random)),
             ("scenario_event_ids", _text_array(sorted(run._scenario_event_ids))),
-            ("schema_version", _scalar(CHECKPOINT_SCHEMA_VERSION)),
+            ("schema_version", _scalar(ACCOUNT_CARRY_CHECKPOINT_SCHEMA_VERSION
+                                       if run.config.fee_policy == ACCOUNT_CARRY_FEE_POLICY
+                                       else CHECKPOINT_SCHEMA_VERSION)),
             ("status", _scalar(status.value)),
         )
     )

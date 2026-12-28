@@ -5,10 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from math import isfinite
 
+from marketworld.market.fee_policy import ACCOUNT_CARRY_FEE_POLICY, account_carry_charge
 from marketworld.market.models import Side
 from marketworld.runs.experiment import ExperimentRun, RunStatus
 
 LIQUIDATION_POLICY = "marketworld-terminal-bid-liquidation-v1"
+CARRY_LIQUIDATION_POLICY = "marketworld-terminal-bid-liquidation-account-carry-v1"
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,6 +104,7 @@ def evaluate_terminal_liquidation(
             residual_mark_total: int | None = 0
             executed_mark_total: int = 0
             gross = fees = 0
+            fee_carry = account.fee_remainder
             specs = {spec.instrument_id: spec for spec in run.config.instruments}
             for instrument_id, quantity in sorted(account.positions.items()):
                 if quantity == 0:
@@ -136,7 +139,13 @@ def evaluate_terminal_liquidation(
                         notional = price * take
                         proceeds += notional
                         # Match actual ledger floor rounding once per resting fill.
-                        fee += notional * run.config.fee_bps // 10_000
+                        if run.config.fee_policy == ACCOUNT_CARRY_FEE_POLICY:
+                            charge, fee_carry = account_carry_charge(
+                                notional, run.config.fee_bps, fee_carry
+                            )
+                            fee += charge
+                        else:
+                            fee += notional * run.config.fee_bps // 10_000
                         filled_orders += 1
                         remaining -= take
                 executed = max_sell - remaining
@@ -189,7 +198,8 @@ def evaluate_terminal_liquidation(
             liquidation_equity = cash if full else None
             coverage = _ratio(executed_mark_total, mark_total)
             return TerminalLiquidation(
-                policy_version=LIQUIDATION_POLICY,
+                policy_version=(CARRY_LIQUIDATION_POLICY if run.config.fee_policy == ACCOUNT_CARRY_FEE_POLICY
+                                else LIQUIDATION_POLICY),
                 participant_id=participant_id,
                 logical_tick=run._kernel.now,
                 market_revision=run.market_revision,

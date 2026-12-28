@@ -15,6 +15,9 @@ from typing import Any, Protocol, cast
 
 from marketworld.market.accounting import JournalEntry, JournalPosting, LedgerError
 from marketworld.market.exchange import Cancellation
+from marketworld.market.fee_policy import (
+    ACCOUNT_CARRY_FEE_POLICY, LEGACY_FEE_POLICY, account_carry_charge,
+)
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.market import MarketSnapshot
 from marketworld.market.models import Order, Side, Trade
@@ -48,7 +51,11 @@ from marketworld.runs.experiment import (
     EquitySample,
     ExperimentConfig,
     ExperimentRun,
+    FeeBoundExperimentConfig,
+    FeeExecutionBinding,
     RunStatus,
+    bind_fee_execution_config,
+    fee_execution_binding_record,
 )
 from marketworld.scenarios.events import (
     ScenarioEvent,
@@ -655,6 +662,22 @@ class RunManager:
                 raise AuthenticationError("invalid bearer token")
             return principal
 
+    def research_fee_observation(self, principal: ParticipantPrincipal) -> dict[str, object]:
+        """Scope-checked own-account fee carry; not a legacy HTTP projection."""
+        with self._lock:
+            self._require_scope(principal, self.OBSERVATION_SCOPE)
+            run = self._run_for(principal.run_id)
+            self._check_fresh(run)
+            if run.config.fee_policy != ACCOUNT_CARRY_FEE_POLICY:
+                raise ValueError("research fee observation requires account-carry policy")
+            account = run.account(principal.participant_id)
+            return {
+                "fee_policy": run.config.fee_policy,
+                "fee_bps": run.config.fee_bps,
+                "fee_remainder": account.fee_remainder,
+                "fee_remainder_denominator": 10_000,
+            }
+
     def observation(self, principal: ParticipantPrincipal) -> ParticipantObservation:
         with self._lock:
             self._require_scope(principal, self.OBSERVATION_SCOPE)
@@ -1085,6 +1108,7 @@ class RunManager:
         through_sequence: int,
         participant_records: dict[str, dict[str, Any]],
         fee_bps: int,
+        fee_policy: str = LEGACY_FEE_POLICY,
     ) -> Iterator[JournalEntry]:
         """Rebuild compact accounting entries from verified registration and fill rows."""
         assert self._store is not None
@@ -1180,6 +1204,7 @@ class RunManager:
                 return
             yield from self._store.iter_trade_records(run_id, through_sequence)
 
+        remainders: dict[str, int] = {}
         for trade_row in trade_rows():
             if isinstance(trade_row, Mapping):
                 trade_id = trade_row.get("trade_id")
@@ -1219,8 +1244,16 @@ class RunManager:
             ):
                 raise CheckpointError("normalized trade row is invalid for journal reconstruction")
             notional = price_ticks * quantity
-            buyer_fee = (notional * fee_bps) // 10_000
-            seller_fee = (notional * fee_bps) // 10_000
+            if fee_policy == ACCOUNT_CARRY_FEE_POLICY:
+                buyer_fee, remainders[buyer_id] = account_carry_charge(
+                    notional, fee_bps, remainders.get(buyer_id, 0)
+                )
+                seller_fee, remainders[seller_id] = account_carry_charge(
+                    notional, fee_bps, remainders.get(seller_id, 0)
+                )
+            else:
+                buyer_fee = (notional * fee_bps) // 10_000
+                seller_fee = (notional * fee_bps) // 10_000
             trade_postings = (
                 JournalPosting(buyer_id, "CASH", -(notional + buyer_fee)),
                 JournalPosting(seller_id, "CASH", notional - seller_fee),
@@ -1376,7 +1409,7 @@ class RunManager:
                 set() if externalized_seen_order_ids else None
             )
             journal_source = self._checkpoint_journal_source(
-                run_id, base_sequence, participant_records, config.fee_bps
+                run_id, base_sequence, participant_records, config.fee_bps, config.fee_policy
             )
             equity_source = None
             equity_prefix = None
@@ -1430,7 +1463,7 @@ class RunManager:
                         has_created
                         or event_sequence != 1
                         or event_tick != 0
-                        or payload != self._config_payload(config)
+                        or not self._matches_config_payload(config, payload)
                     ):
                         return False
                     has_created = True
@@ -1653,7 +1686,19 @@ class RunManager:
                 duration_ticks=int(config_data["duration_ticks"]),
                 fee_bps=int(config_data["fee_bps"]),
                 equity_sample_interval_ticks=config_data.get("equity_sample_interval_ticks"),
+                fee_policy=config_data.get("fee_policy", LEGACY_FEE_POLICY),
             )
+            if "fee_execution_binding" in config_data:
+                try:
+                    config = bind_fee_execution_config(
+                        config, FeeExecutionBinding.from_record(config_data["fee_execution_binding"])
+                    )
+                    # Bound versions are strict, including primitive JSON types.
+                    # Equality alone would equate booleans with integers.
+                    if not self._matches_config_payload(config, config_data):
+                        raise ValueError("noncanonical or mixed bound config record")
+                except ValueError as exc:
+                    raise StorageError(f"invalid persisted fee execution binding for {run_id}") from exc
             if (
                 config.equity_sample_interval_ticks is not None
                 and config_data.get("equity_sampling_policy") != EQUITY_SAMPLING_POLICY
@@ -1704,7 +1749,7 @@ class RunManager:
                 if not has_run_created_event and event_type != "run_created":
                     raise StorageError(f"missing initial run creation evidence for {run_id}")
                 if event_type == "run_created":
-                    if has_run_created_event or payload != self._config_payload(config):
+                    if has_run_created_event or not self._matches_config_payload(config, payload):
                         raise StorageError(f"run configuration evidence mismatch for {run_id}")
                     has_run_created_event = True
                 elif event_type == "participant_registered":
@@ -1945,12 +1990,26 @@ class RunManager:
             "seed": config.seed,
             "duration_ticks": config.duration_ticks,
             "fee_bps": config.fee_bps,
+            **({"fee_policy": config.fee_policy} if config.fee_policy != LEGACY_FEE_POLICY else {}),
+            **fee_execution_binding_record(config),
             "instruments": [asdict(instrument) for instrument in config.instruments],
         }
         if config.equity_sample_interval_ticks is not None:
             payload["equity_sample_interval_ticks"] = config.equity_sample_interval_ticks
             payload["equity_sampling_policy"] = EQUITY_SAMPLING_POLICY
         return payload
+
+    @staticmethod
+    def _matches_config_payload(config: ExperimentConfig, payload: object) -> bool:
+        expected = RunManager._config_payload(config)
+        if type(config) is FeeBoundExperimentConfig:
+            try:
+                return json.dumps(payload, sort_keys=True, allow_nan=False) == json.dumps(
+                    expected, sort_keys=True, allow_nan=False
+                )
+            except (TypeError, ValueError):
+                return False
+        return payload == expected
 
     @staticmethod
     def _instrument_from_record(record: Mapping[str, Any]) -> InstrumentSpec:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Mapping
 from contextlib import closing
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Annotated, Literal
@@ -12,6 +13,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from marketworld.benchmarks.checkpoints import _state_fingerprint
+from marketworld.market.fee_policy import ACCOUNT_CARRY_FEE_POLICY, LEGACY_FEE_POLICY
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.participants.service import RunManager
 from marketworld.runs.checkpoint import (
@@ -19,7 +21,7 @@ from marketworld.runs.checkpoint import (
     EQUITY_HISTORY_CHECKPOINT_COMPRESSION,
     RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
 )
-from marketworld.runs.experiment import ExperimentConfig
+from marketworld.runs.experiment import ExperimentConfig, FeeBoundExperimentConfig
 from marketworld.scenarios.events import ScenarioEvent
 from marketworld.storage.archive import _destination, _publish
 from marketworld.storage.hybrid_candidate import _seal
@@ -95,28 +97,76 @@ def initialize_v10(
     local_control_request: tuple[bytes, bytes] | None = None,
     engine: ProductEngine = "v10",
     checkpoint_layout: str | None = None,
+    research_fee_policy: str = LEGACY_FEE_POLICY,
 ) -> dict[str, object]:
-    """Create, start and verify one run, then publish only its V10 file.
+    """Legacy product initializer; only naked legacy manifest and floor policy.
 
-    Reuse the shared hot-row schema in one private staged database.
-    Seal genesis in place; no source database or full clone is created.
-    A process crash may leave the private workspace for operator cleanup.
+    The previous standalone carry fixture remains reproducible on its exact
+    historical branch. In this version carry requires committed v2 admission.
     """
+    if type(manifest) is not InitManifest:
+        raise ValueError("legacy initialization requires an exact legacy manifest")
+    if type(research_fee_policy) is not str or research_fee_policy != LEGACY_FEE_POLICY:
+        raise ValueError("nonlegacy fee requires explicit committed v2 initialization")
+    config = ExperimentConfig(
+        manifest.run_id, manifest.seed,
+        tuple(InstrumentSpec(**item.model_dump()) for item in manifest.instruments),
+        manifest.duration_ticks, manifest.fee_bps, manifest.equity_sample_interval_ticks,
+    )
+    return _initialize_v10_from_config(
+        output, manifest, config=config, codec=codec,
+        participant_tokens=participant_tokens, local_control_request=local_control_request,
+        engine=engine, checkpoint_layout=checkpoint_layout,
+    )
+
+
+def _initialize_v10_from_config(
+    output: Path, manifest: InitManifest, *, config: ExperimentConfig,
+    codec: str, participant_tokens: Mapping[str, str] | None = None,
+    local_control_request: tuple[bytes, bytes] | None = None,
+    engine: ProductEngine, checkpoint_layout: str | None = None,
+) -> dict[str, object]:
+    """Shared authoritative staging; internal, never an untrusted entry point."""
     if engine not in ("v10", "v14-lab"):
         raise ValueError("unsupported product engine")
     lab = engine == "v14-lab"
+    bound = type(config) is FeeBoundExperimentConfig
+    if bound:
+        if (
+            config.fee_policy != ACCOUNT_CARRY_FEE_POLICY or not lab
+            or local_control_request is not None or checkpoint_layout is not None
+        ):
+            raise ValueError("committed carry requires explicit standalone V14 Lab initialization")
+    elif type(config) is not ExperimentConfig or config.fee_policy != LEGACY_FEE_POLICY:
+        raise ValueError("unsupported uncommitted fee configuration")
+    if type(manifest) is not InitManifest:
+        raise ValueError("expected exact validated genesis payload")
+    instruments = tuple(InstrumentSpec(**item.model_dump()) for item in manifest.instruments)
+    if (
+        config.run_id != manifest.run_id or config.seed != manifest.seed
+        or config.instruments != instruments or config.duration_ticks != manifest.duration_ticks
+        or config.fee_bps != manifest.fee_bps
+        or config.equity_sample_interval_ticks != manifest.equity_sample_interval_ticks
+    ):
+        raise ValueError("genesis payload differs from verified configuration")
+    if type(config) is FeeBoundExperimentConfig:
+        from marketworld.storage.fee_policy_manifest import (
+            FeePolicyInitManifestV2, canonical_manifest,
+        )
+
+        envelope = FeePolicyInitManifestV2(
+            schema_version=2, fee_policy="account-carry-fee-v1", genesis=manifest,
+        )
+        if (
+            sha256(canonical_manifest(envelope)).hexdigest()
+            != config.fee_execution_binding.manifest_sha256
+        ):
+            raise ValueError("genesis participants/events differ from committed manifest")
     layout = RESERVATION_HISTORY_CHECKPOINT_COMPRESSION if lab else DEFAULT_CHECKPOINT_LAYOUT
     if checkpoint_layout is not None:
         if not lab or checkpoint_layout != EQUITY_HISTORY_CHECKPOINT_COMPRESSION:
             raise ValueError("unsupported experimental genesis checkpoint layout")
         layout = checkpoint_layout
-    instruments = tuple(
-        InstrumentSpec(**item.model_dump()) for item in manifest.instruments
-    )
-    config = ExperimentConfig(
-        manifest.run_id, manifest.seed, instruments, manifest.duration_ticks,
-        manifest.fee_bps, manifest.equity_sample_interval_ticks,
-    )
     instrument_ids = {item.instrument_id for item in manifest.instruments}
     participant_ids = {item.participant_id for item in manifest.participants}
     if len(instrument_ids) != len(instruments):
@@ -234,6 +284,13 @@ def initialize_v10(
             or recovered["state_fingerprint"] != expected or recovered["status"] != "running"
         ):
             raise StorageError("V10 genesis recovery differs from initialized state")
+        if type(config) is FeeBoundExperimentConfig:
+            # External commitments have already been verified by the dedicated
+            # entrypoint. Independently inspect actual sealed genesis identity
+            # and recovered configuration before publishing any DB.
+            from marketworld.storage.fee_execution_init import _verify_bound_database
+
+            _verify_bound_database(staged, manifest, config, expected_genesis_head=head)
         check_sidecars()
         _publish(staged, output)
     return {
@@ -241,6 +298,8 @@ def initialize_v10(
         "head_sequence": head, "verified": True,
         "database_bytes": output.stat().st_size,
         "retained_v8_source": False,
+        **({"fee_execution_binding": config.fee_execution_binding.record()}
+           if type(config) is FeeBoundExperimentConfig else {}),
         "participant_tokens": tokens,
         "warning": "Save these tokens securely now; only their hashes are stored.",
     }

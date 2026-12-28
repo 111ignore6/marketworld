@@ -7,6 +7,7 @@ from typing import Literal
 
 from marketworld.market.accounting import AccountState, JournalEntry, OrderReservation
 from marketworld.market.exchange import Cancellation, Exchange
+from marketworld.market.fee_policy import ACCOUNT_CARRY_FEE_POLICY, LEGACY_FEE_POLICY, validate_fee_policy
 from marketworld.market.instruments import InstrumentSpec
 from marketworld.market.models import Order, Side, TopPriceDepth, Trade
 
@@ -96,8 +97,12 @@ class PortfolioValuation:
 class Market:
     """One simulated market with independent books and a shared portfolio ledger."""
 
-    def __init__(self, instruments: Iterable[InstrumentSpec], fee_bps: int = 0) -> None:
+    def __init__(self, instruments: Iterable[InstrumentSpec], fee_bps: int = 0, *,
+                 fee_policy: str = LEGACY_FEE_POLICY) -> None:
+        validate_fee_policy(fee_policy)
         specs = tuple(instruments)
+        if fee_policy == ACCOUNT_CARRY_FEE_POLICY and any(spec.lot_size != 1 for spec in specs):
+            raise ValueError("research carry fee requires unit lots")
         if not specs:
             raise ValueError("market requires at least one instrument")
         identifiers = tuple(spec.instrument_id for spec in specs)
@@ -107,7 +112,7 @@ class Market:
         self._states = {
             spec.instrument_id: _InstrumentState.create(spec) for spec in specs
         }
-        self._exchange = Exchange(identifiers, fee_bps)
+        self._exchange = Exchange(identifiers, fee_bps, fee_policy=fee_policy)
         self._revision = 0
         self._lock = RLock()
 
