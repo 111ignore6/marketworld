@@ -1,0 +1,329 @@
+"""Private research admission envelope over the exact bound fee HTTP bridge.
+
+No score, rank, product grant or legacy route modification. All actual source,
+economic, fee, risk and transport commitments are acyclic and externally
+frozen. The new bridge preserves parent's authentication and outer ASGI
+completion callbacks; only successful responses get an immutable outer
+admission payload receipt. The trusted host still owns actual settlement.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
+
+from marketworld.evaluation.intraday_bound_quote_risk_v2 import risk_execution_identity
+from marketworld.participants.bound_fee_live_projection import RESERVE_RULE
+from marketworld.runs.checkpoint import config_fingerprint
+from marketworld.scenarios.bound_policy_core import PreparedPolicyGenesis, canonical, digest
+from marketworld.scenarios.economic_trial import EconomicDecision
+from marketworld.scenarios.paced_bound_fee_product import (
+    BoundFeePacedSessionBridge, VERSION as FEE_WIRE_VERSION, bound_fee_transport_identity,
+)
+from marketworld.scenarios.windows import ENTRANT
+
+VERSION = "marketworld-bound-admission-envelope-v1"
+CONTRACT_CORE_VERSION = "marketworld-bound-admission-public-contract-core-v1"
+RECEIPT_VERSION = "marketworld-admission-payload-v1"
+HEADER_ADMISSION = "X-MarketWorld-Admission"
+HEADER_CONTRACT_CORE = "X-MarketWorld-Contract-Core"
+RECEIPT_FIELDS = frozenset({
+    "admission_receipt_version", "admission_commitment", "public_contract_core_sha256",
+    "admission_payload_sha256", "admission_receipt_sha256",
+})
+ROLE_SIZING = {"policy": "role-notional-sizing-v1", "activation_logical_tick": 121}
+MOMENTUM_ANCHOR = {"policy": "prior-traded-close-v1", "activation_logical_tick": 121}
+
+
+def _hash(value: object) -> bool:
+    return type(value) is str and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
+
+
+def _record(raw: bytes) -> dict[str, Any]:
+    result = json.loads(raw)
+    if type(result) is not dict or canonical(result) != raw:
+        raise ValueError("invalid canonical admission record")
+    return result
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedBoundAdmission:
+    """Exact unranked qualification inputs; not product admission."""
+    genesis: PreparedPolicyGenesis
+    transport_identity_bytes: bytes
+    transport_commitment: str
+    public_contract_core_bytes: bytes
+    public_contract_core_sha256: str
+    admission_envelope_bytes: bytes
+    admission_commitment: str
+    risk_execution_sha256: str
+
+    def public_contract_core(self) -> dict[str, Any]:
+        return _record(self.public_contract_core_bytes)
+
+    def admission_envelope(self) -> dict[str, Any]:
+        return _record(self.admission_envelope_bytes)
+
+
+def derive_bound_admission_records(
+    prepared: PreparedPolicyGenesis,
+) -> tuple[bytes, bytes, bytes, str]:
+    """Owner freeze helper: no launch and no approval from calculated digests.
+
+    A later launcher must compare each exact externally retained bytes/digest.
+    """
+    if type(prepared) is not PreparedPolicyGenesis:
+        raise ValueError("exact prepared private policy genesis required")
+    fee = prepared.fee
+    core = prepared.core
+    binding = fee.config.fee_execution_binding
+    if (core.expected_core_sha256 != fee.expected_economic_plan_sha256
+            or core.expected_source_lock_sha256 != fee.expected_actual_source_sha256
+            or prepared.verified_runtime.lock_sha256 != core.expected_source_lock_sha256):
+        raise ValueError("private core/source/fee identity differs")
+    transport = canonical(bound_fee_transport_identity(
+        core.expected_core_sha256, binding, fee.config.fee_bps, RESERVE_RULE,
+    ))
+    risk_execution_sha = digest(canonical(risk_execution_identity(fee, ENTRANT, prepared.risk)))
+    contract = canonical({
+        "version": CONTRACT_CORE_VERSION,
+        "fee_wire_version": FEE_WIRE_VERSION,
+        "admission_payload_version": RECEIPT_VERSION,
+        "private_core_commitment": core.public_commitment(),
+        "plan_commitment": core.expected_core_sha256,
+        "transport_commitment": digest(transport),
+        "fee_execution_binding": binding.record(),
+        "market_windows": 720, "decisions": 180, "decision_stride": 4,
+        "actual_decision_budget_seconds": 2,
+        "nominal_market_period_seconds": 5, "nominal_decision_period_seconds": 20,
+        "decision_schema": EconomicDecision.model_json_schema(),
+        "role_sizing": ROLE_SIZING, "momentum_anchor": MOMENTUM_ANCHOR,
+        "aggregate_top_depth": True, "same_window_private_fill_pages": True,
+        "own_paid_fee_remainder": True, "terminal_receipt": "terminal-receipt-v2",
+        "terminal_failure_retention": "terminal-failure-private-v1",
+        "risk_policy_sha256": prepared.risk.commitment,
+        "readiness_headers": [HEADER_ADMISSION, HEADER_CONTRACT_CORE],
+        "public_payload_scope": "released-market-depth-history-only; private-own-fact-and-fees-in-decision",
+        "ranking_eligible": False, "score_eligible": False,
+    })
+    admission = canonical({
+        "version": VERSION, "qualification_only": True,
+        "core_sha256": core.expected_core_sha256,
+        "source_lock_sha256": core.expected_source_lock_sha256,
+        "manifest_sha256": binding.manifest_sha256,
+        "fee_edition_sha256": binding.edition_sha256,
+        "bound_config_fingerprint": config_fingerprint(fee.config),
+        "transport_commitment": digest(transport),
+        "public_contract_core_sha256": digest(contract),
+        "risk_policy_sha256": prepared.risk.commitment,
+        "risk_execution_sha256": risk_execution_sha,
+        "ranking_eligible": False, "score_eligible": False,
+    })
+    return transport, contract, admission, risk_execution_sha
+
+
+def prepare_bound_admission(
+    prepared: PreparedPolicyGenesis, *, expected_transport_identity_bytes: bytes,
+    expected_transport_commitment: str, expected_public_contract_core_bytes: bytes,
+    expected_public_contract_core_sha256: str, expected_admission_envelope_bytes: bytes,
+    expected_admission_commitment: str, expected_risk_execution_sha256: str,
+) -> PreparedBoundAdmission:
+    """Exact external admission bytes are required before any run I/O."""
+    for raw, sha in (
+        (expected_transport_identity_bytes, expected_transport_commitment),
+        (expected_public_contract_core_bytes, expected_public_contract_core_sha256),
+        (expected_admission_envelope_bytes, expected_admission_commitment),
+    ):
+        if type(raw) is not bytes or not _hash(sha) or digest(raw) != sha:
+            raise ValueError("externally frozen admission bytes/digest differs")
+    if not _hash(expected_risk_execution_sha256):
+        raise ValueError("externally frozen risk execution digest required")
+    transport, contract, admission, risk_sha = derive_bound_admission_records(prepared)
+    if (transport, contract, admission, risk_sha) != (
+        expected_transport_identity_bytes, expected_public_contract_core_bytes,
+        expected_admission_envelope_bytes, expected_risk_execution_sha256,
+    ):
+        raise ValueError("actual regenerated admission records differ from external commitment")
+    return PreparedBoundAdmission(
+        prepared, transport, expected_transport_commitment, contract,
+        expected_public_contract_core_sha256, admission, expected_admission_commitment, risk_sha,
+    )
+
+
+def wrap_payload(
+    body: dict[str, Any], admission_commitment: str, public_contract_core_sha256: str,
+) -> dict[str, Any]:
+    """Explicit immutable outer receipt, preserving inner parent protocol digests."""
+    if (type(body) is not dict or RECEIPT_FIELDS.intersection(body)
+            or not _hash(admission_commitment) or not _hash(public_contract_core_sha256)):
+        raise ValueError("invalid or already wrapped admission payload")
+    payload_sha = digest(canonical(body))
+    outer = {
+        "version": RECEIPT_VERSION, "admission_commitment": admission_commitment,
+        "public_contract_core_sha256": public_contract_core_sha256, "payload_sha256": payload_sha,
+    }
+    return {
+        **json.loads(canonical(body)),
+        "admission_receipt_version": RECEIPT_VERSION,
+        "admission_commitment": admission_commitment,
+        "public_contract_core_sha256": public_contract_core_sha256,
+        "admission_payload_sha256": payload_sha,
+        "admission_receipt_sha256": digest(canonical(outer)),
+    }
+
+
+class BoundAdmissionSessionBridge(BoundFeePacedSessionBridge):
+    """New externally committed research-only HTTP bridge; not old Plan."""
+
+    def __init__(self, root: Path, admission: PreparedBoundAdmission) -> None:
+        if type(admission) is not PreparedBoundAdmission:
+            raise ValueError("exact external bound admission required")
+        # Recreate the exact externally committed comparison. This is not an
+        # arbitrary caller-provided identity or default old profile.
+        verified = prepare_bound_admission(
+            admission.genesis, expected_transport_identity_bytes=admission.transport_identity_bytes,
+            expected_transport_commitment=admission.transport_commitment,
+            expected_public_contract_core_bytes=admission.public_contract_core_bytes,
+            expected_public_contract_core_sha256=admission.public_contract_core_sha256,
+            expected_admission_envelope_bytes=admission.admission_envelope_bytes,
+            expected_admission_commitment=admission.admission_commitment,
+            expected_risk_execution_sha256=admission.risk_execution_sha256,
+        )
+        self._admission = verified
+        fee = verified.genesis.fee
+        super().__init__(
+            root, "economic-network-accounting-v2", verified.genesis.core.expected_core_sha256,
+            fee_execution_binding=fee.config.fee_execution_binding, fee_bps=fee.config.fee_bps,
+            reserve_rule=RESERVE_RULE, expected_transport_commitment=verified.transport_commitment,
+            role_sizing=json.loads(canonical(ROLE_SIZING)),
+            momentum_anchor=json.loads(canonical(MOMENTUM_ANCHOR)),
+        )
+
+    def wrap_actual_payload(self, body: dict[str, Any]) -> dict[str, Any]:
+        return wrap_payload(
+            body, self._admission.admission_commitment, self._admission.public_contract_core_sha256,
+        )
+
+    def _app(self) -> FastAPI:
+        app = super()._app()
+
+        def detach(path: str, method: str) -> APIRoute:
+            matches = [
+                r for r in app.router.routes
+                if isinstance(r, APIRoute) and r.path == path and method in r.methods
+            ]
+            if len(matches) != 1:
+                raise RuntimeError("unexpected or ambiguous parent admission route")
+            route = matches[0]
+            app.router.routes.remove(route)
+            return route
+
+        def wrapped_response(response: Response) -> Response:
+            # Keep callback registration in the SAME request. Never mark a page
+            # served ourselves; existing outer ASGI completion still controls it.
+            if response.status_code != 200:
+                return response
+            data = json.loads(response.body)
+            if type(data) is not dict:
+                raise RuntimeError("unexpected parent successful response")
+            if RECEIPT_FIELDS.intersection(data):
+                if self.wrap_actual_payload({
+                    k: v for k, v in data.items() if k not in RECEIPT_FIELDS
+                }) != data:
+                    raise RuntimeError("parent admitted response receipt differs")
+                return response
+            headers = {
+                k: v for k, v in response.headers.items()
+                if k.lower() not in ("content-length", "content-type")
+            }
+            return JSONResponse(
+                self.wrap_actual_payload(data), status_code=response.status_code,
+                headers=headers, background=response.background,
+            )
+
+        contract_route = detach("/contract", "GET")
+        contract_endpoint = contract_route.endpoint
+        ready_route = detach("/ready", "POST")
+        ready_endpoint = ready_route.endpoint
+        window_route = detach("/window", "GET")
+        window_endpoint = window_route.endpoint
+        page_route = detach("/private-fills", "GET")
+        page_endpoint = page_route.endpoint
+        history_route = detach("/history", "GET")
+        history_endpoint = history_route.endpoint
+        feed_route = detach("/market-feed", "GET")
+        feed_endpoint = feed_route.endpoint
+        depth_route = detach("/market-depth", "GET")
+        depth_endpoint = depth_route.endpoint
+
+        @app.get("/contract", dependencies=contract_route.dependencies)
+        def contract() -> dict[str, Any]:
+            parent = contract_endpoint()
+            core = self._admission.public_contract_core()
+            if (parent["plan_commitment"] != core["plan_commitment"]
+                    or parent["transport_commitment"] != core["transport_commitment"]
+                    or parent["decision_schema"] != core["decision_schema"]
+                    or parent["role_sizing"] != core["role_sizing"]
+                    or parent["momentum_anchor"] != core["momentum_anchor"]
+                    or parent["version"] != core["fee_wire_version"]):
+                raise RuntimeError("actual served parent contract differs from committed core")
+            return {
+                **parent, "public_contract_core": core,
+                "public_contract_core_sha256": self._admission.public_contract_core_sha256,
+                "admission_envelope": self._admission.admission_envelope(),
+                "admission_commitment": self._admission.admission_commitment,
+                "admission_receipt_version": RECEIPT_VERSION,
+                "admission_readiness_headers": [HEADER_ADMISSION, HEADER_CONTRACT_CORE],
+            }
+
+        @app.post("/ready", dependencies=ready_route.dependencies)
+        def ready(request: Request) -> dict[str, Any]:
+            if (
+                request.headers.get(HEADER_ADMISSION) != self._admission.admission_commitment
+                or request.headers.get(HEADER_CONTRACT_CORE) != self._admission.public_contract_core_sha256
+            ):
+                raise HTTPException(409, "explicit external admission and contract core mismatch")
+            return self.wrap_actual_payload(ready_endpoint(request))
+
+        @app.get("/window", dependencies=window_route.dependencies)
+        def window(request: Request) -> Response:
+            return wrapped_response(window_endpoint(request))
+
+        @app.get("/private-fills", dependencies=page_route.dependencies)
+        def private_fills(
+            request: Request, snapshot_id: str, round: int, observed_revision: int,
+            sequence: int, trade_index: int,
+        ) -> Response:
+            return wrapped_response(page_endpoint(
+                request, snapshot_id, round, observed_revision, sequence, trade_index,
+            ))
+
+        @app.get("/history", dependencies=history_route.dependencies)
+        def history() -> dict[str, Any]:
+            return self.wrap_actual_payload(history_endpoint())
+
+        @app.get("/market-feed", dependencies=feed_route.dependencies)
+        def market_feed(after: int = 0) -> dict[str, Any]:
+            return self.wrap_actual_payload(feed_endpoint(after))
+
+        @app.get("/market-depth", dependencies=depth_route.dependencies)
+        def market_depth(after: int = 0) -> dict[str, Any]:
+            return self.wrap_actual_payload(depth_endpoint(after))
+
+        # Parent /decision, /status, /terminal and /terminal-ack unchanged.
+        # The terminal_view is wrapped BEFORE parent's terminal receipt
+        # digest, so that inherited completion/ACK covers exact outer receipt.
+        return app
+
+    def decide_with_timeout(self, request: dict[str, Any], timeout_seconds: float) -> str:
+        return super().decide_with_timeout(self.wrap_actual_payload(request), timeout_seconds)
+
+    def set_actual_terminal(self, body: dict[str, Any]) -> None:
+        if self.terminal_view is not None:
+            raise RuntimeError("terminal already prepared")
+        self.terminal_view = self.wrap_actual_payload(body)
