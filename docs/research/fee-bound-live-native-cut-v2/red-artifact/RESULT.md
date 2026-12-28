@@ -1,0 +1,7 @@
+# Preserved initial native live-cut RED; actual driver skipped
+
+Run 52351331380 (job161919473585), workflow-only source75dd38b8268ff6077ce052539c6502b02204758c, original prereg6a598c20f5a3a681cc66e77ccdcbe490fb66e628. Source materialize/validate passed. Build/install step failed before runtime provenance check; actual command skipped. Zero actual genese, trades and market windows. Exact failure was missing runtime lock path in old harness directory (not dependency version or fee market result):
+`ERROR: Could not open requirements file: [Errno 2] No such file or directory: 'D:\a\_temp\bound-harness\docs\research\fee-bound-native-positive-v2\runtime-win-cp312-hashes.txt'`
+The workflow already extracted new directory, but three later PowerShell steps referenced stale Windows backslash path. Safe artifact ID18073476649, SHA256 c3ba26fa013eb5b3cf439ecdbcb5d9f4072259e0bd9f32a1f4ee57928632327d, CRC passed, only safe-harness-sha.json, all10 raw input hashes exact. No private DB or logs. This RED remains distinct from previous successful independent sealed proof.
+
+Inert correction centralizes the same exact materialized harness root via GITHUB_ENV and uses its literal path for all three later steps. Static check confirms only one new harness literal and zero stale references; trigger branch distinct to keep original RED immutable. Exact correction diff retained. No driver/source/manifest/plan/lock changes and no new execution without review.

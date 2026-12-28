@@ -1,0 +1,12 @@
+{
+  "runtime-win-cp312-hashes.txt": "54889ddff7bdfe8f2d4801b83bae2ecbf668ce87c690d45116bdc3577533783c",
+  "action-plan.json": "372c05e8854c628009e4ed9bfb35601572d7b4a806abddc245d3ee18d12518cf",
+  "edition.json": "30b568e72b3e6faaa41105e69204a8cfaf1cadec6479226617d906a7c45d1150",
+  "source-identity.json": "b2903b98bb65d18f58f290d051fe191fe6da17d3ca871a4c3848cff525b1ec8c",
+  "manifest.json": "9041c6761ecfec9cd0de1d6fcc007c846cc30707e68d4a8b8c05492f1a8cb08b",
+  "driver.py": "6fa7fdf98628eec72d23d7d9f8908eb3d4e47c03d1fe46e127299657fd116bb4",
+  "preregistered.json": "8d33e616f5a8022ea129264a0e3146326208e341961c9e1bfb80119e81238cc7",
+  "source-package-sha256.json": "ca283c1d4f15f8498bceed384ddcaaf4a249472970982447465c35f45a1e592c",
+  "native_preflight.py": "8c2d503bfbebc03056032a1f46d23d3e99ff9bc48d6bd524b73d36d5f5206a0c",
+  "prepare.py": "305aad3c245f67c30e0f36b7f11a6186bb83d9b2d3339a67d1cdfaa6c2ed3dc6"
+}

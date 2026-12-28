@@ -1,0 +1,46 @@
+--- original
++++ corrected
+@@ -1,7 +1,7 @@
+ name: One native bound live paid fee projection cut gate
+ on:
+   push:
+-    branches: [evidence/bound-live-cut-native-one-v2]
++    branches: [evidence/bound-live-cut-native-path-corrected-one-v2]
+ permissions:
+   contents: read
+ jobs:
+@@ -25,6 +25,8 @@
+           if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+           Expand-Archive "$env:RUNNER_TEMP\bound-harness.zip" "$env:RUNNER_TEMP\bound-harness"
+           $raw="$env:RUNNER_TEMP\bound-harness\$p"
++          if (!(Test-Path -LiteralPath "$raw\runtime-win-cp312-hashes.txt" -PathType Leaf)) {throw "Exact harness root is missing lock"}
++          "BOUND_HARNESS_RAW=$raw" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+           $expected=@{"driver.py"="6fa7fdf98628eec72d23d7d9f8908eb3d4e47c03d1fe46e127299657fd116bb4";"native_preflight.py"="8c2d503bfbebc03056032a1f46d23d3e99ff9bc48d6bd524b73d36d5f5206a0c";"prepare.py"="305aad3c245f67c30e0f36b7f11a6186bb83d9b2d3339a67d1cdfaa6c2ed3dc6";"source-package-sha256.json"="ca283c1d4f15f8498bceed384ddcaaf4a249472970982447465c35f45a1e592c";"source-identity.json"="b2903b98bb65d18f58f290d051fe191fe6da17d3ca871a4c3848cff525b1ec8c";"action-plan.json"="372c05e8854c628009e4ed9bfb35601572d7b4a806abddc245d3ee18d12518cf";"manifest.json"="9041c6761ecfec9cd0de1d6fcc007c846cc30707e68d4a8b8c05492f1a8cb08b";"edition.json"="30b568e72b3e6faaa41105e69204a8cfaf1cadec6479226617d906a7c45d1150";"preregistered.json"="8d33e616f5a8022ea129264a0e3146326208e341961c9e1bfb80119e81238cc7";"runtime-win-cp312-hashes.txt"="54889ddff7bdfe8f2d4801b83bae2ecbf668ce87c690d45116bdc3577533783c"}
+           foreach ($name in $expected.Keys) {if ((Get-FileHash "$raw\$name" -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected[$name]) {throw "Raw harness input changed: $name"}}
+           $expected | ConvertTo-Json | Set-Content -Encoding utf8 "$env:RUNNER_TEMP\safe-harness-sha.json"
+@@ -34,7 +36,7 @@
+       - name: Build exact raw source host wheel and install binary-hash locked runtime offline
+         shell: pwsh
+         run: |
+-          $raw="$env:RUNNER_TEMP\bound-harness\docs\research\fee-bound-native-positive-v2"
++          $raw=$env:BOUND_HARNESS_RAW
+           $hashlock="$raw\runtime-win-cp312-hashes.txt"
+           python -m pip wheel --no-deps --wheel-dir "$env:RUNNER_TEMP\bound-wheel" "$env:RUNNER_TEMP\bound-host"
+           if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+@@ -50,14 +52,14 @@
+       - name: Verify full raw source/wheel/installed byte identity and runtime lock before actual
+         shell: pwsh
+         run: |
+-          $raw="$env:RUNNER_TEMP\bound-harness\docs\research\fee-bound-native-positive-v2"
++          $raw=$env:BOUND_HARNESS_RAW
+           $wheel=(Get-ChildItem "$env:RUNNER_TEMP\bound-wheel\marketworld-*.whl").FullName
+           python -I -B "$raw\native_preflight.py" "$env:RUNNER_TEMP\bound-host" $wheel "$env:RUNNER_TEMP\bound-runtime-wheels" $raw "$env:RUNNER_TEMP\safe-preflight.json"
+           if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+       - name: One actual frozen positive fee path (two manual logical ticks only)
+         shell: pwsh
+         run: |
+-          $raw="$env:RUNNER_TEMP\bound-harness\docs\research\fee-bound-native-positive-v2"
++          $raw=$env:BOUND_HARNESS_RAW
+           $out="$env:RUNNER_TEMP\bound-one"
+           $stdout="$env:RUNNER_TEMP\private-stdout.txt"
+           $stderr="$env:RUNNER_TEMP\private-stderr.txt"
