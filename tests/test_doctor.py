@@ -170,3 +170,43 @@ def test_the_cli_can_point_at_another_interpreter(
     payload = json.loads(capsys.readouterr().out)
     worker = next(item for item in payload["checks"] if item["name"] == "worker")
     assert worker["status"] == "fail"
+
+
+def test_worker_unicode_import_path_is_not_a_stdout_requirement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Force the same narrow stdout encoding observed in Windows portable
+    # evidence. The child must execute a real import from the Unicode path.
+    root = tmp_path / "产品"
+    package = root / "marketworld"
+    package.mkdir(parents=True)
+    marker = package / "imported.txt"
+    (package / "__init__.py").write_text(
+        "from pathlib import Path\n"
+        "Path(__file__).with_name('imported.txt').write_text('imported',encoding='ascii')\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("PYTHONPATH", str(root))
+    monkeypatch.setenv("PYTHONIOENCODING", "cp1252")
+    monkeypatch.setenv("PYTHONUTF8", "0")
+    result = check_worker_interpreter(sys.executable)
+    assert marker.read_text(encoding="ascii") == "imported"
+    assert result.status == "ok"
+
+
+def test_worker_unicode_path_still_rejects_real_import_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "产品"
+    package = root / "marketworld"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text(
+        "raise ImportError('deterministic import fixture failure')\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("PYTHONPATH", str(root))
+    monkeypatch.setenv("PYTHONIOENCODING", "cp1252")
+    monkeypatch.setenv("PYTHONUTF8", "0")
+    result = check_worker_interpreter(sys.executable)
+    assert result.status == "fail"
+    assert "deterministic import fixture failure" in result.detail

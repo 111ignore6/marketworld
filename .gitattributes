@@ -105,3 +105,5 @@ docs/research/exam-cohort-demo-linux-board.json text eol=lf
 src/marketworld/scenarios/run_product_board.py text eol=lf
 tests/test_scripted_product.py text eol=lf
 .github/workflows/windows-scripted-product-contract.yml text eol=lf
+
+src/marketworld/doctor.py text eol=lf
