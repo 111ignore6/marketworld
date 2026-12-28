@@ -1,0 +1,9 @@
+{
+  "client_exit_code": 0,
+  "host_exit_code": 0,
+  "operator_receipt_sha256": "3fe2fcd8ce8357c79cf17ad7293bdcea7a50b7b7f3d0f500a9e6a2b315bf4ab0",
+  "precommit_sha256": "33a2a529188ebbfba3e0b88625643823dea013b8f56e4cfc41868f33f86ccf52",
+  "stage": "actual-host-client-complete",
+  "success": true,
+  "trace_sha256": "4eb29dc974948a55a823e12600fc60f2f5041c9fa57c2762fc2901000be26738"
+}
