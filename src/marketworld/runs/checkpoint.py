@@ -47,6 +47,7 @@ from marketworld.runs.experiment import (
     ExperimentConfig,
     ExperimentRun,
     RunStatus,
+    fee_execution_binding_record,
 )
 from marketworld.scenarios.events import ScenarioEvent, ScenarioEventRegistry
 from marketworld.scenarios.randomness import SeededRandomStreams
@@ -129,6 +130,7 @@ def _config_record(config: ExperimentConfig) -> dict[str, object]:
         "duration_ticks": config.duration_ticks,
         "fee_bps": config.fee_bps,
         **({"fee_policy": config.fee_policy} if config.fee_policy != LEGACY_FEE_POLICY else {}),
+        **fee_execution_binding_record(config),
         "equity_sample_interval_ticks": config.equity_sample_interval_ticks,
         "equity_sampling_policy": (
             EQUITY_SAMPLING_POLICY

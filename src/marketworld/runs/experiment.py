@@ -69,6 +69,80 @@ class ExperimentConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class FeeExecutionBinding:
+    """Exact external v2 commitments persisted in the run-created chain."""
+
+    schema_version: int
+    manifest_sha256: str
+    edition_sha256: str
+
+    def __post_init__(self) -> None:
+        if type(self.schema_version) is not int or self.schema_version != 2:
+            raise ValueError("invalid fee execution binding version")
+        for value in (self.manifest_sha256, self.edition_sha256):
+            if (
+                type(value) is not str or len(value) != 64
+                or any(char not in "0123456789abcdef" for char in value)
+            ):
+                raise ValueError("invalid fee execution commitment")
+
+    def record(self) -> dict[str, object]:
+        return {
+            "schema_version": self.schema_version,
+            "manifest_sha256": self.manifest_sha256,
+            "edition_sha256": self.edition_sha256,
+        }
+
+    @classmethod
+    def from_record(cls, value: object) -> Self:
+        if type(value) is not dict or set(value) != {
+            "schema_version", "manifest_sha256", "edition_sha256",
+        }:
+            raise ValueError("invalid execution binding record")
+        return cls(
+            schema_version=value["schema_version"],
+            manifest_sha256=value["manifest_sha256"],
+            edition_sha256=value["edition_sha256"],
+        )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FeeBoundExperimentConfig(ExperimentConfig):
+    """Separate v2 execution config. The old dataclass is unchanged."""
+
+    fee_execution_binding: FeeExecutionBinding
+
+    def __post_init__(self) -> None:
+        ExperimentConfig.__post_init__(self)
+        if (
+            self.fee_policy != ACCOUNT_CARRY_FEE_POLICY
+            or type(self.fee_execution_binding) is not FeeExecutionBinding
+        ):
+            raise ValueError("fee execution binding requires explicit carry policy")
+
+
+def bind_fee_execution_config(
+    config: ExperimentConfig, binding: FeeExecutionBinding,
+) -> FeeBoundExperimentConfig:
+    if type(config) is not ExperimentConfig or config.fee_policy != ACCOUNT_CARRY_FEE_POLICY:
+        raise ValueError("only verified unbound carry config may receive a v2 binding")
+    return FeeBoundExperimentConfig(
+        config.run_id, config.seed, config.instruments, config.duration_ticks,
+        config.fee_bps, config.equity_sample_interval_ticks, config.fee_policy,
+        fee_execution_binding=binding,
+    )
+
+
+def fee_execution_binding_record(config: ExperimentConfig) -> dict[str, object]:
+    # Conditional field: preserve all old/unbound record bytes.
+    if type(config) is FeeBoundExperimentConfig:
+        return {"fee_execution_binding": config.fee_execution_binding.record()}
+    if isinstance(config, FeeBoundExperimentConfig):
+        raise ValueError("unsupported bound configuration subclass")
+    return {}
+
+
+@dataclass(frozen=True, slots=True)
 class AdvanceResult:
     current_tick: int
     events_executed: int

@@ -51,7 +51,11 @@ from marketworld.runs.experiment import (
     EquitySample,
     ExperimentConfig,
     ExperimentRun,
+    FeeBoundExperimentConfig,
+    FeeExecutionBinding,
     RunStatus,
+    bind_fee_execution_config,
+    fee_execution_binding_record,
 )
 from marketworld.scenarios.events import (
     ScenarioEvent,
@@ -1459,7 +1463,7 @@ class RunManager:
                         has_created
                         or event_sequence != 1
                         or event_tick != 0
-                        or payload != self._config_payload(config)
+                        or not self._matches_config_payload(config, payload)
                     ):
                         return False
                     has_created = True
@@ -1684,6 +1688,17 @@ class RunManager:
                 equity_sample_interval_ticks=config_data.get("equity_sample_interval_ticks"),
                 fee_policy=config_data.get("fee_policy", LEGACY_FEE_POLICY),
             )
+            if "fee_execution_binding" in config_data:
+                try:
+                    config = bind_fee_execution_config(
+                        config, FeeExecutionBinding.from_record(config_data["fee_execution_binding"])
+                    )
+                    # Bound versions are strict, including primitive JSON types.
+                    # Equality alone would equate booleans with integers.
+                    if not self._matches_config_payload(config, config_data):
+                        raise ValueError("noncanonical or mixed bound config record")
+                except ValueError as exc:
+                    raise StorageError(f"invalid persisted fee execution binding for {run_id}") from exc
             if (
                 config.equity_sample_interval_ticks is not None
                 and config_data.get("equity_sampling_policy") != EQUITY_SAMPLING_POLICY
@@ -1734,7 +1749,7 @@ class RunManager:
                 if not has_run_created_event and event_type != "run_created":
                     raise StorageError(f"missing initial run creation evidence for {run_id}")
                 if event_type == "run_created":
-                    if has_run_created_event or payload != self._config_payload(config):
+                    if has_run_created_event or not self._matches_config_payload(config, payload):
                         raise StorageError(f"run configuration evidence mismatch for {run_id}")
                     has_run_created_event = True
                 elif event_type == "participant_registered":
@@ -1976,12 +1991,25 @@ class RunManager:
             "duration_ticks": config.duration_ticks,
             "fee_bps": config.fee_bps,
             **({"fee_policy": config.fee_policy} if config.fee_policy != LEGACY_FEE_POLICY else {}),
+            **fee_execution_binding_record(config),
             "instruments": [asdict(instrument) for instrument in config.instruments],
         }
         if config.equity_sample_interval_ticks is not None:
             payload["equity_sample_interval_ticks"] = config.equity_sample_interval_ticks
             payload["equity_sampling_policy"] = EQUITY_SAMPLING_POLICY
         return payload
+
+    @staticmethod
+    def _matches_config_payload(config: ExperimentConfig, payload: object) -> bool:
+        expected = RunManager._config_payload(config)
+        if type(config) is FeeBoundExperimentConfig:
+            try:
+                return json.dumps(payload, sort_keys=True, allow_nan=False) == json.dumps(
+                    expected, sort_keys=True, allow_nan=False
+                )
+            except (TypeError, ValueError):
+                return False
+        return payload == expected
 
     @staticmethod
     def _instrument_from_record(record: Mapping[str, Any]) -> InstrumentSpec:
