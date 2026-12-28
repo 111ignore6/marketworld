@@ -1,0 +1,53 @@
+name: Windows delayed-intent research pilot
+on:
+  workflow_dispatch:
+  push:
+    branches: ["experiment/delayed-intent-native-pilot"]
+permissions:
+  contents: read
+jobs:
+  pilot:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [success, late, invalid]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify source parent and install
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne "${{ github.sha }}") { throw 'Wrong exact source' }
+          if ((git rev-parse HEAD^) -ne "f516b1805401a6e2ae4f43676f887b4afdbdd415") { throw 'Wrong parent' }
+          git diff --quiet HEAD^ HEAD -- src
+          if ($LASTEXITCODE) { throw 'Production source changed' }
+          python -m pip install ".[dev,storage-next]"
+          if ($LASTEXITCODE) { throw 'Install failed' }
+      - name: Actual bounded 20/100 real-clock pilot
+        shell: pwsh
+        env:
+          ARM: ${{ matrix.arm }}
+        run: |
+          $env:PYTHONPATH = Join-Path $PWD 'src'
+          python -B tools/delayed_intent_pilot/check_gate.py
+          if ($LASTEXITCODE) { throw 'Gate checks failed' }
+          $out = Join-Path $env:RUNNER_TEMP "pilot"
+          $args2 = @()
+          if ($env:ARM -ne 'success') { $args2 += "--$env:ARM" }
+          python -B tools/delayed_intent_pilot/driver.py $out @args2
+          if ($LASTEXITCODE) { throw 'Pilot failed' }
+          python -B tools/delayed_intent_pilot/validate.py (Join-Path $out 'evidence.json') $env:ARM "${{ github.sha }}" --native
+          if ($LASTEXITCODE) { throw 'Evidence validation failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: delayed-pilot-${{ github.sha }}-${{ matrix.arm }}
+          path: ${{ runner.temp }}/pilot/evidence.json
+          if-no-files-found: error
+
