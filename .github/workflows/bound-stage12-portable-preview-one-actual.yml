@@ -1,0 +1,151 @@
+# INERT until root approves one actual portable user-entry qualification.
+name: Bound Stage12 portable preview one actual usability and diagnostic
+on:
+  push:
+    branches: [evidence/bound-stage12-portable-preview-one-actual-v1]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  one-actual:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - name: Exact retained portable ZIP and independent verifier external inputs
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $root="$env:RUNNER_TEMP\mw-bound-preview-actual-v1"
+          if (Test-Path $root) {throw "fresh actual preview root required"}
+          New-Item -ItemType Directory $root | Out-Null
+          $outer="$root\retained-portable-artifact.zip"
+          curl.exe --fail --silent --show-error --location --header "Authorization: Bearer $env:GH_TOKEN" --header "Accept: application/vnd.github+json" --output $outer "https://api.github.com/repos/111ignore6/marketworld/actions/artifacts/18084405673/zip"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          if ((Get-FileHash $outer -Algorithm SHA256).Hash.ToLowerInvariant() -ne "e3354ce2b0ae707c30691ea2cb1475d5b04367daa7d0440bdb9cb06fecf4bf26") {throw "exact portable artifact differs"}
+          python -I -B -c "import zipfile,sys;z=zipfile.ZipFile(sys.argv[1]);assert z.testzip() is None and z.namelist()==['MarketWorld-Bound-Preview.zip']" $outer
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive $outer "$root\retained"
+          $portable="$root\retained\MarketWorld-Bound-Preview.zip"
+          if ((Get-FileHash $portable -Algorithm SHA256).Hash.ToLowerInvariant() -ne "6dac13115fa52c590053c74535f7e7a69414dc44048f5771c7d4fab73414026a") {throw "exact inner portable ZIP differs"}
+          $packageDir="docs/research/bound-stage12-preview-acl-fixed-install-precommit-v1"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$root\package-check.zip" "e160f3660c26bd12ea14195699373d087eeddae2" "$packageDir/package_gate.py" "$packageDir/expected-package-manifest.json"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$root\package-check.zip" "$root\package-check"
+          $check="$root\package-check\$packageDir"
+          if ((Get-FileHash "$check\package_gate.py" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "449299dd0fddb6b2c1f859b909815d701a2d41d0d2eb2e91ad16b881031cde4d") {throw "package gate differs"}
+          if ((Get-FileHash "$check\expected-package-manifest.json" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "69e6b2c2263fd6af1a3fe07134b1b6f83682b0c74e22499dd3374c18a211d1b6") {throw "package manifest differs"}
+          New-Item -ItemType Directory "$root\fresh portable path with spaces" | Out-Null
+          $fresh="$root\fresh portable path with spaces\MarketWorld Bound Preview"
+          python -I -B "$check\package_gate.py" extract --root $fresh --manifest "$check\expected-package-manifest.json" --expected-sha256 "69e6b2c2263fd6af1a3fe07134b1b6f83682b0c74e22499dd3374c18a211d1b6" --zip $portable --safe-output "$root\safe-fresh-package-extract.json"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          $preDir="docs/research/bound-stage12-portable-preview-actual-precommit-v1"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$root\external.zip" "371e86cce4c4723a373da49622664f09af6c7402" $preDir
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$root\external.zip" "$root\external"
+          $inputs="$root\external\$preDir"
+          $verifierPath="tools/bound_external_verifier/verify_bound_external.py"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$root\verifier.zip" "3bd5150bd2079bfbe3f2fcb456d5b2eb02840b99" $verifierPath
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$root\verifier.zip" "$root\verifier"
+          $verifier="$root\verifier\$verifierPath"
+          if ((Get-FileHash "$inputs\external-precommit.json" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "8f0a3c8e3cc6e33b6b5dc5e005e5ee280f59950f00cae3f372912167435ac64d") {throw "external precommit differs"}
+          if ((Get-FileHash "$inputs\external-verifier-precommit.json" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "51155f71dea3b5dd70cbc64a8bca33fce118d47dc60d17f9b1724895627d1f60") {throw "verifier precommit differs"}
+          if ((Get-FileHash "$inputs\portable_actual_orchestrator.py" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "06cde82b8e2517ae444492e0350a71ff18bcf6e94dd3d8c57aab3c6df246d4e7") {throw "orchestration source differs"}
+          if ((Get-FileHash "$inputs\verify_external_preflight.py" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "68a4fe7c54040a0075eb721287a3fe9a4efc7ac65098d68809afea377ee4f1e6") {throw "external preflight source differs"}
+          if ((Get-FileHash $verifier -Algorithm SHA256).Hash.ToLowerInvariant() -ne "e6436e9c477b9e5aa83ee80107d122f3161f60c123e24b650a36f7fa3bc6722c") {throw "diagnostic v3 verifier differs"}
+          @{fresh=$fresh;inputs=$inputs;verifier=$verifier} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$root\local-paths.json"
+      - name: Actual fresh Doctor, independent exact verifier preflight and CMD quoting, no market
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$false
+          $root="$env:RUNNER_TEMP\mw-bound-preview-actual-v1";$paths=Get-Content "$root\local-paths.json" -Raw | ConvertFrom-Json
+          $fresh=$paths.fresh;$inputs=$paths.inputs
+          $env:PATH="$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue
+          Remove-Item Env:PYTHONHOME -ErrorAction SilentlyContinue
+          & "$env:SystemRoot\System32\where.exe" python.exe 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {throw "system Python on reduced PATH"}
+          $owner="$root\owner Doctor only";New-Item -ItemType Directory $owner | Out-Null;$env:LOCALAPPDATA=$owner
+          Push-Location $fresh
+          try { & "$fresh\Doctor.cmd";$doctorExit=$LASTEXITCODE } finally {Pop-Location}
+          @{doctor_actual_exit_code=$doctorExit;market_started=$false} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$root\safe-doctor-process.json"
+          if ($doctorExit -ne 0) {exit $doctorExit}
+          $sessions=@(Get-ChildItem -LiteralPath $owner -Directory -Filter "MarketWorld-bound-preview-*")
+          if ($sessions.Count -ne 1) {throw "expected one no-market Doctor owner directory"}
+          $session=$sessions[0].FullName
+          $status=Get-Content "$session\preview-status.json" -Raw | ConvertFrom-Json
+          if ($status.status -ne "doctor-no-market" -or $status.market_started -ne $false -or $status.database_created -ne $false) {throw "Doctor status differs"}
+          if ((Get-FileHash "$session\safe-private-commitments.json" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "c698f5a0c165ce319f0b0618aa93ed41554954d322a8d2809c780e7fa2f478be") {throw "Doctor B0 differs"}
+          if (Test-Path "$session\session.json") {throw "credential before actual"}
+          Copy-Item "$session\safe-private-commitments.json" "$root\safe-doctor-commitments.json"
+          Copy-Item "$session\safe-owner-acl.json" "$root\safe-doctor-owner-acl.json"
+          & "$fresh\runtime\python.exe" -I -B "$inputs\verify_external_preflight.py" "$fresh\bundle" "$session\private-inputs" "$session\safe-private-commitments.json" "$inputs\external-precommit.json" "$fresh\assets\bound_admission_sdk.py" $paths.verifier "$inputs\external-verifier-precommit.json" "$inputs\portable_actual_orchestrator.py" "$root\safe-external-preflight.json" --expected-precommit-sha "8f0a3c8e3cc6e33b6b5dc5e005e5ee280f59950f00cae3f372912167435ac64d"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          & "$fresh\participant-runtime\python.exe" -I -B "$inputs\portable_actual_orchestrator.py" probe --package $fresh --owner-data "$root\unused owner" --safe-root "$root\cmd-preflight" --precommit "$inputs\external-precommit.json" --expected-precommit-sha "8f0a3c8e3cc6e33b6b5dc5e005e5ee280f59950f00cae3f372912167435ac64d"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - name: One actual StartPreview.cmd and separate RunReference.cmd with protected handoff path
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$false
+          $root="$env:RUNNER_TEMP\mw-bound-preview-actual-v1";$paths=Get-Content "$root\local-paths.json" -Raw | ConvertFrom-Json
+          $fresh=$paths.fresh;$inputs=$paths.inputs
+          $env:PATH="$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue
+          Remove-Item Env:PYTHONHOME -ErrorAction SilentlyContinue
+          & "$fresh\participant-runtime\python.exe" -I -B "$inputs\portable_actual_orchestrator.py" actual --package $fresh --owner-data "$root\owner actual" --safe-root "$root\actual-control" --precommit "$inputs\external-precommit.json" --expected-precommit-sha "8f0a3c8e3cc6e33b6b5dc5e005e5ee280f59950f00cae3f372912167435ac64d" --cli-preflight "$root\safe-external-preflight.json" --cmd-preflight "$root\cmd-preflight\safe-cmd-quote-preflight.json"
+          $actualExit=$LASTEXITCODE
+          @{orchestrator_actual_exit_code=$actualExit;external_precommit_sha256="8f0a3c8e3cc6e33b6b5dc5e005e5ee280f59950f00cae3f372912167435ac64d"} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$root\safe-orchestrator-exit.json"
+          if ($actualExit -ne 0) {exit $actualExit}
+      - name: Independent exact safe diagnostic v3 from actual SDK trace and operator durable ledger
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$false
+          $root="$env:RUNNER_TEMP\mw-bound-preview-actual-v1";$paths=Get-Content "$root\local-paths.json" -Raw | ConvertFrom-Json
+          $fresh=$paths.fresh;$inputs=$paths.inputs
+          $env:PATH="$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue
+          Remove-Item Env:PYTHONHOME -ErrorAction SilentlyContinue
+          $proc=Get-Content "$root\actual-control\safe-actual-process.json" -Raw | ConvertFrom-Json
+          if ($proc.status -ne "portable-host-client-complete-independent-verifier-pending" -or $proc.host_cmd_exit_code -ne 0 -or $proc.reference_cmd_exit_code -ne 0 -or $proc.sdk_exit_code -ne 0 -or $proc.handoff_path_announced_after_acl -ne $true -or $proc.handoff_removed -ne $true -or $proc.credential_read_by_orchestrator -ne $false) {throw "actual user-entry process incomplete"}
+          $driver=Get-Content "$root\safe-orchestrator-exit.json" -Raw | ConvertFrom-Json
+          if ($driver.orchestrator_actual_exit_code -ne 0 -or $driver.external_precommit_sha256 -ne "8f0a3c8e3cc6e33b6b5dc5e005e5ee280f59950f00cae3f372912167435ac64d") {throw "orchestrator exit identity differs"}
+          $sessions=@(Get-ChildItem -LiteralPath "$root\owner actual" -Directory -Filter "MarketWorld-bound-preview-*")
+          if ($sessions.Count -ne 1) {throw "expected one actual owner session"}
+          $session=$sessions[0].FullName
+          if (Test-Path "$session\session.json") {throw "credential file still present"}
+          if ((Get-FileHash "$session\reference-sdk-trace.jsonl" -Algorithm SHA256).Hash.ToLowerInvariant() -ne $proc.sdk_trace_sha256) {throw "actual trace identity differs"}
+          Copy-Item "$session\safe-owner-acl.json" "$root\safe-actual-owner-acl.json"
+          Copy-Item "$session\preview-status.json" "$root\safe-actual-preview-status.json"
+          $hostWheel=(Get-ChildItem "$fresh\bundle\host\*.whl").FullName
+          & "$fresh\runtime\python.exe" -I -B $paths.verifier --operator-root "$session\operator" --client-trace "$session\reference-sdk-trace.jsonl" --client-exit-code $proc.sdk_exit_code --host-exit-code $proc.host_cmd_exit_code --sdk-file "$fresh\assets\bound_admission_sdk.py" --precommit "$inputs\external-verifier-precommit.json" --expected-precommit-sha256 "51155f71dea3b5dd70cbc64a8bca33fce118d47dc60d17f9b1724895627d1f60" --source-zip "$fresh\bundle\source.zip" --host-wheel $hostWheel --wheelhouse "$fresh\bundle\wheelhouse" --runtime-hash-lock "$fresh\bundle\runtime-win-cp312-hashes.txt" --output "$root\safe-independent-verifier-result.json"
+          $verifyExit=$LASTEXITCODE
+          @{verifier_actual_exit_code=$verifyExit;external_verifier_precommit_sha256="51155f71dea3b5dd70cbc64a8bca33fce118d47dc60d17f9b1724895627d1f60"} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$root\safe-verifier-process-exit.json"
+          if ($verifyExit -ne 0) {exit $verifyExit}
+          $report=Get-Content "$root\safe-independent-verifier-result.json" -Raw | ConvertFrom-Json
+          if ($report.version -ne "marketworld-bound-external-trace-evidence-v3" -or $report.client_trace_sha256 -ne $proc.sdk_trace_sha256 -or $report.actual_market_windows -ne 720 -or $report.actual_decisions -ne 180 -or $report.actual_terminal_ack -ne $true -or $report.ranking_eligible -ne $false -or $report.score_eligible -ne $false) {throw "actual independently verified safe report identity differs"}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bound-stage12-portable-preview-one-actual-safe
+          path: |
+            ${{ runner.temp }}/mw-bound-preview-actual-v1/safe-fresh-package-extract.json
+            ${{ runner.temp }}/mw-bound-preview-actual-v1/safe-doctor-process.json
+            ${{ runner.temp }}/mw-bound-preview-actual-v1/safe-doctor-commitments.json
+            ${{ runner.temp }}/mw-bound-preview-actual-v1/safe-doctor-owner-acl.json
+            ${{ runner.temp }}/mw-bound-preview-actual-v1/safe-external-preflight.json
+            ${{ runner.temp }}/mw-bound-preview-actual-v1/cmd-preflight/safe-cmd-quote-preflight.json
+            ${{ runner.temp }}/mw-bound-preview-actual-v1/actual-control/safe-actual-process.json
+            ${{ runner.temp }}/mw-bound-preview-actual-v1/safe-orchestrator-exit.json
+            ${{ runner.temp }}/mw-bound-preview-actual-v1/safe-actual-owner-acl.json
+            ${{ runner.temp }}/mw-bound-preview-actual-v1/safe-actual-preview-status.json
+            ${{ runner.temp }}/mw-bound-preview-actual-v1/safe-verifier-process-exit.json
+            ${{ runner.temp }}/mw-bound-preview-actual-v1/safe-independent-verifier-result.json
+          if-no-files-found: warn
+# No raw DB/trace/private plan/token/logs uploaded. No outcome reroll or new seed.
