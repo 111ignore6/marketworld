@@ -1,0 +1,24 @@
+{
+  "executable_return_delta_bps": -5.1013,
+  "known_engineering_seed": 314159265,
+  "mark_return_delta_bps": -5.1013,
+  "not_ranking_eligible": true,
+  "original_native_status": "verified",
+  "raw_db_reverified_offline": false,
+  "sales": {
+    "control": {
+      "fills": 5,
+      "first_tick": 181,
+      "gross_minor": 18103720,
+      "quantity": 4411
+    },
+    "selective": {
+      "fills": 4,
+      "first_tick": 157,
+      "gross_minor": 18052683,
+      "quantity": 4411
+    }
+  },
+  "scope": "one known seed, identical exogenous physical action, deterministic response",
+  "status": "archived-sanitized-evidence-verified"
+}

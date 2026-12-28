@@ -1,0 +1,453 @@
+{
+  "source": "acc261dbb2e1e33074006ae454836a32ae93b9dd",
+  "tree": "db5d4fb1c8f090d63b4ca19a31ced0bc48685a20",
+  "parent": "d223b21fdd778e4a7dc22da7762f5aa87a92a708",
+  "native_run": 52276857682,
+  "artifact": {
+    "id": 18041624006,
+    "sha256": "15c4503a2bf648aef72bc32932de833bc2a6da323873e71efb4e886190645f5a",
+    "bytes": 11151,
+    "crc": "all members verified",
+    "aggregate_rows_match_individual": true
+  },
+  "focused": {
+    "tests": 44,
+    "ruff": "passed",
+    "mypy_sources": 245,
+    "mypy": "passed"
+  },
+  "result": "verified",
+  "seed": 314159265,
+  "command": {
+    "accepted_after_day": 5,
+    "capacity_bps": 6000,
+    "demand_bps": 8000,
+    "duration_days": 10,
+    "effective_day": 8,
+    "release_day": 10,
+    "release_window": 0,
+    "service_bps": 15000,
+    "target": "materials",
+    "target_kind": "industry"
+  },
+  "prior_control_artifact_sha256": "72d34c4f95ff08beba1cf8cb80a2e831dd089747ef6254ada0fa2e65db323a4e",
+  "logs": [
+    {
+      "name": "focused-52276857682.log.gz",
+      "job": 161667138490,
+      "raw_sha256": "aa4b2156d4cfd954ff31722980ed705493a60e674824e4ede692d0384a871ced",
+      "gzip_sha256": "2385452d04536c7cf3d54d7c81c7fe1345ed88299bb901a17b96f2c2b5cf893a",
+      "raw_bytes": 52588
+    },
+    {
+      "name": "actual-52276857682.log.gz",
+      "job": 161668091716,
+      "raw_sha256": "08e373441b5cb6dff2ed8918eb5d39f0818ee48f0752192e65690fbfb50f5248",
+      "gzip_sha256": "04fd14bdfe98a1c3626bfec6796357836ffb39139edfc575490d0f95db2c7065",
+      "raw_bytes": 48802
+    }
+  ],
+  "scope": "same exogenous actual physical operator action and frozen response, distinct matched independent markets; one known seed, not statistical inference or rank",
+  "common_prior": {
+    "actions": 31603,
+    "digest": "589267ba444a7b0fe43e6d9aa2e0c2e77e75c81d24d1ccb50204a2bde5e7dfd5",
+    "boundary": {
+      "completed_decisions": 36,
+      "consumed_public_log_sha256": "c20fb1d095ea51c30c5d975caa4aa418be65fb4f64e54de71818f140e51141a1",
+      "durable_head": 31893,
+      "manifest_sha256": "709b15388b8580b545386003af32f0c95bd7f44994cac7578be491b834045885",
+      "revision": 31603,
+      "state_sha256": "6d6776d3f2628e11c783e8fcd00173a3764bdec37879bbcb9e2761bad10f8b86",
+      "tick": 156
+    }
+  },
+  "same_economic_ledger": "be1f91fa99d8ac790426ab795c2036f3d4cd7dd804c08727278856857fc6f254",
+  "same_public_projection": "af665d35c373af843dc8953c83fb94ebda37f5b28b430f08f26bfbbeeccde3ff",
+  "control": {
+    "valuation": {
+      "full_liquidation_return": 0.00879911,
+      "fully_executable": true,
+      "marked_inventory_executable_fraction": 1,
+      "marked_return": 0.010124269999999935,
+      "maximum_drawdown": 0.00091763
+    },
+    "resource": {
+      "database_bytes": 3514368,
+      "formal_counts": {
+        "background_accepted": 21634,
+        "background_cancelled": 14881,
+        "background_cancelled_accepted": 14881,
+        "background_fills_on_actions": 6660,
+        "background_rejected": 0,
+        "background_submitted": 21634,
+        "entrant_accepted": 31,
+        "entrant_actions": 31,
+        "entrant_fills_on_actions": 31
+      },
+      "resource_sample_count": 1018,
+      "sampled_peak_rss_bytes": 118644736,
+      "sampled_peak_workspace_bytes": 53275928,
+      "wall_seconds": 79.8651917,
+      "window_p95_ms": 426.7509000000018,
+      "window_p99_ms": 496.81239999998184
+    },
+    "actual_tape": {
+      "complete_sealed_head_sequence": 61296,
+      "complete_sealed_head_sha256": "9ea2c4adfe6a82a2e07420354a3f06550ff99124b82486d93b21320dc7d494f5",
+      "complete_tape_trade_count": 11215,
+      "durable_action_count": 60831,
+      "ledger_and_tape_replayed": true,
+      "ordered_actions_and_trades_sha256": "6aa53efcbef2646b2e8b4cb259da1791a74a65847a33370850ab905ba6aa2503",
+      "public_projection_sha256": "af665d35c373af843dc8953c83fb94ebda37f5b28b430f08f26bfbbeeccde3ff"
+    },
+    "reaction": {
+      "common_pre_D6_actions": 31603,
+      "common_pre_D6_sha256": "589267ba444a7b0fe43e6d9aa2e0c2e77e75c81d24d1ccb50204a2bde5e7dfd5",
+      "database_sha256": "e1e6a9f8cde52df2d1e76166750fdf86539dc71718074345e6da5813cf6fec9e",
+      "gross_sale_minor": 18103720,
+      "pre_disclosure_actions": 36462,
+      "pre_disclosure_prefix_sha256": "5e9349bbd87866b21f5dd9367b530bab91f5221603b6dee23fc57af509a758f6",
+      "reaction_actions": [
+        {
+          "accepted": true,
+          "action_id": "world-decision:61:0",
+          "payload": {
+            "action_type": "submit_order",
+            "expected_revision": null,
+            "instrument_id": "F01",
+            "order_id": "entrant:physical-reduce-61-0",
+            "price_ticks": 5344,
+            "quantity": 1,
+            "side": "sell"
+          },
+          "tick": 181
+        },
+        {
+          "accepted": true,
+          "action_id": "world-decision:61:1",
+          "payload": {
+            "action_type": "submit_order",
+            "expected_revision": null,
+            "instrument_id": "F06",
+            "order_id": "entrant:physical-reduce-61-1",
+            "price_ticks": 3629,
+            "quantity": 1257,
+            "side": "sell"
+          },
+          "tick": 181
+        },
+        {
+          "accepted": true,
+          "action_id": "world-decision:61:2",
+          "payload": {
+            "action_type": "submit_order",
+            "expected_revision": null,
+            "instrument_id": "F11",
+            "order_id": "entrant:physical-reduce-61-2",
+            "price_ticks": 3208,
+            "quantity": 1400,
+            "side": "sell"
+          },
+          "tick": 181
+        },
+        {
+          "accepted": true,
+          "action_id": "world-decision:61:3",
+          "payload": {
+            "action_type": "submit_order",
+            "expected_revision": null,
+            "instrument_id": "F16",
+            "order_id": "entrant:physical-reduce-61-3",
+            "price_ticks": 4987,
+            "quantity": 901,
+            "side": "sell"
+          },
+          "tick": 181
+        },
+        {
+          "accepted": true,
+          "action_id": "world-decision:62:0",
+          "payload": {
+            "action_type": "submit_order",
+            "expected_revision": null,
+            "instrument_id": "F01",
+            "order_id": "entrant:physical-reduce-62-0",
+            "price_ticks": 5343,
+            "quantity": 852,
+            "side": "sell"
+          },
+          "tick": 182
+        }
+      ],
+      "reaction_fills": [
+        {
+          "buy_order_id": "world:bg-0021:181:act",
+          "buyer_id": "bg-0021",
+          "executed_at": 181,
+          "instrument_id": "F01",
+          "price_ticks": 5344,
+          "quantity": 1,
+          "sell_order_id": "entrant:physical-reduce-61-0",
+          "seller_id": "entrant",
+          "trade_id": "F01-254"
+        },
+        {
+          "buy_order_id": "world:bg-0006:181:bid",
+          "buyer_id": "bg-0006",
+          "executed_at": 181,
+          "instrument_id": "F06",
+          "price_ticks": 3629,
+          "quantity": 1257,
+          "sell_order_id": "entrant:physical-reduce-61-1",
+          "seller_id": "entrant",
+          "trade_id": "F06-423"
+        },
+        {
+          "buy_order_id": "world:bg-0011:181:bid",
+          "buyer_id": "bg-0011",
+          "executed_at": 181,
+          "instrument_id": "F11",
+          "price_ticks": 3208,
+          "quantity": 1400,
+          "sell_order_id": "entrant:physical-reduce-61-2",
+          "seller_id": "entrant",
+          "trade_id": "F11-428"
+        },
+        {
+          "buy_order_id": "world:bg-0016:181:bid",
+          "buyer_id": "bg-0016",
+          "executed_at": 181,
+          "instrument_id": "F16",
+          "price_ticks": 4987,
+          "quantity": 901,
+          "sell_order_id": "entrant:physical-reduce-61-3",
+          "seller_id": "entrant",
+          "trade_id": "F16-238"
+        },
+        {
+          "buy_order_id": "world:bg-0001:182:bid",
+          "buyer_id": "bg-0001",
+          "executed_at": 182,
+          "instrument_id": "F01",
+          "price_ticks": 5343,
+          "quantity": 852,
+          "sell_order_id": "entrant:physical-reduce-62-0",
+          "seller_id": "entrant",
+          "trade_id": "F01-257"
+        }
+      ]
+    },
+    "received_private_packet_count": 0
+  },
+  "selective": {
+    "valuation": {
+      "full_liquidation_return": 0.00828898,
+      "fully_executable": true,
+      "marked_inventory_executable_fraction": 1,
+      "marked_return": 0.009614140000000049,
+      "maximum_drawdown": 0.00091763
+    },
+    "resource": {
+      "database_bytes": 3514368,
+      "formal_counts": {
+        "background_accepted": 21636,
+        "background_cancelled": 14884,
+        "background_cancelled_accepted": 14884,
+        "background_fills_on_actions": 6660,
+        "background_rejected": 0,
+        "background_submitted": 21636,
+        "entrant_accepted": 30,
+        "entrant_actions": 30,
+        "entrant_fills_on_actions": 30
+      },
+      "resource_sample_count": 1009,
+      "sampled_peak_rss_bytes": 112103424,
+      "sampled_peak_workspace_bytes": 53223186,
+      "wall_seconds": 78.77942189999999,
+      "window_p95_ms": 425.82299999997986,
+      "window_p99_ms": 476.55520000000706
+    },
+    "actual_tape": {
+      "complete_sealed_head_sequence": 61300,
+      "complete_sealed_head_sha256": "f5f132cd9d9c6b9444e9a7f161077ad6d6b83029a80802c686c858bacecea547",
+      "complete_tape_trade_count": 11214,
+      "durable_action_count": 60835,
+      "ledger_and_tape_replayed": true,
+      "ordered_actions_and_trades_sha256": "cd3f9818401153142f97ec810f4a4ee659b7234aac80b13c6aae7c013bd899c1",
+      "public_projection_sha256": "af665d35c373af843dc8953c83fb94ebda37f5b28b430f08f26bfbbeeccde3ff"
+    },
+    "reaction": {
+      "common_pre_D6_actions": 31603,
+      "common_pre_D6_sha256": "589267ba444a7b0fe43e6d9aa2e0c2e77e75c81d24d1ccb50204a2bde5e7dfd5",
+      "database_sha256": "6736c6d3a7b749f6529a5ce8f43a7017e31bdd161e7eb6a664bcf2827c9c74e2",
+      "gross_sale_minor": 18052683,
+      "pre_disclosure_actions": 31603,
+      "pre_disclosure_prefix_sha256": "589267ba444a7b0fe43e6d9aa2e0c2e77e75c81d24d1ccb50204a2bde5e7dfd5",
+      "reaction_actions": [
+        {
+          "accepted": true,
+          "action_id": "world-decision:37:0",
+          "payload": {
+            "action_type": "submit_order",
+            "expected_revision": null,
+            "instrument_id": "F01",
+            "order_id": "entrant:physical-reduce-37-0",
+            "price_ticks": 5311,
+            "quantity": 853,
+            "side": "sell"
+          },
+          "tick": 157
+        },
+        {
+          "accepted": true,
+          "action_id": "world-decision:37:1",
+          "payload": {
+            "action_type": "submit_order",
+            "expected_revision": null,
+            "instrument_id": "F06",
+            "order_id": "entrant:physical-reduce-37-1",
+            "price_ticks": 3609,
+            "quantity": 1257,
+            "side": "sell"
+          },
+          "tick": 157
+        },
+        {
+          "accepted": true,
+          "action_id": "world-decision:37:2",
+          "payload": {
+            "action_type": "submit_order",
+            "expected_revision": null,
+            "instrument_id": "F11",
+            "order_id": "entrant:physical-reduce-37-2",
+            "price_ticks": 3209,
+            "quantity": 1400,
+            "side": "sell"
+          },
+          "tick": 157
+        },
+        {
+          "accepted": true,
+          "action_id": "world-decision:37:3",
+          "payload": {
+            "action_type": "submit_order",
+            "expected_revision": null,
+            "instrument_id": "F16",
+            "order_id": "entrant:physical-reduce-37-3",
+            "price_ticks": 4987,
+            "quantity": 901,
+            "side": "sell"
+          },
+          "tick": 157
+        }
+      ],
+      "reaction_fills": [
+        {
+          "buy_order_id": "world:bg-0001:157:bid",
+          "buyer_id": "bg-0001",
+          "executed_at": 157,
+          "instrument_id": "F01",
+          "price_ticks": 5311,
+          "quantity": 853,
+          "sell_order_id": "entrant:physical-reduce-37-0",
+          "seller_id": "entrant",
+          "trade_id": "F01-225"
+        },
+        {
+          "buy_order_id": "world:bg-0006:157:bid",
+          "buyer_id": "bg-0006",
+          "executed_at": 157,
+          "instrument_id": "F06",
+          "price_ticks": 3609,
+          "quantity": 1257,
+          "sell_order_id": "entrant:physical-reduce-37-1",
+          "seller_id": "entrant",
+          "trade_id": "F06-368"
+        },
+        {
+          "buy_order_id": "world:bg-0011:157:bid",
+          "buyer_id": "bg-0011",
+          "executed_at": 157,
+          "instrument_id": "F11",
+          "price_ticks": 3209,
+          "quantity": 1400,
+          "sell_order_id": "entrant:physical-reduce-37-2",
+          "seller_id": "entrant",
+          "trade_id": "F11-365"
+        },
+        {
+          "buy_order_id": "world:bg-0016:157:bid",
+          "buyer_id": "bg-0016",
+          "executed_at": 157,
+          "instrument_id": "F16",
+          "price_ticks": 4987,
+          "quantity": 901,
+          "sell_order_id": "entrant:physical-reduce-37-3",
+          "seller_id": "entrant",
+          "trade_id": "F16-208"
+        }
+      ]
+    },
+    "received_private_packet": {
+      "private_fact": {
+        "action": {
+          "capacity_bps": 6000,
+          "demand_bps": 8000,
+          "duration_days": 10,
+          "effective_day": 8,
+          "public_release_day": 10,
+          "public_release_window": 0,
+          "service_bps": 15000,
+          "target": "materials",
+          "target_kind": "industry"
+        },
+        "content_sha256": "480261ee98f28eb4e838a13363d4c9605c4f6e58143447974d6815d5afb72443",
+        "issuer": "authenticated-physical-operator",
+        "kind": "committed_future_physical_action",
+        "recipient_id": "entrant",
+        "release_day": 6,
+        "release_window": 0,
+        "version": "physical-selective-fact-research-v1"
+      },
+      "round": 37,
+      "tick": 157
+    },
+    "fact_audit": {
+      "acceptance_receipt_sha256": "34b35eb852cbee4d1b5aa26604337529ad17ca509a3c5eceb95f8b6d2d4b805c",
+      "candidate_ledger_sha256": "be1f91fa99d8ac790426ab795c2036f3d4cd7dd804c08727278856857fc6f254",
+      "delivery_count": 1,
+      "grant": {
+        "recipient_id": "entrant",
+        "release_day": 6,
+        "release_window": 0
+      },
+      "packet_sha256": "8c4c9910429a5f4dd17935a9346bff34e05e29d5cc3cab3cf0a1e292a6cbc132",
+      "version": "physical-selective-fact-research-v1"
+    }
+  },
+  "offline": {
+    "executable_return_delta_bps": -5.1013,
+    "known_engineering_seed": 314159265,
+    "mark_return_delta_bps": -5.1013,
+    "not_ranking_eligible": true,
+    "original_native_status": "verified",
+    "raw_db_reverified_offline": false,
+    "sales": {
+      "control": {
+        "fills": 5,
+        "first_tick": 181,
+        "gross_minor": 18103720,
+        "quantity": 4411
+      },
+      "selective": {
+        "fills": 4,
+        "first_tick": 157,
+        "gross_minor": 18052683,
+        "quantity": 4411
+      }
+    },
+    "scope": "one known seed, identical exogenous physical action, deterministic response",
+    "status": "archived-sanitized-evidence-verified"
+  },
+  "tampered_archive_rejections": "2/2"
+}
