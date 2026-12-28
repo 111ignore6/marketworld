@@ -1,0 +1,20 @@
+name: Windows actual sealed recovery fixture
+on:
+  push:
+    branches: [evidence/tournament-recovery-native-actual-v1]
+permissions:
+  contents: read
+jobs:
+  actual:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e .
+      - shell: pwsh
+        run: |
+          $env:PYTHONPATH = 'src'
+          python tools/recovery_actual_fixture.py run "$env:RUNNER_TEMP/recovery-public-seed-42"
