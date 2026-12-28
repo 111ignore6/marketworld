@@ -1,0 +1,88 @@
+"""Research-only fee prototype through the guarded reference ledger and Exchange; lot=1."""
+from pathlib import Path
+import types,sys,hashlib
+from marketworld.market.exchange import Exchange
+from marketworld.market.models import Order,Side
+import marketworld.market.accounting as original
+path=Path(original.__file__)
+source=path.read_text()
+assert hashlib.sha256(path.read_bytes()).hexdigest()=="c11547c3e6c21059bf84c4a71065d1d531dd35aa166f421be2303679e1748118"
+def replace(a,b):
+    global source
+    assert source.count(a)==1,a
+    source=source.replace(a,b)
+replace("    def detached_copy(self) -> AccountState:",
+        "    fee_remainder: int = 0\n\n    def detached_copy(self) -> AccountState:")
+replace("self.reserved_cash_minor, self.reserved_positions.copy(),",
+        "self.reserved_cash_minor, self.reserved_positions.copy(), self.fee_remainder,")
+replace("notional + self.fee_for(notional)",
+        "notional + order.quantity * ((order.price_ticks * self.fee_bps + 9999) // 10000)")
+replace("buyer_fee = self.fee_for(notional)\n        seller_fee = self.fee_for(notional)",
+        "buyer_fee, buyer_rem = divmod(buyer.fee_remainder + notional * self.fee_bps, 10000)\n        seller_fee, seller_rem = divmod(seller.fee_remainder + notional * self.fee_bps, 10000)")
+replace("self.fee_for(buyer_reservation.limit_price_ticks * trade.quantity)",
+        "trade.quantity * ((buyer_reservation.limit_price_ticks * self.fee_bps + 9999) // 10000)")
+replace("        buyer.cash_minor -= buyer_debit",
+        "        buyer.fee_remainder = buyer_rem\n        seller.fee_remainder = seller_rem\n        buyer.cash_minor -= buyer_debit")
+mod=types.ModuleType("fee_research")
+sys.modules[mod.__name__]=mod
+exec(compile(source,str(path)+" [research only]",'exec'),mod.__dict__)
+print("candidate_source_sha256",hashlib.sha256(source.encode()).hexdigest())
+def new():
+    x=Exchange(("X","Y"),5,ledger_factory=mod.PortfolioLedger)
+    x.register_participant("A",200000,{"Y":3})
+    x.register_participant("B",200000,{"X":100})
+    return x
+def submit(x,id,who,sym,side,p,q):
+    return x.submit_order(Order(id,who,sym,Side(side),p,q,0))
+def status(x):
+    return tuple((a,x.account(a).cash_minor,dict(x.account(a).positions),
+        x.account(a).reserved_cash_minor,x.account(a).fee_remainder) for a in ("A","B"))+(x.fee_revenue_minor,)
+def check(x):
+    assert sum(x.account(a).cash_minor for a in ("A","B")) + x.fee_revenue_minor == 400000
+    assert all(x.account(a).available_cash_minor>=0 and 0<=x.account(a).fee_remainder<10000 for a in ("A","B"))
+    assert all(sum(x.account(a).positions.get(sym,0) for a in ("A","B"))==qty for sym,qty in (("X",100),("Y",3)))
+for p,q in ((1000,100),(1972,16),(5267,16)):
+    initial=200000
+    a,b=new(),new()
+    submit(a,"a0","B","X","sell",p,q)
+    submit(a,"a1","A","X","buy",p,q)
+    for i in range(q):
+        submit(b,f"s{i}","B","X","sell",p,1)
+    t=submit(b,"b0","A","X","buy",p,q)
+    check(a);check(b)
+    assert len(t)==q and status(a)==status(b)
+    fee,rem=divmod(p*q*5,10000)
+    assert a.fee_revenue_minor==2*fee and a.account("A").fee_remainder==rem
+    print("matched_split",p,q,"fees_each",fee,"remainder_each",rem,"fills",len(t),"cash",a.account("A").cash_minor,a.account("B").cash_minor)
+ops=[
+("a0","A","X","buy",2001,3),
+("b0","B","X","sell",1972,1), # actual price 2001 resting buy
+("a1","A","Y","sell",999,1),
+("b1","B","Y","buy",999,1),
+("b2","B","X","sell",1999,1),
+]
+x=new()
+for op in ops:
+    submit(x,*op);check(x)
+before=status(x)
+assert x.own_order("A","a0").remaining_quantity==1
+assert before[0][3]==2003 and before[0][4]==5005 # 2*2001 + 999 gross; fee 2 remainder 5005
+print("interleaved_partial",before)
+try: submit(x,"b2","B","X","sell",1999,1)
+except ValueError: pass
+else: raise AssertionError("duplicate accepted")
+try: submit(x,"too_big","A","X","buy",200000,2)
+except mod.InsufficientFundsError: pass
+else: raise AssertionError("insufficient accepted")
+assert status(x)==before
+cancel=x.cancel_order("a0",participant_id="A")
+assert cancel.released_cash_minor==2003
+check(x)
+after=status(x)
+print("cancel_after_rejection",cancel.released_cash_minor,after)
+# Genesis replay only; durable checkpoint/normalized journal codecs not supported by this prototype.
+y=new()
+for op in ops: submit(y,*op)
+y.cancel_order("a0",participant_id="A")
+assert status(y)==after and y.journal==x.journal
+print("genesis_action_replay_equal",True)
