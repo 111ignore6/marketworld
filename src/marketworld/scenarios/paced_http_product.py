@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
 import json
 import time
 from collections.abc import Awaitable, Callable
@@ -23,6 +24,7 @@ if TYPE_CHECKING:
     from marketworld.scenarios.economic_trial import EconomicDecision
 
 VERSION = "marketworld-http-paced-accelerated-product-research-v1"
+COMPLETION_SOURCE_SHA = "d30ac15a4da321422cf3bf8eaabdc6d289979e364504f6f6df3b03c95cf68f32"
 
 
 class ProductPacedSessionBridge(AcceleratedHTTPBridge):
@@ -50,12 +52,17 @@ class ProductPacedSessionBridge(AcceleratedHTTPBridge):
         self._fill_pages: list[dict[str, Any]] = []
         self._fill_served = 0
         self.fill_coverage_trace: list[dict[str, Any]] = []
+        if terminal_receipt_v2 or private_fill_paging_v1:
+            source = Path(__file__).resolve().with_name("paced_response_completion.py")
+            if sha256(source.read_bytes()).hexdigest() != COMPLETION_SOURCE_SHA:
+                raise ValueError("optional response completion source differs")
         self.transport_identity = {
             "version": "marketworld-paced-optional-transport-v1",
             "plan_commitment": plan_commitment,
             "terminal_receipt": "terminal-receipt-v2" if terminal_receipt_v2 else "round-count-v1",
             "private_fill_paging": "same-window-private-fill-v1" if private_fill_paging_v1 else "single-page-v1",
             "completion_evidence": "outer-asgi-final-body-success-v1",
+            "completion_source_sha256": COMPLETION_SOURCE_SHA,
         } if terminal_receipt_v2 or private_fill_paging_v1 else None
         self.transport_commitment = digest(self.transport_identity) if self.transport_identity else None
         self.momentum_anchor = momentum_anchor
