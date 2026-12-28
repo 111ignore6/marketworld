@@ -1,0 +1,259 @@
+{
+  "mode": "persistent",
+  "duration": 170.578,
+  "requests": 6605,
+  "connections": 29,
+  "reconnects": 29,
+  "status": {
+    "ready": true
+  },
+  "error": null,
+  "dynamic_port_range": "Protocol tcp Dynamic Port Range\n---------------------------------\nStart Port      : 49152\nNumber of Ports : 16384",
+  "samples": [
+    {
+      "states": [
+        {
+          "state": "Established",
+          "count": 2
+        },
+        {
+          "state": "Listen",
+          "count": 1
+        }
+      ],
+      "client_unique_ports": 1,
+      "server_rows": 2,
+      "elapsed": 4.75,
+      "requests": 159,
+      "connections": 1
+    },
+    {
+      "states": [
+        {
+          "state": "Established",
+          "count": 2
+        },
+        {
+          "state": "TimeWait",
+          "count": 3
+        },
+        {
+          "state": "Listen",
+          "count": 1
+        }
+      ],
+      "client_unique_ports": 1,
+      "server_rows": 5,
+      "elapsed": 20.406,
+      "requests": 768,
+      "connections": 4
+    },
+    {
+      "states": [
+        {
+          "state": "Established",
+          "count": 2
+        },
+        {
+          "state": "TimeWait",
+          "count": 5
+        },
+        {
+          "state": "Listen",
+          "count": 1
+        }
+      ],
+      "client_unique_ports": 1,
+      "server_rows": 7,
+      "elapsed": 36.031,
+      "requests": 1376,
+      "connections": 6
+    },
+    {
+      "states": [
+        {
+          "state": "Established",
+          "count": 2
+        },
+        {
+          "state": "TimeWait",
+          "count": 8
+        },
+        {
+          "state": "Listen",
+          "count": 1
+        }
+      ],
+      "client_unique_ports": 1,
+      "server_rows": 10,
+      "elapsed": 51.656,
+      "requests": 1985,
+      "connections": 9
+    },
+    {
+      "states": [
+        {
+          "state": "Established",
+          "count": 2
+        },
+        {
+          "state": "TimeWait",
+          "count": 11
+        },
+        {
+          "state": "Listen",
+          "count": 1
+        }
+      ],
+      "client_unique_ports": 4,
+      "server_rows": 10,
+      "elapsed": 67.281,
+      "requests": 2595,
+      "connections": 12
+    },
+    {
+      "states": [
+        {
+          "state": "Established",
+          "count": 2
+        },
+        {
+          "state": "TimeWait",
+          "count": 13
+        },
+        {
+          "state": "Listen",
+          "count": 1
+        }
+      ],
+      "client_unique_ports": 4,
+      "server_rows": 12,
+      "elapsed": 82.906,
+      "requests": 3203,
+      "connections": 14
+    },
+    {
+      "states": [
+        {
+          "state": "Established",
+          "count": 2
+        },
+        {
+          "state": "TimeWait",
+          "count": 16
+        },
+        {
+          "state": "Listen",
+          "count": 1
+        }
+      ],
+      "client_unique_ports": 4,
+      "server_rows": 15,
+      "elapsed": 98.5,
+      "requests": 3811,
+      "connections": 17
+    },
+    {
+      "states": [
+        {
+          "state": "Established",
+          "count": 2
+        },
+        {
+          "state": "TimeWait",
+          "count": 18
+        },
+        {
+          "state": "Listen",
+          "count": 1
+        }
+      ],
+      "client_unique_ports": 4,
+      "server_rows": 17,
+      "elapsed": 114.11,
+      "requests": 4421,
+      "connections": 19
+    },
+    {
+      "states": [
+        {
+          "state": "TimeWait",
+          "count": 20
+        },
+        {
+          "state": "Established",
+          "count": 2
+        },
+        {
+          "state": "Listen",
+          "count": 1
+        }
+      ],
+      "client_unique_ports": 5,
+      "server_rows": 18,
+      "elapsed": 129.656,
+      "requests": 5029,
+      "connections": 22
+    },
+    {
+      "states": [
+        {
+          "state": "TimeWait",
+          "count": 19
+        },
+        {
+          "state": "Established",
+          "count": 2
+        },
+        {
+          "state": "Listen",
+          "count": 1
+        }
+      ],
+      "client_unique_ports": 5,
+      "server_rows": 17,
+      "elapsed": 145.235,
+      "requests": 5637,
+      "connections": 24
+    },
+    {
+      "states": [
+        {
+          "state": "TimeWait",
+          "count": 20
+        },
+        {
+          "state": "Established",
+          "count": 2
+        },
+        {
+          "state": "Listen",
+          "count": 1
+        }
+      ],
+      "client_unique_ports": 5,
+      "server_rows": 18,
+      "elapsed": 160.813,
+      "requests": 6245,
+      "connections": 27
+    },
+    {
+      "states": [
+        {
+          "state": "TimeWait",
+          "count": 21
+        },
+        {
+          "state": "Listen",
+          "count": 1
+        }
+      ],
+      "client_unique_ports": 6,
+      "server_rows": 16,
+      "elapsed": 170.563,
+      "requests": 6605,
+      "connections": 29
+    }
+  ],
+  "scope": "synthetic same frozen call/wait, 170s unavailable, 25ms polls, 6s connection rotation; no market, no production server equivalence"
+}
