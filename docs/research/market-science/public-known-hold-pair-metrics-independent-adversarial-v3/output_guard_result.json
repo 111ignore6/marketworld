@@ -1,0 +1,33 @@
+{
+  "cases": [
+    {
+      "case": "outside",
+      "destination_exists": true,
+      "inside_pair": false,
+      "status": "accepted",
+      "stub_called": true
+    },
+    {
+      "case": "inside_new",
+      "destination_exists": false,
+      "inside_pair": true,
+      "status": "verifier output must be outside retained pair root",
+      "stub_called": false
+    },
+    {
+      "case": "inside_existing",
+      "destination_exists": true,
+      "inside_pair": true,
+      "status": "verifier output must be outside retained pair root",
+      "stub_called": false
+    },
+    {
+      "case": "inside_symlink_parent",
+      "destination_exists": false,
+      "inside_pair": true,
+      "status": "reparse/symlink forbidden",
+      "stub_called": false
+    }
+  ],
+  "scope": "only exact main AST with harmless stub; synthetic temporary files; no real verifier, no actual evidence root or market"
+}
