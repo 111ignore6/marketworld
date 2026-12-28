@@ -89,7 +89,11 @@ def test_product_preheader_idle_and_connection_cap(tmp_path: Path):
         with sock(bridge.url) as s:
             s.sendall(b"GET /contract")
             s.settimeout(3)
-            assert s.recv(1) == b""
+            try:
+                assert s.recv(1) == b""
+            except OSError as exc:
+                if getattr(exc, "winerror", None) not in (10053, 10054):
+                    raise
         sockets = []
         try:
             for _ in range(24):
@@ -102,8 +106,13 @@ def test_product_preheader_idle_and_connection_cap(tmp_path: Path):
                     extra.sendall(b"GET /contract HTTP/1.1\r\nHost: localhost\r\n\r\n")
                     response = extra.recv(1024)
                     assert response == b""
-                except ConnectionResetError:
-                    pass
+                except OSError as exc:
+                    # Windows can report closed sockets as local abort/reset.
+                    # Neither timeout nor received data is accepted as closure.
+                    if not isinstance(exc, ConnectionResetError) and getattr(
+                        exc, "winerror", None
+                    ) not in (10053, 10054):
+                        raise
         finally:
             for s in sockets:
                 s.close()
