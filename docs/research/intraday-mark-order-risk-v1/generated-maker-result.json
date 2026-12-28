@@ -1,0 +1,517 @@
+{
+  "armA": {
+    "reverse": false,
+    "chain": true,
+    "replay": true,
+    "before": {
+      "cash": {
+        "cash_minor": 49975000,
+        "reserved_cash_minor": 0,
+        "available_cash_minor": 49975000,
+        "positions": [
+          {
+            "instrument_id": "F01",
+            "quantity": 10000,
+            "reserved_quantity": 0,
+            "available_quantity": 10000
+          }
+        ]
+      },
+      "bid": [
+        4900,
+        3500
+      ],
+      "ask": [
+        4908,
+        2500
+      ]
+    },
+    "roundtrips": [
+      [
+        "entrant",
+        "maker",
+        4908,
+        1
+      ],
+      [
+        "maker",
+        "entrant",
+        4900,
+        1
+      ]
+    ],
+    "after": {
+      "cash": {
+        "cash_minor": 49974988,
+        "reserved_cash_minor": 0,
+        "available_cash_minor": 49974988,
+        "positions": [
+          {
+            "instrument_id": "F01",
+            "quantity": 10000,
+            "reserved_quantity": 0,
+            "available_quantity": 10000
+          }
+        ]
+      },
+      "mark": 4900
+    },
+    "equity": [
+      [
+        0,
+        100000000
+      ],
+      [
+        1,
+        99975000
+      ],
+      [
+        2,
+        99975000
+      ],
+      [
+        3,
+        99975000
+      ],
+      [
+        4,
+        99975000
+      ],
+      [
+        5,
+        98974988
+      ],
+      [
+        6,
+        98974988
+      ],
+      [
+        7,
+        98974988
+      ],
+      [
+        8,
+        98974988
+      ],
+      [
+        9,
+        100949488
+      ],
+      [
+        10,
+        100949488
+      ],
+      [
+        11,
+        100949488
+      ],
+      [
+        12,
+        100949488
+      ],
+      [
+        13,
+        100949488
+      ]
+    ],
+    "mark_metrics": {
+      "metric_version": "marketworld-equity-v1",
+      "observation_count": 13,
+      "period_count": 12,
+      "period_ticks": 1,
+      "start_tick": 0,
+      "end_tick": 12,
+      "initial_equity_minor": 100000000,
+      "final_equity_minor": 100949488,
+      "total_return": 0.009494880000000094,
+      "maximum_drawdown": 0.01025012,
+      "period_volatility": 0.006391798729678088,
+      "downside_deviation": 0.0028884095965760193,
+      "positive_period_ratio": 0.08333333333333333
+    },
+    "decision_close_metrics": {
+      "metric_version": "marketworld-equity-v1",
+      "observation_count": 4,
+      "period_count": 3,
+      "period_ticks": 4,
+      "start_tick": 0,
+      "end_tick": 12,
+      "initial_equity_minor": 100000000,
+      "final_equity_minor": 100949488,
+      "total_return": 0.009494880000000094,
+      "maximum_drawdown": 0.01025012,
+      "period_volatility": 0.012473355594534162,
+      "downside_deviation": 0.0057768191931520385,
+      "positive_period_ratio": 0.3333333333333333
+    },
+    "terminal": {
+      "policy": "marketworld-terminal-bid-liquidation-v1",
+      "settled_cash_minor_actual": 100949488,
+      "counterfactual_partial_sales_cash_minor": 100949488,
+      "net_counterfactual_sales_minor": 0,
+      "partial_cash_only_sensitivity_return": 0.00949488,
+      "residual_marked_value_minor_not_cash": 0,
+      "partial_cash_plus_residual_mark_sensitivity_minor_not_bound": 100949488,
+      "partial_cash_plus_residual_mark_sensitivity_return_not_bound": 0.00949488,
+      "fully_executable": true,
+      "full_liquidation_equity_minor": 100949488,
+      "full_liquidation_return": 0.00949488,
+      "marked_inventory_executable_fraction": null,
+      "book_mark_return_not_executable": 0.00949488,
+      "sensitivity_warning": "No valuation interval or guaranteed liquidation proceeds. Cancel own orders and sell at current third-party depth only; remaining inventory is not sold. Different participant counterfactuals are not simultaneous.",
+      "positions": []
+    },
+    "actions": [
+      [
+        1,
+        "submit_order"
+      ],
+      [
+        5,
+        "submit_order"
+      ],
+      [
+        5,
+        "submit_order"
+      ],
+      [
+        9,
+        "submit_order"
+      ]
+    ],
+    "paced_ticks_only": true,
+    "settlements": {
+      "entrant": {
+        "account_id": "entrant",
+        "cash_minor": 100949488,
+        "positions": {
+          "F01": 0
+        },
+        "reserved_cash_minor": 0,
+        "reserved_positions": {}
+      },
+      "maker": {
+        "account_id": "maker",
+        "cash_minor": 98949504,
+        "positions": {
+          "F01": 20000
+        },
+        "reserved_cash_minor": 0,
+        "reserved_positions": {}
+      },
+      "independent-buyer": {
+        "account_id": "independent-buyer",
+        "cash_minor": 99994998,
+        "positions": {
+          "F01": 1
+        },
+        "reserved_cash_minor": 0,
+        "reserved_positions": {}
+      },
+      "independent-seller": {
+        "account_id": "independent-seller",
+        "cash_minor": 100004998,
+        "positions": {
+          "F01": 0
+        },
+        "reserved_cash_minor": 0,
+        "reserved_positions": {}
+      }
+    },
+    "tape": [
+      [
+        "entrant",
+        "maker",
+        5000,
+        10000,
+        1
+      ],
+      [
+        "entrant",
+        "maker",
+        4908,
+        1,
+        5
+      ],
+      [
+        "maker",
+        "entrant",
+        4900,
+        1,
+        5
+      ],
+      [
+        "independent-buyer",
+        "independent-seller",
+        5000,
+        1,
+        9
+      ],
+      [
+        "maker",
+        "entrant",
+        5100,
+        10000,
+        9
+      ]
+    ]
+  },
+  "armB": {
+    "reverse": true,
+    "chain": true,
+    "replay": true,
+    "before": {
+      "cash": {
+        "cash_minor": 49975000,
+        "reserved_cash_minor": 0,
+        "available_cash_minor": 49975000,
+        "positions": [
+          {
+            "instrument_id": "F01",
+            "quantity": 10000,
+            "reserved_quantity": 0,
+            "available_quantity": 10000
+          }
+        ]
+      },
+      "bid": [
+        4900,
+        3500
+      ],
+      "ask": [
+        4908,
+        2500
+      ]
+    },
+    "roundtrips": [
+      [
+        "maker",
+        "entrant",
+        4900,
+        1
+      ],
+      [
+        "entrant",
+        "maker",
+        4908,
+        1
+      ]
+    ],
+    "after": {
+      "cash": {
+        "cash_minor": 49974988,
+        "reserved_cash_minor": 0,
+        "available_cash_minor": 49974988,
+        "positions": [
+          {
+            "instrument_id": "F01",
+            "quantity": 10000,
+            "reserved_quantity": 0,
+            "available_quantity": 10000
+          }
+        ]
+      },
+      "mark": 4908
+    },
+    "equity": [
+      [
+        0,
+        100000000
+      ],
+      [
+        1,
+        99975000
+      ],
+      [
+        2,
+        99975000
+      ],
+      [
+        3,
+        99975000
+      ],
+      [
+        4,
+        99975000
+      ],
+      [
+        5,
+        99054988
+      ],
+      [
+        6,
+        99054988
+      ],
+      [
+        7,
+        99054988
+      ],
+      [
+        8,
+        99054988
+      ],
+      [
+        9,
+        100949488
+      ],
+      [
+        10,
+        100949488
+      ],
+      [
+        11,
+        100949488
+      ],
+      [
+        12,
+        100949488
+      ],
+      [
+        13,
+        100949488
+      ]
+    ],
+    "mark_metrics": {
+      "metric_version": "marketworld-equity-v1",
+      "observation_count": 13,
+      "period_count": 12,
+      "period_ticks": 1,
+      "start_tick": 0,
+      "end_tick": 12,
+      "initial_equity_minor": 100000000,
+      "final_equity_minor": 100949488,
+      "total_return": 0.009494880000000094,
+      "maximum_drawdown": 0.00945012,
+      "period_volatility": 0.0060741476523831035,
+      "downside_deviation": 0.002657490122184731,
+      "positive_period_ratio": 0.08333333333333333
+    },
+    "decision_close_metrics": {
+      "metric_version": "marketworld-equity-v1",
+      "observation_count": 4,
+      "period_count": 3,
+      "period_ticks": 4,
+      "start_tick": 0,
+      "end_tick": 12,
+      "initial_equity_minor": 100000000,
+      "final_equity_minor": 100949488,
+      "total_return": 0.009494880000000094,
+      "maximum_drawdown": 0.00945012,
+      "period_volatility": 0.011822999573984928,
+      "downside_deviation": 0.005314980244369462,
+      "positive_period_ratio": 0.3333333333333333
+    },
+    "terminal": {
+      "policy": "marketworld-terminal-bid-liquidation-v1",
+      "settled_cash_minor_actual": 100949488,
+      "counterfactual_partial_sales_cash_minor": 100949488,
+      "net_counterfactual_sales_minor": 0,
+      "partial_cash_only_sensitivity_return": 0.00949488,
+      "residual_marked_value_minor_not_cash": 0,
+      "partial_cash_plus_residual_mark_sensitivity_minor_not_bound": 100949488,
+      "partial_cash_plus_residual_mark_sensitivity_return_not_bound": 0.00949488,
+      "fully_executable": true,
+      "full_liquidation_equity_minor": 100949488,
+      "full_liquidation_return": 0.00949488,
+      "marked_inventory_executable_fraction": null,
+      "book_mark_return_not_executable": 0.00949488,
+      "sensitivity_warning": "No valuation interval or guaranteed liquidation proceeds. Cancel own orders and sell at current third-party depth only; remaining inventory is not sold. Different participant counterfactuals are not simultaneous.",
+      "positions": []
+    },
+    "actions": [
+      [
+        1,
+        "submit_order"
+      ],
+      [
+        5,
+        "submit_order"
+      ],
+      [
+        5,
+        "submit_order"
+      ],
+      [
+        9,
+        "submit_order"
+      ]
+    ],
+    "paced_ticks_only": true,
+    "settlements": {
+      "entrant": {
+        "account_id": "entrant",
+        "cash_minor": 100949488,
+        "positions": {
+          "F01": 0
+        },
+        "reserved_cash_minor": 0,
+        "reserved_positions": {}
+      },
+      "maker": {
+        "account_id": "maker",
+        "cash_minor": 98949504,
+        "positions": {
+          "F01": 20000
+        },
+        "reserved_cash_minor": 0,
+        "reserved_positions": {}
+      },
+      "independent-buyer": {
+        "account_id": "independent-buyer",
+        "cash_minor": 99994998,
+        "positions": {
+          "F01": 1
+        },
+        "reserved_cash_minor": 0,
+        "reserved_positions": {}
+      },
+      "independent-seller": {
+        "account_id": "independent-seller",
+        "cash_minor": 100004998,
+        "positions": {
+          "F01": 0
+        },
+        "reserved_cash_minor": 0,
+        "reserved_positions": {}
+      }
+    },
+    "tape": [
+      [
+        "entrant",
+        "maker",
+        5000,
+        10000,
+        1
+      ],
+      [
+        "maker",
+        "entrant",
+        4900,
+        1,
+        5
+      ],
+      [
+        "entrant",
+        "maker",
+        4908,
+        1,
+        5
+      ],
+      [
+        "independent-buyer",
+        "independent-seller",
+        5000,
+        1,
+        9
+      ],
+      [
+        "maker",
+        "entrant",
+        5100,
+        10000,
+        9
+      ]
+    ]
+  },
+  "exact_settlements_and_trade_multisets": true
+}
