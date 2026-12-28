@@ -9,6 +9,7 @@ import json
 
 from collections.abc import Mapping
 from contextlib import closing
+from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
 from typing import Protocol
@@ -55,6 +56,41 @@ def _verified_genesis(
     return parsed.genesis, bind_fee_execution_config(config, binding)
 
 
+@dataclass(frozen=True, slots=True)
+class PreparedFeeExecution:
+    """Immutable externally committed input retained across execution/replay.
+
+    No mutable caller-supplied genesis object or override config is retained.
+    Creating a new context re-verifies the external identity and source binding.
+    """
+
+    manifest_bytes: bytes
+    edition_bytes: bytes
+    expected_edition_sha256: str
+    expected_economic_plan_sha256: str
+    expected_actual_source_sha256: str
+    config: FeeBoundExperimentConfig = field(init=False)
+
+    def __post_init__(self) -> None:
+        _, config = _verified_genesis(
+            manifest_bytes=self.manifest_bytes, edition_bytes=self.edition_bytes,
+            expected_edition_sha256=self.expected_edition_sha256,
+            expected_economic_plan_sha256=self.expected_economic_plan_sha256,
+            expected_actual_source_sha256=self.expected_actual_source_sha256,
+        )
+        object.__setattr__(self, "config", config)
+
+    def genesis(self) -> InitManifest:
+        parsed = parse_execution_manifest(self.manifest_bytes)
+        if type(parsed) is not FeePolicyInitManifestV2:
+            raise ValueError("committed fee execution requires v2 envelope")
+        return parsed.genesis
+
+    def verify_store_opening(self, store: _GenesisRecords) -> int:
+        """Compare exact actual opening records before any replay/market actions."""
+        return _verify_genesis_records(store, self.genesis(), self.config)
+
+
 def initialize_fee_execution_v2(
     output: Path, *, manifest_bytes: bytes, edition_bytes: bytes,
     expected_edition_sha256: str, expected_economic_plan_sha256: str,
@@ -67,14 +103,14 @@ def initialize_fee_execution_v2(
     immutable committed bytes supply config, accounts and scheduled events.
     Actual staged recovery and bound opening-record checks precede publication.
     """
-    genesis, config = _verified_genesis(
+    context = PreparedFeeExecution(
         manifest_bytes=manifest_bytes, edition_bytes=edition_bytes,
         expected_edition_sha256=expected_edition_sha256,
         expected_economic_plan_sha256=expected_economic_plan_sha256,
         expected_actual_source_sha256=expected_actual_source_sha256,
     )
     return _initialize_v10_from_config(
-        output, genesis, config=config, engine="v14-lab", codec=codec,
+        output, context.genesis(), config=context.config, engine="v14-lab", codec=codec,
         participant_tokens=dict(participant_tokens) if participant_tokens is not None else None,
     )
 
@@ -208,10 +244,10 @@ def verify_fee_execution_recovery(
     expected_actual_source_sha256: str,
 ) -> dict[str, object]:
     """Require external edition identity again before independent read-only replay."""
-    genesis, config = _verified_genesis(
+    context = PreparedFeeExecution(
         manifest_bytes=manifest_bytes, edition_bytes=edition_bytes,
         expected_edition_sha256=expected_edition_sha256,
         expected_economic_plan_sha256=expected_economic_plan_sha256,
         expected_actual_source_sha256=expected_actual_source_sha256,
     )
-    return _verify_bound_database(database, genesis, config)
+    return _verify_bound_database(database, context.genesis(), context.config)

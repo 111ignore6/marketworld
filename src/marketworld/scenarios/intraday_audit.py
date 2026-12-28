@@ -3,18 +3,36 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from hashlib import sha256
 from pathlib import Path
 from typing import Any, cast
 
-from marketworld.market.instruments import InstrumentSpec
 from marketworld.participants.service import ParticipantPrincipal, RunManager
-from marketworld.runs.experiment import ExperimentConfig, ExperimentRun, RunStatus
+from marketworld.runs.checkpoint import config_fingerprint
+from marketworld.runs.experiment import (
+    ExperimentConfig, ExperimentRun, FeeBoundExperimentConfig, FeeExecutionBinding, RunStatus,
+)
+from marketworld.runs.state_stream import stream_state_fingerprint
+from marketworld.scenarios.continuous_history import HISTORY_TICKS, _validate_history_manifest
+from marketworld.scenarios.fee_replay_context import (
+    replayed_fee_state_sha256, require_legacy_replay_config,
+)
+from marketworld.storage.fee_execution_init import PreparedFeeExecution
 from marketworld.storage.sqlite import SQLiteStore
 from marketworld.storage.v10_init import InitManifest
 
 MAX_TAPE_ROW = 256 * 1024
+
+
+@dataclass(frozen=True, slots=True)
+class BoundTapeAudit:
+    fee_execution_binding: FeeExecutionBinding
+    bound_config_fingerprint: str
+    terminal_state_fingerprint: str
+    terminal_replayed_fee_state_sha256: str
+    market_windows: int
+    quote_tape_sha256: str
 
 
 def audit_market_tape(
@@ -28,21 +46,63 @@ def audit_market_tape(
     market_windows: int,
     decision_stride: int = 4,
 ) -> None:
-    """Reconstruct the quote after background actions, before any entrant action.
-
-    A tick without an entrant order is captured before the next committed advance.
-    Existing recovery verifies checkpoints and the durable hash chain separately.
-    """
+    """Legacy quote-tape audit, unchanged result type and cadence arguments."""
+    if type(manifest) is not InitManifest:
+        raise ValueError("legacy tape requires legacy manifest")
     if market_windows < 1 or manifest.duration_ticks != offset + market_windows + 1:
         raise ValueError("invalid market tape manifest")
-    config = ExperimentConfig(
-        run_id=manifest.run_id,
-        seed=manifest.seed,
-        duration_ticks=manifest.duration_ticks,
-        fee_bps=manifest.fee_bps,
-        equity_sample_interval_ticks=manifest.equity_sample_interval_ticks,
-        instruments=tuple(InstrumentSpec(**item.model_dump()) for item in manifest.instruments),
+    config = require_legacy_replay_config(store, manifest)
+    _audit_market_tape_worker(
+        store, manifest, config, entrant_id, offset=offset, path=path,
+        expected_digest=expected_digest, market_windows=market_windows,
+        decision_stride=decision_stride,
     )
+
+
+def audit_fee_bound_market_tape(
+    store: SQLiteStore, context: PreparedFeeExecution, entrant_id: str, *,
+    path: Path, expected_digest: str,
+) -> BoundTapeAudit:
+    """Bound continuous-history 24-grid research tape replay.
+
+    Offset120 and decision-stride4 are fixed, market length comes from the
+    committed duration; the future new research plan must bind that profile.
+    No caller-supplied naked config, ledger policy or alternate cadence.
+    """
+    if type(context) is not PreparedFeeExecution:
+        raise ValueError("bound tape requires verified immutable execution context")
+    manifest = context.genesis()
+    _validate_history_manifest(manifest, entrant_id)
+    market_windows = manifest.duration_ticks - HISTORY_TICKS - 1
+    if market_windows < 1 or market_windows % 4 != 0:
+        raise ValueError("bound tape requires complete stride-four windows after continuous history")
+    if (
+        type(expected_digest) is not str or len(expected_digest) != 64
+        or any(char not in "0123456789abcdef" for char in expected_digest)
+    ):
+        raise ValueError("bound tape needs exact committed quote digest")
+    context.verify_store_opening(store)
+    if not store.verify_hash_chain(context.config.run_id):
+        raise ValueError("bound tape chain failed verification")
+    terminal, fees = _audit_market_tape_worker(
+        store, manifest, context.config, entrant_id, offset=HISTORY_TICKS, path=path,
+        expected_digest=expected_digest, market_windows=market_windows, decision_stride=4,
+    )
+    if terminal is None or fees is None:
+        raise ValueError("bound tape incomplete fee/state replay")
+    return BoundTapeAudit(
+        context.config.fee_execution_binding, config_fingerprint(context.config),
+        terminal, fees, market_windows, expected_digest,
+    )
+
+
+def _audit_market_tape_worker(
+    store: SQLiteStore, manifest: InitManifest, config: ExperimentConfig, entrant_id: str, *,
+    offset: int, path: Path, expected_digest: str, market_windows: int, decision_stride: int,
+) -> tuple[str | None, str | None]:
+    """Shared legacy algorithm; only validated wrappers supply the replay config."""
+    if market_windows < 1 or manifest.duration_ticks != offset + market_windows + 1:
+        raise ValueError("invalid market tape manifest")
     participants = {p.participant_id: p for p in manifest.participants}
     run = ExperimentRun(config)
     executor = RunManager()
@@ -84,7 +144,7 @@ def audit_market_tape(
             event = cast(dict[str, Any], raw)
             kind, payload = event["event_type"], event["payload"]
             if kind == "run_created":
-                if event["sequence"] != 1 or payload != RunManager._config_payload(config):
+                if event["sequence"] != 1 or not RunManager._matches_config_payload(config, payload):
                     raise ValueError("intraday genesis differs")
             elif kind == "participant_registered":
                 pid = payload["participant_id"]
@@ -153,3 +213,6 @@ def audit_market_tape(
             or digest.hexdigest() != expected_digest
         ):
             raise ValueError("market tape incomplete, trailing, or digest differs")
+    if type(config) is FeeBoundExperimentConfig:
+        return stream_state_fingerprint(run), replayed_fee_state_sha256(run, participants)
+    return None, None

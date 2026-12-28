@@ -13,9 +13,11 @@ from hashlib import sha256
 from time import perf_counter
 from typing import Any, Final, cast
 
-from marketworld.market.instruments import InstrumentSpec
 from marketworld.participants.service import ParticipantPrincipal, RunManager
-from marketworld.runs.experiment import ExperimentConfig, ExperimentRun, RunStatus
+from marketworld.runs.checkpoint import config_fingerprint
+from marketworld.runs.experiment import (
+    ExperimentConfig, ExperimentRun, FeeBoundExperimentConfig, FeeExecutionBinding, RunStatus,
+)
 from marketworld.runs.state_stream import stream_state_fingerprint
 from marketworld.scenarios.background_market import (
     DEFAULT_BACKGROUND_ROLE_ALLOCATION,
@@ -29,6 +31,11 @@ from marketworld.scenarios.background_market import (
     execute_background_window,
 )
 from marketworld.scenarios.economic_world import PublicSentiment, PublicWindow
+from marketworld.scenarios.fee_replay_context import (
+    replayed_fee_state_sha256, require_legacy_replay_config,
+)
+from marketworld.storage.fee_execution_init import PreparedFeeExecution
+from marketworld.storage.fee_policy_manifest import manifest_to_config
 from marketworld.storage.sqlite import SQLiteStore
 from marketworld.storage.v10_init import InitManifest
 
@@ -46,12 +53,9 @@ def _digest(value: object) -> str:
 
 
 def _config(manifest: InitManifest) -> ExperimentConfig:
-    return ExperimentConfig(
-        run_id=manifest.run_id, seed=manifest.seed,
-        duration_ticks=manifest.duration_ticks, fee_bps=manifest.fee_bps,
-        equity_sample_interval_ticks=manifest.equity_sample_interval_ticks,
-        instruments=tuple(InstrumentSpec(**item.model_dump()) for item in manifest.instruments),
-    )
+    if type(manifest) is not InitManifest:
+        raise ValueError("legacy history requires legacy manifest")
+    return manifest_to_config(manifest)
 
 
 def _boundary_entrant(run: ExperimentRun, entrant_id: str, initial_cash: int) -> None:
@@ -76,32 +80,77 @@ class PrefixAudit:
         return _digest(self.bars)
 
 
-def audit_continuous_prefix(
-    store: SQLiteStore, manifest: InitManifest, entrant_id: str, *, replay: bool = True,
-) -> PrefixAudit:
-    """Read committed history only, optionally independently replay to the exact boundary.
+@dataclass(frozen=True, slots=True)
+class BoundPrefixAudit:
+    prefix: PrefixAudit
+    fee_execution_binding: FeeExecutionBinding
+    bound_config_fingerprint: str
+    replayed_fee_state_sha256: str
 
-    The live preformal scan uses replay=False to avoid retaining two full live
-    markets at once; it still verifies the complete committed chain and counts
-    every actual action/fill. After final seal, replay=True reconstructs the
-    same historical prefix using the ordinary command execution semantics.
-    """
+
+def _validate_history_manifest(manifest: InitManifest, entrant_id: str) -> None:
     if (
         manifest.duration_ticks <= HISTORY_TICKS or manifest.events
         or manifest.equity_sample_interval_ticks != 1
     ):
         raise ValueError("invalid continuous history manifest")
-    run_id = manifest.run_id
-    if not store.verify_hash_chain(run_id):
-        raise ValueError("continuous prehistory chain failed verification")
     participants = {item.participant_id: item for item in manifest.participants}
     if (
         len(participants) != len(manifest.participants) or entrant_id not in participants
         or any(participants[entrant_id].positions.values())
     ):
         raise ValueError("continuous history requires a cash-only entrant")
+
+
+def audit_continuous_prefix(
+    store: SQLiteStore, manifest: InitManifest, entrant_id: str, *, replay: bool = True,
+) -> PrefixAudit:
+    """Legacy prehistory audit; refuse carry before constructing a replay run."""
+    if type(manifest) is not InitManifest:
+        raise ValueError("legacy history requires legacy manifest")
+    _validate_history_manifest(manifest, entrant_id)
+    config = require_legacy_replay_config(store, manifest)
+    prefix, _ = _audit_continuous_prefix_worker(store, manifest, config, entrant_id, replay=replay)
+    return prefix
+
+
+def audit_fee_bound_continuous_prefix(
+    store: SQLiteStore, context: PreparedFeeExecution, entrant_id: str,
+) -> BoundPrefixAudit:
+    """Actual bound history replay; no naked manifest or override config accepted."""
+    if type(context) is not PreparedFeeExecution:
+        raise ValueError("bound history requires verified immutable execution context")
+    manifest = context.genesis()
+    _validate_history_manifest(manifest, entrant_id)
+    formal_windows = manifest.duration_ticks - HISTORY_TICKS - 1
+    if formal_windows < 1 or formal_windows % 4 != 0:
+        raise ValueError("bound history requires complete stride-four formal windows")
+    # Exact config, initial participant records and ordered opening event prefix
+    # are checked before worker creates any replay market. Events-empty and
+    # cash-only constraints are intentionally not broadened for carry.
+    context.verify_store_opening(store)
+    prefix, fee_digest = _audit_continuous_prefix_worker(
+        store, manifest, context.config, entrant_id, replay=True,
+    )
+    if prefix.state_fingerprint is None or fee_digest is None:
+        raise ValueError("bound history incomplete fee/state replay")
+    return BoundPrefixAudit(
+        prefix, context.config.fee_execution_binding,
+        config_fingerprint(context.config), fee_digest,
+    )
+
+
+def _audit_continuous_prefix_worker(
+    store: SQLiteStore, manifest: InitManifest, config: ExperimentConfig,
+    entrant_id: str, *, replay: bool,
+) -> tuple[PrefixAudit, str | None]:
+    """Shared old replay algorithm, with config supplied only by guarded wrappers."""
+    _validate_history_manifest(manifest, entrant_id)
+    run_id = manifest.run_id
+    if not store.verify_hash_chain(run_id):
+        raise ValueError("continuous prehistory chain failed verification")
+    participants = {item.participant_id: item for item in manifest.participants}
     background = set(participants) - {entrant_id}
-    config = _config(manifest)
     run = ExperimentRun(config) if replay else None
     executor = RunManager() if replay else None
     symbols = sorted(item.instrument_id for item in manifest.instruments)
@@ -129,7 +178,7 @@ def audit_continuous_prefix(
         head_hash = bytes(event["event_hash"]).hex()
         kind, payload = event["event_type"], event["payload"]
         if kind == "run_created":
-            if sequence != 1 or payload != RunManager._config_payload(config):
+            if sequence != 1 or not RunManager._matches_config_payload(config, payload):
                 raise ValueError("continuous prehistory genesis differs")
         elif kind == "participant_registered":
             if started or tick != 0:
@@ -225,12 +274,17 @@ def audit_continuous_prefix(
     if not started or current != HISTORY_TICKS or not head_hash:
         raise ValueError("continuous history did not reach all 120 sessions")
     fingerprint = None
+    fee_digest = None
     if run is not None:
         if run.status is not RunStatus.RUNNING:
             raise ValueError("continuous history must leave exchange running")
         _boundary_entrant(run, entrant_id, participants[entrant_id].cash_minor)
         fingerprint = stream_state_fingerprint(run)
-    return PrefixAudit(bars, counts, sequence, head_hash, fingerprint)
+        if type(config) is FeeBoundExperimentConfig:
+            if run.account(entrant_id).fee_remainder != 0:
+                raise ValueError("cash-only history entrant has unexpected carry")
+            fee_digest = replayed_fee_state_sha256(run, participants)
+    return PrefixAudit(bars, counts, sequence, head_hash, fingerprint), fee_digest
 
 
 def execute_continuous_history(
@@ -247,7 +301,10 @@ def execute_continuous_history(
         DEFAULT_BACKGROUND_ROLE_ALLOCATION
     ),
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Run 120 actual historical sessions on the already-open formal exchange."""
+    """Legacy 120 actual historical sessions; carry cannot use this writer."""
+    if type(manifest) is not InitManifest:
+        raise ValueError("legacy history writer requires legacy manifest")
+    _validate_history_manifest(manifest, entrant_id)
     if (
         [view.day for view in history] != list(range(-HISTORY_TICKS, 0))
         or any(view.window != 0 for view in history)
@@ -262,6 +319,9 @@ def execute_continuous_history(
         or entrant_id in principals
     ):
         raise ValueError("continuous history requires a fresh formal exchange and background only")
+    if run.config != _config(manifest):
+        raise ValueError("legacy history writer refuses mixed/nonlegacy actual config")
+    require_legacy_replay_config(store, manifest)
     started = perf_counter()
     counts = dict.fromkeys(COUNTER_KEYS, 0)
     for tick, public in enumerate(history, 1):
