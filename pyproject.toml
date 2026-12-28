@@ -26,6 +26,7 @@ marketworld-request-observations = "marketworld.benchmarks.request_observations:
 marketworld-control = "marketworld.control.cli:main"
 marketworld-product-session = "marketworld.scenarios.run_product_research:main"
 marketworld-product-client = "marketworld.scenarios.product_client:main"
+marketworld-product-board = "marketworld.scenarios.run_product_board:main"
 marketworld-doctor = "marketworld.doctor:main"
 
 [project.optional-dependencies]

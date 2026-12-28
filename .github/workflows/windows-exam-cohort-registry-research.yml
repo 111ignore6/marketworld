@@ -1,0 +1,44 @@
+name: Windows public known-seed cohort registry
+on:
+  push:
+    branches: [evidence/exam-cohort-registry-research-v1]
+permissions:
+  contents: read
+jobs:
+  cohort:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: f516b1805401a6e2ae4f43676f887b4afdbdd415
+          path: engine
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - shell: pwsh
+        run: |
+          Copy-Item src/marketworld/evaluation/cohort_research.py engine/src/marketworld/evaluation/
+          Copy-Item src/marketworld/evaluation/exam_registry_research.py engine/src/marketworld/evaluation/
+          Copy-Item tests/test_cohort_research.py engine/tests/
+          Copy-Item tests/test_exam_registry_research.py engine/tests/
+          python -m pip install -e "engine[dev]"
+      - shell: pwsh
+        working-directory: engine
+        run: |
+          $env:PYTHONPATH = 'src'
+          python -m unittest discover -s tests -p test_cohort_research.py -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m unittest discover -s tests -p test_exam_registry_research.py -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $root = "$env:RUNNER_TEMP/public-cohort"
+          $commit = python -m marketworld.evaluation.cohort_research init $root
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($arm in @("c01-normal-v2-cash","c01-normal-v2-buy-hold","c02-normal-v2-cash","c02-normal-v2-buy-hold")) {
+            python -m marketworld.evaluation.cohort_research run-arm $root --commitment $commit --arm $arm
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          python -m marketworld.evaluation.exam_registry_research seal-demo $root --manifest-sha $commit --out "$env:RUNNER_TEMP/public-board.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Content "$env:RUNNER_TEMP/public-board.json"

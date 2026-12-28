@@ -582,6 +582,15 @@ def run_economic_trial(
         ):
             raise ValueError("selective physical fact requires actual live operator")
         physical_fact_grant.validate()
+    if product is not None and product.exam_plan is not None:
+        plan = product.exam_plan
+        if (
+            config != plan.world_config() or physical_fact_grant != plan.fact_grant
+            or physical_director_trial != (plan.physical_command is not None)
+            or product.timeout_seconds != 30 or budget.wall_seconds != 600
+            or budget.rss_bytes != 1024 * MIB or budget.workspace_bytes != 1024 * MIB
+        ):
+            raise ValueError("scripted exam runtime differs from approved plan")
     if live_physical_operator is not None and (
         type(live_physical_operator) is not live_operator_protocol.LiveOperatorChannel
         or not physical_director_trial or physical_shock is not None
@@ -840,6 +849,8 @@ def run_economic_trial(
         raise ValueError("trial wall budget must exceed the external decision budget")
     root = root.resolve()
     root.mkdir(parents=True, exist_ok=False)
+    if product is not None:
+        product.initialize_exam()
     construction_started = time.perf_counter()
     operator_sample = (
         EconomicProgressWriter(
@@ -1613,6 +1624,10 @@ def run_economic_trial(
                                 manager, entrant, manifest, completed_decisions, root,
                             )
                             physical_shock = live_physical_operator.receive(before_boundary)
+                            if product is not None and product.exam_plan is not None and (
+                                physical_shock != product.exam_plan.physical_command
+                            ):
+                                raise RuntimeError("actual physical command differs from approved exam")
                             live_baseline = world
                             physical_world = branch_physical_world(config, physical_shock)
                             candidate = physical_world._projection
@@ -2082,6 +2097,10 @@ def run_economic_trial(
                 "score_eligible": False, "ranking_eligible": False,
                 "product_version": PRODUCT_VERSION, "product_mode": product.mode,
                 "product_proof": product_proof,
+                **({"exam_commitment": {**product.exam_plan.public_commitment(),
+                                        "launch_edition_sha256": product.launch_edition_sha256},
+                    "exam_invocation": product.exam_invocation}
+                   if product.exam_plan is not None else {}),
                 "research_metrics": diagnostic["marked_curve_diagnostic"],
                 "research_terminal_liquidation": diagnostic["terminal_execution"],
                 "research_evaluation_error": diagnostic.get("marked_curve_error"),
@@ -2104,7 +2123,7 @@ def run_economic_trial(
                 ),
             )
             if product is not None and not report["http_terminal_acknowledged"]:
-                if product.mode == "benchmark-rehearsal":
+                if product.mode in ("benchmark-rehearsal", "scripted-exam-demo"):
                     raise RuntimeError("benchmark rehearsal requires actual terminal ACK")
                 report["status"] = "research-market-completed-no-terminal-ack"
             if product is not None:
