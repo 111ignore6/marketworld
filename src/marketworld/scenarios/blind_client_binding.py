@@ -144,6 +144,8 @@ def verify_retained_blind_client_binding(
     prepared: PreparedBlindArmGenesisV1, *, sdk_path: Path, participant_path: Path,
     invocation_bytes: bytes, expected_sdk_sha256: str, expected_participant_sha256: str,
     expected_invocation_sha256: str, expected_binding_bytes: bytes, expected_binding_sha256: str,
+    private_policy_rng_seed: bytes | None = None,
+    expected_private_policy_rng_commitment: str | None = None,
 ) -> BlindClientBindingV1:
     """Read actual retained client files before launch; no execution or admission."""
     if (type(prepared) is not PreparedBlindArmGenesisV1
