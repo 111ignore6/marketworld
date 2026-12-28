@@ -1,0 +1,16 @@
+name: Windows public recovery fixture
+on:
+  push:
+    branches: [evidence/tournament-recovery-fixture-v1]
+permissions:
+  contents: read
+jobs:
+  recovery:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s tools -p test_recovery_journal_fixture.py -v

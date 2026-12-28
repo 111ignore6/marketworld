@@ -1,0 +1,5 @@
+# Tournament recovery fixture (research only)
+
+Pinned PR35 f516b1805401a6e2ae4f43676f887b4afdbdd415. Public dummy seed values 42–45, no actual market, private seed, original cohort, or ranking. Linux 6/6 actual subprocess kill/restart tests passed. Source SHA256 b29349b1140233bdf9ef1408ed60859377ccff6ab626aa6f55cb0f5ac80912d3; test SHA256 e3e6385fa46f3d04b3d3e710ff1d02d61973e1e6dbbf89a55311262e3e470929.
+
+Claim committed prior to work; a crash with a running state permanently marks that attempt interrupted. Only never-claimed pending arms resume. Exactly one transactional completed receipt, not guaranteed exactly-once external execution; incomplete claims do not rerun. Dummy independent deterministic verifier rejects changed manifest, partial/mismatched receipts. Lock prevents concurrent coordinators; terminate entire actual worker tree before future real recovery. SQLite FULL synchronous local journal does not survive disk loss or cloud snapshot reset. Real integration requires trusted durable operator volume and separate backup/checkpoint, full sealed-world independent replay and exact input/artifact hashing. No official score/default changes.
