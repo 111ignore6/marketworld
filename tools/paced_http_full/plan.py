@@ -1,0 +1,122 @@
+"""Explicit versioned V1/V2 24-window accelerated engineering plan and causal mapping."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, replace
+from pathlib import Path
+
+from marketworld.scenarios.economic_world import PublicNews, WorldConfig, generate_world
+from marketworld.scenarios.exam_stimulus import load_exam_plan
+from marketworld.scenarios.network_world import generate_network_world
+from marketworld.scenarios.physical_research_world import branch_physical_world
+from marketworld.scenarios.product_research import digest
+
+PLAN_SHA = "2f6d211acd96bdb3643d51b59734061c552ac0a53025ad5d4d0f7f4137e918f5"
+SEED = 314159265
+V1 = "economic-world-v1"
+V2 = "economic-network-accounting-v2"
+
+
+class Plan:
+    def __init__(self, profile: str, path: Path):
+        if profile not in ("v1", "v2-scripted"):
+            raise ValueError("invalid explicit profile")
+        self.profile = profile
+        self.model = V1 if profile == "v1" else V2
+        self.source = load_exam_plan(path, PLAN_SHA)
+        if self.source.seed != SEED:
+            raise ValueError("unexpected known engineering seed")
+        self.config = WorldConfig(
+            SEED, "normal", firms=20, background_traders=100, windows_per_day=24
+        )
+        self.events = (
+            tuple(
+                {**e, "market_window": 1 + 4 * (e["release_round"] - 1)}
+                for e in self.source.compiled_events()
+            )
+            if profile == "v2-scripted"
+            else ()
+        )
+        self.command = self.source.physical_command if profile == "v2-scripted" else None
+        self.grant = self.source.fact_grant if profile == "v2-scripted" else None
+        if self.command is not None and (
+            self.command.release_window != 0
+            or self.command.accepted_after_day != 5
+            or self.grant is None
+            or self.grant.release_day != 6
+            or self.grant.release_window != 0
+        ):
+            raise ValueError(
+                "only predeclared zero-window physical release supported in this 24-grid version"
+            )
+        self.identity = {
+            "version": "marketworld-accelerated-24x6-engineering-plan-v1",
+            "profile": profile,
+            "model": self.model,
+            "source_plan_sha256": PLAN_SHA,
+            "world_config": asdict(self.config),
+            "market_windows": 720,
+            "decisions": 180,
+            "nominal_market_period_seconds": 5,
+            "clock_mode": "accelerated-no-real-window-wait",
+            "actual_decision_budget_seconds": 2,
+            "explicit_news_mapping": "decision_round -> 1+4*(round-1)",
+            "public_events": self.events,
+            "physical": asdict(self.command) if self.command else None,
+            "physical_boundary_tick": 264 if self.command else None,
+            "authorized_grant": asdict(self.grant) if self.grant else None,
+            "authorized_fact_origin_tick": 265 if self.grant else None,
+            "ranking_eligible": False,
+        }
+        self.commitment = digest(self.identity)
+
+    def world(self):
+        return (
+            generate_world(self.config)
+            if self.profile == "v1"
+            else generate_network_world(self.config)
+        )
+
+    def public(self, world, w):
+        value = world.trading[w - 1]
+        due = tuple(PublicNews(**e["news"]) for e in self.events if e["market_window"] == w)
+        return replace(value, news=value.news + due)
+
+    def branch(self, boundary):
+        if (
+            self.command is None
+            or boundary["tick"] != 264
+            or boundary["completed_decisions"] != 36
+            or boundary["market_window"] != 144
+        ):
+            raise ValueError("wrong actual 24-grid physical boundary")
+        return branch_physical_world(self.config, self.command)
+
+    def fact(self, receipt):
+        if (
+            self.grant is None
+            or self.command is None
+            or receipt["boundary"]["tick"] != 264
+            or receipt["plan_sha256"] != self.commitment
+        ):
+            raise ValueError("fact requires actual accepted precommitted physical action")
+        b = {
+            "version": "marketworld-paced-precommitted-physical-fact-v1",
+            "issuer": "committed-script-operator",
+            "kind": "committed_future_physical_action",
+            "recipient_id": self.grant.recipient_id,
+            "release_day": self.grant.release_day,
+            "release_window": 0,
+            "action": {
+                "target_kind": self.command.target_kind,
+                "target": self.command.target,
+                "effective_day": self.command.effective_day,
+                "duration_days": self.command.duration_days,
+                "capacity_bps": self.command.capacity_bps,
+                "demand_bps": self.command.demand_bps,
+                "service_bps": self.command.service_bps,
+                "public_release_day": self.command.release_day,
+                "public_release_window": 0,
+            },
+        }
+        return {**b, "content_sha256": digest(b)}
