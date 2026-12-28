@@ -1,0 +1,41 @@
+name: Exact original HTTP deadline isolated diagnostic repeat
+on:
+  workflow_dispatch:
+  push:
+    branches: ["experiment/director-original-http-deadline-repeat-v1"]
+permissions:
+  contents: read
+jobs:
+  original:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Exact original test and transport source
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne "${{ github.sha }}") { throw 'Wrong source' }
+          if ((git rev-parse HEAD^) -ne "ccf1516b8df3931935d7a9fd90eb39aa0f21c2af") { throw 'Wrong parent' }
+          git diff --quiet HEAD^ HEAD -- src tests
+          if ($LASTEXITCODE) { throw 'Original source/test changed' }
+          python -m pip install ".[dev,storage-next]"
+          if ($LASTEXITCODE) { throw 'Install failed' }
+      - name: Single original regression exact unchanged deadline
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = Join-Path $PWD 'tools/director_information'
+          $env:MW_DIAG_BASETEMP = Join-Path $env:RUNNER_TEMP 'original-http-repeat'
+          $env:MW_DIAG_OUTPUT = Join-Path $env:RUNNER_TEMP 'original-http-result.json'
+          python -m pytest -q -p original_deadline_diagnostic --basetemp "$env:MW_DIAG_BASETEMP" 'tests/test_http_decider.py::test_unacknowledged_completed_http_market_has_no_completed_report[False]'
+          if ($LASTEXITCODE) { throw 'Exact original regression still failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: original-http-repeat-${{ github.sha }}
+          path: ${{ runner.temp }}/original-http-result.json
+          if-no-files-found: warn
