@@ -96,3 +96,5 @@ examples/entrants/physical_fact_probe.py text eol=lf
 tools/physical_fact_pair.py text eol=lf
 tools/physical_fact_manifest.json text eol=lf
 .github/workflows/windows-product-fact-integration.yml text eol=lf
+src/marketworld/scenarios/exam_stimulus.py text eol=lf
+tools/exam_stimulus_known_demo.json text eol=lf
