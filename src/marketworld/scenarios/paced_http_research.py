@@ -6,7 +6,7 @@ import json
 import time
 from dataclasses import fields
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import ValidationError
@@ -22,6 +22,9 @@ from marketworld.scenarios.product_research import (
     digest,
     require,
 )
+
+if TYPE_CHECKING:
+    from marketworld.scenarios.economic_trial import EconomicDecision
 
 VERSION = "marketworld-http-paced-baseline-pilot-v1"
 PERIOD_NS = 5_000_000_000
@@ -160,6 +163,13 @@ class PacedHTTPPilotBridge(ProductBridge):
             )
         return raw
 
+    def _validate_new_submit_ids(self, decision: EconomicDecision) -> tuple[str, ...]:
+        """Optional mode-specific admission rule; caller holds the transport lock."""
+        return ()
+
+    def _record_new_submit_ids(self, ids: tuple[str, ...]) -> None:
+        """Record only an actually accepted new transport decision."""
+
     def _app(self) -> FastAPI:
         from secrets import compare_digest
 
@@ -246,11 +256,13 @@ class PacedHTTPPilotBridge(ProductBridge):
                     a.kind == "submit" and a.instrument_id not in symbols for a in decision.actions
                 ):
                     raise HTTPException(400, "unknown instrument")
+                new_ids = self._validate_new_submit_ids(decision)
                 assert self.clock_anchor_ns is not None
                 received = time.perf_counter_ns() - self.clock_anchor_ns
                 reply_time = time.monotonic()
                 if reply_time >= self._deadline:
                     raise HTTPException(409, "deadline closed")
+                self._record_new_submit_ids(new_ids)
                 self.admitted_ns = received
                 self._reply, self._reply_time = reply, reply_time
                 self._last_accepted_key, self._last_accepted_reply = key, reply
