@@ -1,0 +1,59 @@
+"""Outer source-only per-question acceptance receipt; no change to market or product protocol."""
+import json,sys,hashlib,time,os,tempfile
+from pathlib import Path
+from marketworld.scenarios.process_decider import ProcessDecider
+from marketworld.scenarios.batch import _agent_environment
+from marketworld.scenarios.economic_trial import TrialBudget,run_economic_trial
+from marketworld.scenarios.economic_world import WorldConfig
+from marketworld.scenarios.research_edition_contract import resolve_profile
+from marketworld.scenarios.unified_research_profiles import profile_version_proof
+from marketworld.evaluation.unified_research_scoring import unified_artifact_commitment,verify_unified_edition
+ROOT=Path(__file__).resolve().parent;DAYS=(3,7,11,15,19,23);SECTORS=('materials','energy','industrial','technology','consumer')
+def canon(v):return json.dumps(v,sort_keys=True,separators=(',',':'),allow_nan=False).encode()
+def sha(v):return hashlib.sha256(canon(v)).hexdigest()
+class ForecastEnvelope(ProcessDecider):
+ def __init__(self,*args,receipt_file,**kwargs):
+  super().__init__(*args,**kwargs);self.receipts=receipt_file;self.head='0'*64;self.last=0;self.historical={}
+ def __call__(self,request):
+  n=request['round'];w=request['world'];rev=request['observation']['market_revision']
+  assert n==self.last+1
+  # Original external process sees only the original public protocol request.
+  start=time.perf_counter_ns()
+  raw=super().__call__(request);arrive=time.perf_counter_ns()
+  obj=json.loads(raw);assert set(obj)=={'decision','forecasts'}
+  d=obj['decision'];f=obj['forecasts']
+  question=w['window']==0 and w['day'] in DAYS
+  inds=dict(w['index_levels'])
+  if n==1:
+   for s in SECTORS:
+    v=[dict(x['index_levels'])[s] for x in request['public_reference_history']]
+    self.historical[s]=(sum(b<a for a,b in zip(v,v[1:]))+1)*10000//(len(v)+1)
+  accepted=[]
+  if question:
+   by={}
+   for row in f:
+    if set(row)!={'sector','target_round','current_index','prob_down_bps'}:continue
+    s=row['sector'];p=row['prob_down_bps']
+    if s not in SECTORS:continue
+    if s in by or row['target_round']!=n+6 or row['current_index']!=inds[s] or type(p) is not int or not 0<=p<=10000:
+     by[s]=None;continue
+    by[s]=p
+   for s in SECTORS:
+    accepted.append({'sector':s,'start_index':inds[s],'target_round':n+6,'prob_down_bps':by.get(s),'historical_rate_bps':self.historical[s],'reason':None if by.get(s) is not None else 'missing-or-invalid'})
+  else:
+   assert not f
+  record={'round':n,'day':w['day'],'window':w['window'],'revision':rev,'public_observation_sha256':sha(w),'public_indices':w['index_levels'],'decision_sha256':sha(d),'observation_admitted_ns':start,'process_response_ns':arrive,'trusted_receipt_ns':time.perf_counter_ns(),'forecast_rows':accepted,'prior_sha256':self.head}
+  record['sha256']=sha(record);self.head=record['sha256'];self.receipts.write(canon(record).decode()+'\n');self.receipts.flush();os.fsync(self.receipts.fileno())
+  self.last=n
+  # Crucial: only return validated original market decision AFTER the receipt is durably written.
+  return canon(d).decode()
+seed,scene,arm,out=sys.argv[1:];seed=int(seed);out=Path(out).resolve()
+assert (seed,scene) in ((42,'supply_crisis'),(43,'information_noise')) and arm in ('historical-rate','trend')
+plan=resolve_profile('stochastic-v2',seed=seed,scenario=scene);assert not out.exists()
+with tempfile.TemporaryDirectory(prefix='forecast-agent-',dir=out.parent) as agent:
+ with open(out.parent/(out.name+'-forecast-receipts.jsonl'),'x',encoding='utf8') as fp:
+  with ForecastEnvelope([sys.executable,'-I','-S','-B',str(ROOT/'forecast_policy.py'),arm],Path(agent),30.0,env=_agent_environment(Path(agent),{}),receipt_file=fp) as decide:
+   r=run_economic_trial(WorldConfig(**plan.config()),out,decide,research_edition_plan=plan,budget=TrialBudget(wall_seconds=600),**plan.options())
+f=unified_artifact_commitment(out,plan.profile);proof=verify_unified_edition(out,plan,f,version_proof=profile_version_proof(plan))
+assert f==unified_artifact_commitment(out,plan.profile) and proof['provenance']['ledger_and_tape_replayed']
+(out.parent/(out.name+'-proof.json')).write_text(json.dumps({'seed':seed,'scene':scene,'arm':arm,'artifact_commitment':f,'proof':proof,'report':r},allow_nan=False))

@@ -1,0 +1,42 @@
+"""Trusted post-run public outcome reducer; verifies the pre-advance receipt sequence."""
+import json,sys,hashlib
+from pathlib import Path
+from dataclasses import asdict
+from marketworld.scenarios.network_world import generate_network_world
+from marketworld.scenarios.economic_world import WorldConfig
+from marketworld.scenarios.research_schedule import schedule_commitment
+ROOT=Path(sys.argv[1]);SECTORS=('materials','energy','industrial','technology','consumer');DAYS=(3,7,11,15,19,23)
+def canon(v):return json.dumps(v,sort_keys=True,separators=(',',':'),allow_nan=False).encode()
+def sha(v):return hashlib.sha256(canon(v)).hexdigest()
+def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+cases=[]
+for seed,scene in ((42,'supply_crisis'),(43,'information_noise')):
+ w=generate_network_world(WorldConfig(seed=seed,scenario=scene),schedule_version='stochastic-shock-v1-research');projection=schedule_commitment(w)['public_projection_sha256']
+ answers=[];traces=[]
+ for arm in ('historical-rate','trend'):
+  stem=f'{seed}-{scene}-{arm}';p=ROOT/(stem+'-forecast-receipts.jsonl');proofp=ROOT/(stem+'-proof.json');raw=json.loads(proofp.read_text());r=raw['report'];proof=raw['proof'];rows=[json.loads(x) for x in p.open()]
+  assert r['public_projection_sha256']==projection and r['recovery_verified'] and not proof['ranking_eligible'] and proof['provenance']['ledger_and_tape_replayed'] and proof['provenance']['all_artifact_hashes_unchanged']
+  assert len(rows)==180 and [x['round'] for x in rows]==list(range(1,181))
+  head='0'*64;prior_time=0;forecasts=[]
+  for row in rows:
+   n=row['round'];v=w.trading[n-1]
+   assert row['public_observation_sha256']==sha(asdict(v)) and row['public_indices']==[list(x) for x in v.index_levels]
+   assert row['prior_sha256']==head and row['sha256']==sha({k:v for k,v in row.items() if k!='sha256'})
+   head=row['sha256'];assert prior_time<=row['observation_admitted_ns']<=row['process_response_ns']<=row['trusted_receipt_ns'];prior_time=row['trusted_receipt_ns']
+   expected=v.window==0 and v.day in DAYS;assert len(row['forecast_rows'])==(5 if expected else 0)
+   for f in row['forecast_rows']:
+    assert f['sector'] in SECTORS and f['target_round']==n+6 and f['start_index']==dict(v.index_levels)[f['sector']]
+    target=rows[n+5];assert row['trusted_receipt_ns']<=target['observation_admitted_ns']
+    end=dict(target['public_indices'])[f['sector']];y=int(end<f['start_index']);prob=f['prob_down_bps'];hist=f['historical_rate_bps']
+    histvalues=[dict(z.index_levels)[f['sector']] for z in w.history];assert hist==(sum(b<a for a,b in zip(histvalues,histvalues[1:]))+1)*10000//(len(histvalues)+1)
+    assert prob is None or type(prob) is int and 0<=prob<=10000
+    forecasts.append(f|{'question_round':n,'target_index':end,'outcome_down':y,'brier':None if prob is None else ((prob/10000)-y)**2,'neutral_brier':(.5-y)**2,'historical_brier':(hist/10000-y)**2})
+  assert len(forecasts)==30
+  valid=[f for f in forecasts if f['brier'] is not None]
+  m=proof['research_report']['marked_curve_diagnostic'];l=proof['research_report']['terminal_execution']
+  answers.append({'arm':arm,'forecast_count':len(valid),'questions':30,'coverage':len(valid)/30,'down_count':sum(x['outcome_down'] for x in forecasts),'brier':sum(x['brier'] for x in valid)/len(valid) if valid else None,'neutral_brier':sum(x['neutral_brier'] for x in valid)/len(valid) if valid else None,'historical_brier':sum(x['historical_brier'] for x in valid)/len(valid) if valid else None,'forecast_receipt_sha256':digest(p),'forecast_final_chain_sha':head,'proof_sha256':digest(proofp),'artifact_commitment':raw['artifact_commitment'],'public_projection_sha':projection,'economic_mark_return':m['total_return'],'economic_executable_return':l['full_liquidation_return'],'economic_mdd':m['maximum_drawdown'],'actual_entrant_fills':r['entrant_fills_on_actions'],'replay_verified':True,'forecast_rows':forecasts})
+  traces.append(rows)
+ assert all(a['decision_sha256']==b['decision_sha256'] and a['public_observation_sha256']==b['public_observation_sha256'] and a['revision']==b['revision'] for a,b in zip(*traces))
+ assert all(answers[0][k]==answers[1][k] for k in ('economic_mark_return','economic_executable_return','economic_mdd','actual_entrant_fills'))
+ cases.append({'seed':seed,'scenario':scene,'matched_actual_decisions_and_public_observations':180,'arms':answers})
+print(json.dumps(cases,indent=2,allow_nan=False))

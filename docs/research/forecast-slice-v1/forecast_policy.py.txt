@@ -1,0 +1,26 @@
+"""Independent forecast + same actual buyhold policy; receives only public protocol."""
+import importlib.util,json,sys
+from pathlib import Path
+p=Path(__file__).resolve().parent/'examples/entrants/economic_baseline.py'
+spec=importlib.util.spec_from_file_location('baseline',p); m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+arm=sys.argv[1];assert arm in ('historical-rate','trend')
+baseline=m.Baseline('buy-hold',42);hist={};last={};delta={}
+SECTORS=('materials','energy','industrial','technology','consumer')
+DAYS=(3,7,11,15,19,23)
+for line in sys.stdin:
+ req=json.loads(line);w=req['world'];n=req['round'];curr=dict(w['index_levels'])
+ if n==1:
+  hs=req['public_reference_history']
+  for s in SECTORS:
+   values=[dict(x['index_levels'])[s] for x in hs]
+   cnt=sum(b<a for a,b in zip(values,values[1:]));hist[s]=(cnt+1)*10000//len(values+ [None]) # Laplace smoothing: n changes +2
+   last[s]=values[-1]
+ forecasts=[]
+ if w['window']==0:
+  for s in SECTORS:
+   delta[s]=curr[s]-last[s];last[s]=curr[s]
+  if w['day'] in DAYS:
+   for s in SECTORS:
+    p=hist[s] if arm=='historical-rate' else (7000 if delta[s]<0 else 3000 if delta[s]>0 else 5000)
+    forecasts.append({'sector':s,'target_round':n+6,'current_index':curr[s],'prob_down_bps':p})
+ print(json.dumps({'decision':baseline.decide(req),'forecasts':forecasts},separators=(',',':'),allow_nan=False),flush=True)
