@@ -1,0 +1,106 @@
+# INERT ACTUAL template — never publish/trigger until root approves all final inputs.
+# ONE known-seed accelerated 720/180 engineering session; no retry, no score/rank.
+name: Bound native B1 - one approved actual accelerated session
+on:
+  push:
+    branches: [APPROVED_ONE_ACTUAL_BRANCH]
+jobs:
+  one-actual:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - uses: actions/download-artifact@v4
+        with:
+          name: bound-native-retained-runtime-v1
+          run-id: APPROVED_STAGE_A_RUN_ID
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/mw-bound-native-v1/bundle
+      - name: Exact retained source and dependency offline reinstall
+        shell: pwsh
+        run: |
+          $p="docs/research/bound-native-qualification-v1"
+          $c="APPROVED_HARNESS_COMMIT";$t="APPROVED_HARNESS_TREE"
+          if ((git rev-parse "$c^{tree}") -ne $t) {throw "harness tree differs"}
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$env:RUNNER_TEMP\bound-bootstrap.zip" $c $p
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$env:RUNNER_TEMP\bound-bootstrap.zip" "$env:RUNNER_TEMP\bound-bootstrap"
+          $h="$env:RUNNER_TEMP\bound-bootstrap\$p"
+          if ((Get-FileHash "$h\reinstall_native.ps1" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "APPROVED_REINSTALL_PS_SHA") {throw "bootstrap bytes differ"}
+          & "$h\reinstall_native.ps1" -HarnessCommit $c -HarnessTree $t -HarnessMapSha "APPROVED_HARNESS_MAP_SHA" -ApprovedBundleManifestSha "APPROVED_BUNDLE_MANIFEST_SHA" -ApprovedSourceLockSha "APPROVED_SOURCE_LOCK_SHA"
+      - name: Stage exact approved external precommit, SDK, verifier and regenerate private inputs
+        shell: pwsh
+        run: |
+          $root="$env:RUNNER_TEMP\mw-bound-native-v1";$runtime="$root\runtime\Scripts\python.exe"
+          $h="$root\harness\docs\research\bound-native-qualification-v1"
+          # Each frozen external input is a raw Git blob/archive, not checkout.
+          # Replace placeholder paths/refs with root-reviewed final identities.
+          $prepath="APPROVED_PRECOMMIT_PATH"
+          $vpPath="APPROVED_VERIFIER_PRECOMMIT_PATH"
+          $sdkpath="APPROVED_FINAL_SDK_PATH"
+          $verifierpath="APPROVED_VERIFIER_PATH"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$root\precommit.zip" APPROVED_PRECOMMIT_COMMIT $prepath $vpPath
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$root\sdk.zip" APPROVED_FINAL_SDK_COMMIT $sdkpath
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$root\verifier.zip" APPROVED_VERIFIER_COMMIT $verifierpath
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          Expand-Archive "$root\precommit.zip" "$root\precommit"
+          Expand-Archive "$root\sdk.zip" "$root\sdk"
+          Expand-Archive "$root\verifier.zip" "$root\verifier"
+          $pre="$root\precommit\$prepath";$vp="$root\precommit\$vpPath";$sdk="$root\sdk\$sdkpath";$verifier="$root\verifier\$verifierpath"
+          if ((Get-FileHash $pre -Algorithm SHA256).Hash.ToLowerInvariant() -ne "APPROVED_EXTERNAL_PRECOMMIT_SHA") {throw "external precommit bytes differ"}
+          if ((Get-FileHash $vp -Algorithm SHA256).Hash.ToLowerInvariant() -ne "APPROVED_VERIFIER_PRECOMMIT_SHA") {throw "external verifier precommit differs"}
+          if ((Get-FileHash $sdk -Algorithm SHA256).Hash.ToLowerInvariant() -ne "APPROVED_FINAL_SDK_SHA") {throw "SDK bytes differ"}
+          if ((Get-FileHash $verifier -Algorithm SHA256).Hash.ToLowerInvariant() -ne "APPROVED_VERIFIER_SHA") {throw "verifier bytes differ"}
+          python -I -B -c "from pathlib import Path;import zipfile,sys,hashlib; z=zipfile.ZipFile(Path(sys.argv[1])); b=z.read('src/marketworld/scenarios/fixtures/exam_stimulus_known_demo.json'); assert hashlib.sha256(b).hexdigest()=='2f6d211acd96bdb3643d51b59734061c552ac0a53025ad5d4d0f7f4137e918f5'; Path(sys.argv[2]).write_bytes(b)" "$root\bundle\source.zip" "$root\known-public-stimulus.json"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          & $runtime -I -B "$h\derive_private_inputs_v1.py" "$root\bundle" "$root\operator-private" "$root\safe-private-commitments.json" --source-lock-sha "APPROVED_SOURCE_LOCK_SHA" --stimulus "$root\known-public-stimulus.json" --stimulus-sha "2f6d211acd96bdb3643d51b59734061c552ac0a53025ad5d4d0f7f4137e918f5" --seed 314159265
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          if ((Get-FileHash "$root\safe-private-commitments.json" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "APPROVED_B0_PRIVATE_COMMITMENTS_SHA") {throw "private deterministic regeneration differs"}
+          python -m venv --copies --without-pip "$root\participant-runtime"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          # Freeze helper paths for later steps; safe local paths only, no token.
+          @{pre=$pre;vp=$vp;sdk=$sdk;verifier=$verifier} | ConvertTo-Json | Set-Content -Encoding utf8 "$root\local-external-paths.json"
+      - name: Required independent verifier exact CLI preflight (before actual)
+        shell: pwsh
+        run: |
+          # Mandatory replace with exact approved verifier invocation validation.
+          throw "UNRESOLVED_APPROVED_VERIFIER_PREFLIGHT_NO_MARKET"
+      - name: One actual integrated operator and external participant session
+        shell: pwsh
+        run: |
+          $root="$env:RUNNER_TEMP\mw-bound-native-v1";$h="$root\harness\docs\research\bound-native-qualification-v1"
+          $runtime="$root\runtime\Scripts\python.exe"
+          $paths=Get-Content "$root\local-external-paths.json" -Raw | ConvertFrom-Json
+          & $runtime -I -B "$h\run_external_v1.py" "$root\bundle" "$root\operator-private" "$root\safe-private-commitments.json" $paths.pre $paths.sdk $paths.verifier $paths.vp "$root\participant-runtime\Scripts\python.exe" "$root\actual" --expected-precommit-sha "APPROVED_EXTERNAL_PRECOMMIT_SHA"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - name: Independent externally committed actual trace and replay verifier
+        shell: pwsh
+        run: |
+          # REQUIRED: only activate after exact final verifier source+CLI/preflight reviewed.
+          $root="$env:RUNNER_TEMP\mw-bound-native-v1";$runtime="$root\runtime\Scripts\python.exe"
+          $paths=Get-Content "$root\local-external-paths.json" -Raw | ConvertFrom-Json
+          $host=(Get-ChildItem "$root\bundle\host\*.whl").FullName
+          $status=Get-Content "$root\actual\safe-status.json" -Raw | ConvertFrom-Json
+          if ($status.status -ne "host-client-complete-independent-verifier-pending" -or $status.sdk_exit_code -ne 0 -or $status.host_exit_code -ne 0) {throw "host/client incomplete"}
+          & $runtime -I -B $paths.verifier --operator-root "$root\actual\market" --client-trace "$root\actual\private-sdk-trace.jsonl" --client-exit-code 0 --host-exit-code 0 --sdk-file "$root\actual\entrant\bound_admission_sdk.py" --precommit $paths.vp --expected-precommit-sha256 "APPROVED_VERIFIER_PRECOMMIT_SHA" --source-zip "$root\bundle\source.zip" --host-wheel $host --wheelhouse "$root\bundle\wheelhouse" --runtime-hash-lock "$root\bundle\runtime-win-cp312-hashes.txt" --output "$root\safe-independent-verifier-result.json"
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bound-native-one-actual-safe
+          path: |
+            ${{ runner.temp }}/mw-bound-native-v1/actual/safe-status.json
+            ${{ runner.temp }}/mw-bound-native-v1/safe-private-commitments.json
+            ${{ runner.temp }}/mw-bound-native-v1/safe-source-admission.json
+            ${{ runner.temp }}/mw-bound-native-v1/safe-preimport.json
+            ${{ runner.temp }}/mw-bound-native-v1/safe-independent-verifier-result.json
+          if-no-files-found: warn
+# No raw DB/trace/token/private input or arbitrary stderr upload. The safe verifier
+# is the final gate. Preserve failure even if operator market seals; never reroll.
