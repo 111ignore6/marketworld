@@ -1,0 +1,2134 @@
+{
+  "decision_reasoning": [
+    "Tick1 F08 narrow observed spread and recent fill; small risk sample buy 7 at ask 1231, not a known economic advantage.",
+    "Tick2 passive buy limit1230 rather than pay ask; tick3 adverse unconfirmed private information and uncertain sector exposure prompted cancellation of remaining 4 after actual passive fill of 7.",
+    "Tick4 hold, wait for corroboration. Tick5 private correction withdraws rumor; tick6 public positive rumor still unconfirmed, horizon short, sell half at actual bid to reduce risk. Tick7 hold when first FIFO bid only 1; tick8 attempt final sale at observable bid1229 fails because service closes. Residual 7 never sold."
+  ],
+  "final_F08_quantity": 7,
+  "journal_kind_counts": {
+    "accepted": 4,
+    "boundary": 8,
+    "closed": 1,
+    "participant-action": 7,
+    "participant-close": 8,
+    "released": 4
+  },
+  "known_public_seed": 42,
+  "mode": "interactive partial/research only",
+  "nonclaims": "No firm-sector mapping seen in snapshot, no causal proof F08 responds to materials news. No rank, calibrated market, native one-hour or adversarial isolation claim. Terminal cash99,991,372 and only diagnostic mark of residual 7\u00d71229 gives99,999,975 (-25 minor), no executed full liquidation. First-person action test, not strategy performance benchmark.",
+  "schema": "pr39-independent-first-user-evidence-v1",
+  "scope": "User-facing README followup only before decisions; documented launcher and role-scoped client processes on same loopback runtime, no credentials/hidden world truth or source changes. Synthetic own F08 account/receipt values only.",
+  "scoped_requests": [
+    {
+      "full_scoped_local_response_sha256": "9a94db1fa84000413fab8ebf1c910c435b61abff047420d63ea24fceeedbeb55",
+      "request": {
+        "role": "operator",
+        "verb": "state"
+      },
+      "selected_response": {
+        "response": {
+          "accepting": true,
+          "revision": 104,
+          "tick": 1
+        },
+        "status": 200
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "16fab08bb3038b76ee94e0376c3f542554fa5f7413e7a51713c65965d317769d",
+      "request": {
+        "role": "entrant",
+        "verb": "participant-state"
+      },
+      "selected_response": {
+        "F08_position": {
+          "available_quantity": 0,
+          "instrument_id": "F08",
+          "quantity": 0,
+          "reserved_quantity": 0
+        },
+        "F08_quote": {
+          "best_ask": [
+            1231,
+            11828
+          ],
+          "best_bid": [
+            1229,
+            11829
+          ],
+          "cumulative_turnover_minor": 1231,
+          "cumulative_volume": 1,
+          "halt_reason": null,
+          "high_price_ticks": 1231,
+          "instrument_id": "F08",
+          "last_price_ticks": 1231,
+          "last_trade_tick": 1,
+          "low_price_ticks": 1230,
+          "name": "F08",
+          "open_price_ticks": 1230,
+          "revision": 104,
+          "trading_halted": false
+        },
+        "available_cash_minor": 100000000,
+        "cash_minor": 100000000,
+        "explicit_hold": false,
+        "instrument_fields": [
+          "best_ask",
+          "best_bid",
+          "cumulative_turnover_minor",
+          "cumulative_volume",
+          "halt_reason",
+          "high_price_ticks",
+          "instrument_id",
+          "last_price_ticks",
+          "last_trade_tick",
+          "low_price_ticks",
+          "name",
+          "open_price_ticks",
+          "revision",
+          "trading_halted"
+        ],
+        "news": [],
+        "own_orders": [],
+        "public_window_fields": [
+          "day",
+          "disclosures",
+          "index_levels",
+          "macro_demand_bps",
+          "news",
+          "reference_ticks",
+          "window"
+        ],
+        "recent_receipts": [],
+        "reserved_cash_minor": 0,
+        "revision": 104,
+        "status": 200,
+        "tick": 1
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "f103db1d5f11a60c8e7755e8b72a96d6242f31ad6ef1dd76a0763e5fbf25f15d",
+      "request": {
+        "event": {
+          "audience": "entrant:entrant",
+          "event_id": "director-materials-supply",
+          "expected_revision": 104,
+          "expected_tick": 1,
+          "headline": "Unconfirmed report: material suppliers may face production disruption.",
+          "industry": "materials",
+          "kind": "rumor",
+          "release_tick": 3,
+          "signal_bps": -1800
+        },
+        "role": "operator",
+        "verb": "event"
+      },
+      "selected_response": {
+        "response": {
+          "event_id": "director-materials-supply",
+          "release_tick": 3,
+          "status": "scheduled"
+        },
+        "status": 201
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "51a793aeac7f427bfe03a1e8187335473d6949071e91d3f601244a607fe75df3",
+      "request": {
+        "action": {
+          "action_id": "entry-f08",
+          "expected_revision": 104,
+          "expected_tick": 1,
+          "kind": "submit",
+          "limit_ticks": 1231,
+          "order_id": "buy-f08",
+          "quantity": 7,
+          "side": "buy",
+          "symbol": "F08"
+        },
+        "role": "entrant",
+        "verb": "action"
+      },
+      "selected_response": {
+        "response": {
+          "action_id": "entry-f08",
+          "kind": "submit",
+          "receipt": {
+            "accepted": true,
+            "accepted_tick": 1,
+            "action_id": "entry-f08",
+            "action_type": "submit_order",
+            "cancelled_order_id": null,
+            "error_code": null,
+            "error_message": null,
+            "market_revision": 105,
+            "participant_id": "entrant",
+            "released_cash_minor": null,
+            "remaining_quantity": null,
+            "run_id": "economic-trial",
+            "trades": [
+              {
+                "executed_at": 1,
+                "instrument_id": "F08",
+                "order_id": "buy-f08",
+                "price_ticks": 1231,
+                "quantity": 7,
+                "side": "buy",
+                "trade_id": "F08-1"
+              }
+            ]
+          },
+          "remaining_quantity": 0
+        },
+        "status": 200
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "51a793aeac7f427bfe03a1e8187335473d6949071e91d3f601244a607fe75df3",
+      "request": {
+        "action": {
+          "action_id": "entry-f08",
+          "expected_revision": 104,
+          "expected_tick": 1,
+          "kind": "submit",
+          "limit_ticks": 1231,
+          "order_id": "buy-f08",
+          "quantity": 7,
+          "side": "buy",
+          "symbol": "F08"
+        },
+        "role": "entrant",
+        "verb": "action"
+      },
+      "selected_response": {
+        "response": {
+          "action_id": "entry-f08",
+          "kind": "submit",
+          "receipt": {
+            "accepted": true,
+            "accepted_tick": 1,
+            "action_id": "entry-f08",
+            "action_type": "submit_order",
+            "cancelled_order_id": null,
+            "error_code": null,
+            "error_message": null,
+            "market_revision": 105,
+            "participant_id": "entrant",
+            "released_cash_minor": null,
+            "remaining_quantity": null,
+            "run_id": "economic-trial",
+            "trades": [
+              {
+                "executed_at": 1,
+                "instrument_id": "F08",
+                "order_id": "buy-f08",
+                "price_ticks": 1231,
+                "quantity": 7,
+                "side": "buy",
+                "trade_id": "F08-1"
+              }
+            ]
+          },
+          "remaining_quantity": 0
+        },
+        "status": 200
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "4c0fd04b0eaad49aff26265c89c65b1929f6327565dc700f4262a87d51d2bc7b",
+      "request": {
+        "action": {
+          "action_id": "entry-f08",
+          "expected_revision": 104,
+          "expected_tick": 1,
+          "kind": "submit",
+          "limit_ticks": 1231,
+          "order_id": "buy-f08",
+          "quantity": 8,
+          "side": "buy",
+          "symbol": "F08"
+        },
+        "role": "entrant",
+        "verb": "action"
+      },
+      "selected_response": {
+        "response": {
+          "error": "action id already committed with different payload"
+        },
+        "status": 409
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "e3672e8ad5de8af0acd6d1be2b0e2d5103095485391817b84a0a033b57af6de8",
+      "request": {
+        "action": {
+          "action_id": "bad-op",
+          "expected_revision": 105,
+          "expected_tick": 1,
+          "kind": "hold"
+        },
+        "role": "operator",
+        "verb": "action"
+      },
+      "selected_response": {
+        "response": {
+          "error": "forbidden"
+        },
+        "status": 403
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "62a8210bb336a7f768ef6015b64c7cdfe1561ebc8c91958374e8a25a59c02f8d",
+      "request": {
+        "action": {
+          "action_id": "stale-hold",
+          "expected_revision": 104,
+          "expected_tick": 1,
+          "kind": "hold"
+        },
+        "role": "entrant",
+        "verb": "action"
+      },
+      "selected_response": {
+        "response": {
+          "error": "stale tick/revision"
+        },
+        "status": 409
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "2e64686308b83d250d83f0e2d2c0907d96664e3e56b064808e9199f508d27576",
+      "request": {
+        "role": "entrant",
+        "verb": "participant-state"
+      },
+      "selected_response": {
+        "F08_position": {
+          "available_quantity": 7,
+          "instrument_id": "F08",
+          "quantity": 7,
+          "reserved_quantity": 0
+        },
+        "F08_quote": {
+          "best_ask": [
+            1232,
+            11828
+          ],
+          "best_bid": [
+            1231,
+            2
+          ],
+          "cumulative_turnover_minor": 12310,
+          "cumulative_volume": 10,
+          "halt_reason": null,
+          "high_price_ticks": 1231,
+          "instrument_id": "F08",
+          "last_price_ticks": 1231,
+          "last_trade_tick": 2,
+          "low_price_ticks": 1230,
+          "name": "F08",
+          "open_price_ticks": 1230,
+          "revision": 288,
+          "trading_halted": false
+        },
+        "available_cash_minor": 99991379,
+        "cash_minor": 99991379,
+        "explicit_hold": false,
+        "instrument_fields": [
+          "best_ask",
+          "best_bid",
+          "cumulative_turnover_minor",
+          "cumulative_volume",
+          "halt_reason",
+          "high_price_ticks",
+          "instrument_id",
+          "last_price_ticks",
+          "last_trade_tick",
+          "low_price_ticks",
+          "name",
+          "open_price_ticks",
+          "revision",
+          "trading_halted"
+        ],
+        "news": [],
+        "own_orders": [],
+        "public_window_fields": [
+          "day",
+          "disclosures",
+          "index_levels",
+          "macro_demand_bps",
+          "news",
+          "reference_ticks",
+          "window"
+        ],
+        "recent_receipts": [
+          {
+            "action_id": "entry-f08",
+            "kind": "submit",
+            "receipt": {
+              "accepted": true,
+              "accepted_tick": 1,
+              "action_id": "entry-f08",
+              "action_type": "submit_order",
+              "cancelled_order_id": null,
+              "error_code": null,
+              "error_message": null,
+              "market_revision": 105,
+              "participant_id": "entrant",
+              "released_cash_minor": null,
+              "remaining_quantity": null,
+              "run_id": "economic-trial",
+              "trades": [
+                {
+                  "executed_at": 1,
+                  "instrument_id": "F08",
+                  "order_id": "buy-f08",
+                  "price_ticks": 1231,
+                  "quantity": 7,
+                  "side": "buy",
+                  "trade_id": "F08-1"
+                }
+              ]
+            },
+            "remaining_quantity": 0
+          }
+        ],
+        "reserved_cash_minor": 0,
+        "revision": 288,
+        "status": 200,
+        "tick": 2
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "3851d57fad5ef22401a2d814ea0f6ff66a4e548f5cc488e80c50d8403ef01eb6",
+      "request": {
+        "action": {
+          "action_id": "rest-f08",
+          "expected_revision": 288,
+          "expected_tick": 2,
+          "kind": "submit",
+          "limit_ticks": 1230,
+          "order_id": "rest-f08-order",
+          "quantity": 11,
+          "side": "buy",
+          "symbol": "F08"
+        },
+        "role": "entrant",
+        "verb": "action"
+      },
+      "selected_response": {
+        "response": {
+          "action_id": "rest-f08",
+          "kind": "submit",
+          "receipt": {
+            "accepted": true,
+            "accepted_tick": 2,
+            "action_id": "rest-f08",
+            "action_type": "submit_order",
+            "cancelled_order_id": null,
+            "error_code": null,
+            "error_message": null,
+            "market_revision": 289,
+            "participant_id": "entrant",
+            "released_cash_minor": null,
+            "remaining_quantity": null,
+            "run_id": "economic-trial",
+            "trades": []
+          },
+          "remaining_quantity": 11
+        },
+        "status": 200
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "bafd99689dacfa8ca3b7d8ec305b216be020799b3c70a170db132a9777e760cc",
+      "request": {
+        "event": {
+          "audience": "public",
+          "event_id": "director-demand",
+          "expected_revision": 289,
+          "expected_tick": 2,
+          "headline": "Unconfirmed public report: materials demand may increase.",
+          "industry": "materials",
+          "kind": "rumor",
+          "release_tick": 4,
+          "signal_bps": 1200
+        },
+        "role": "operator",
+        "verb": "event"
+      },
+      "selected_response": {
+        "response": {
+          "error": "stale market boundary"
+        },
+        "status": 409
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "668d9b350dc1d6253bc19e573abe51b20fc153d97f2c465c94154e7ad892691f",
+      "request": {
+        "action": {
+          "action_id": "hold-2",
+          "expected_revision": 289,
+          "expected_tick": 2,
+          "kind": "hold"
+        },
+        "role": "entrant",
+        "verb": "action"
+      },
+      "selected_response": {
+        "response": {
+          "error": "stale tick/revision"
+        },
+        "status": 409
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "c6720a86e6d4f526e4de90c559671609dd7bfd586397c282c63a98c1208c61ff",
+      "request": {
+        "role": "entrant",
+        "verb": "participant-state"
+      },
+      "selected_response": {
+        "F08_position": {
+          "available_quantity": 14,
+          "instrument_id": "F08",
+          "quantity": 14,
+          "reserved_quantity": 0
+        },
+        "F08_quote": {
+          "best_ask": [
+            1232,
+            11828
+          ],
+          "best_bid": [
+            1230,
+            4
+          ],
+          "cumulative_turnover_minor": 20920,
+          "cumulative_volume": 17,
+          "halt_reason": null,
+          "high_price_ticks": 1231,
+          "instrument_id": "F08",
+          "last_price_ticks": 1230,
+          "last_trade_tick": 3,
+          "low_price_ticks": 1230,
+          "name": "F08",
+          "open_price_ticks": 1230,
+          "revision": 475,
+          "trading_halted": false
+        },
+        "available_cash_minor": 99977843,
+        "cash_minor": 99982766,
+        "explicit_hold": false,
+        "instrument_fields": [
+          "best_ask",
+          "best_bid",
+          "cumulative_turnover_minor",
+          "cumulative_volume",
+          "halt_reason",
+          "high_price_ticks",
+          "instrument_id",
+          "last_price_ticks",
+          "last_trade_tick",
+          "low_price_ticks",
+          "name",
+          "open_price_ticks",
+          "revision",
+          "trading_halted"
+        ],
+        "news": [
+          {
+            "corrects_event_id": null,
+            "event_id": "director-materials-supply",
+            "headline": "Unconfirmed report: material suppliers may face production disruption.",
+            "industry": "materials",
+            "release_tick": 3,
+            "signal_bps": -1800,
+            "unverified": true
+          }
+        ],
+        "own_orders": [
+          {
+            "current_tick": 3,
+            "instrument_id": "F08",
+            "limit_price_ticks": 1230,
+            "market_revision": 475,
+            "order_id": "rest-f08-order",
+            "remaining_quantity": 4,
+            "reserved_cash_minor": 4923,
+            "side": "buy"
+          }
+        ],
+        "public_window_fields": [
+          "day",
+          "disclosures",
+          "index_levels",
+          "macro_demand_bps",
+          "news",
+          "reference_ticks",
+          "window"
+        ],
+        "recent_receipts": [
+          {
+            "action_id": "entry-f08",
+            "kind": "submit",
+            "receipt": {
+              "accepted": true,
+              "accepted_tick": 1,
+              "action_id": "entry-f08",
+              "action_type": "submit_order",
+              "cancelled_order_id": null,
+              "error_code": null,
+              "error_message": null,
+              "market_revision": 105,
+              "participant_id": "entrant",
+              "released_cash_minor": null,
+              "remaining_quantity": null,
+              "run_id": "economic-trial",
+              "trades": [
+                {
+                  "executed_at": 1,
+                  "instrument_id": "F08",
+                  "order_id": "buy-f08",
+                  "price_ticks": 1231,
+                  "quantity": 7,
+                  "side": "buy",
+                  "trade_id": "F08-1"
+                }
+              ]
+            },
+            "remaining_quantity": 0
+          },
+          {
+            "action_id": "rest-f08",
+            "kind": "submit",
+            "receipt": {
+              "accepted": true,
+              "accepted_tick": 2,
+              "action_id": "rest-f08",
+              "action_type": "submit_order",
+              "cancelled_order_id": null,
+              "error_code": null,
+              "error_message": null,
+              "market_revision": 289,
+              "participant_id": "entrant",
+              "released_cash_minor": null,
+              "remaining_quantity": null,
+              "run_id": "economic-trial",
+              "trades": []
+            },
+            "remaining_quantity": 11
+          }
+        ],
+        "reserved_cash_minor": 4923,
+        "revision": 475,
+        "status": 200,
+        "tick": 3
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "4ca31766a05f3622a095095a3c0b844278b7cd2212c9b2a030df6d4545709715",
+      "request": {
+        "role": "none",
+        "verb": "public"
+      },
+      "selected_response": {
+        "F08_quote": {
+          "best_ask": [
+            1232,
+            11828
+          ],
+          "best_bid": [
+            1230,
+            4
+          ],
+          "cumulative_turnover_minor": 20920,
+          "cumulative_volume": 17,
+          "halt_reason": null,
+          "high_price_ticks": 1231,
+          "instrument_id": "F08",
+          "last_price_ticks": 1230,
+          "last_trade_tick": 3,
+          "low_price_ticks": 1230,
+          "name": "F08",
+          "open_price_ticks": 1230,
+          "revision": 475,
+          "trading_halted": false
+        },
+        "news": [],
+        "response_fields": [
+          "instruments",
+          "news",
+          "public_window",
+          "revision",
+          "tick"
+        ],
+        "revision": 475,
+        "status": 200,
+        "tick": 3
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "4d27a2edf3467b9e8dafcb890d3f08ce9449bc2f9942bdc9b37a807bb4529c17",
+      "request": {
+        "event": {
+          "audience": "entrant:entrant",
+          "corrects_event_id": "director-materials-supply",
+          "event_id": "director-supply-correction",
+          "expected_revision": 475,
+          "expected_tick": 3,
+          "industry": "materials",
+          "kind": "correction",
+          "release_tick": 5
+        },
+        "role": "operator",
+        "verb": "event"
+      },
+      "selected_response": {
+        "response": {
+          "event_id": "director-supply-correction",
+          "release_tick": 5,
+          "status": "scheduled"
+        },
+        "status": 201
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "8b9d0b0106909960e74b73916a4dc753d70b34a1bd34a7ce239e0a8384e62b1f",
+      "request": {
+        "action": {
+          "action_id": "cancel-rest",
+          "expected_revision": 475,
+          "expected_tick": 3,
+          "kind": "cancel",
+          "order_id": "rest-f08-order"
+        },
+        "role": "entrant",
+        "verb": "action"
+      },
+      "selected_response": {
+        "response": {
+          "action_id": "cancel-rest",
+          "kind": "cancel",
+          "receipt": {
+            "accepted": true,
+            "accepted_tick": 3,
+            "action_id": "cancel-rest",
+            "action_type": "cancel_order",
+            "cancelled_order_id": "rest-f08-order",
+            "error_code": null,
+            "error_message": null,
+            "market_revision": 476,
+            "participant_id": "entrant",
+            "released_cash_minor": 4923,
+            "remaining_quantity": 4,
+            "run_id": "economic-trial",
+            "trades": []
+          }
+        },
+        "status": 200
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "af060cab998980a6a9a9a4ed26f4da1c0b4710a03e500a24c6d05c49bd444e28",
+      "request": {
+        "action": {
+          "action_id": "hold-3",
+          "expected_revision": 476,
+          "expected_tick": 3,
+          "kind": "hold"
+        },
+        "role": "entrant",
+        "verb": "action"
+      },
+      "selected_response": {
+        "response": {
+          "error": "stale tick/revision"
+        },
+        "status": 409
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "bc71914f07f31681f478d1f4f29334ea2279de4d4ceec45b837a2c852d994fc3",
+      "request": {
+        "role": "entrant",
+        "verb": "participant-state"
+      },
+      "selected_response": {
+        "F08_position": {
+          "available_quantity": 14,
+          "instrument_id": "F08",
+          "quantity": 14,
+          "reserved_quantity": 0
+        },
+        "F08_quote": {
+          "best_ask": [
+            1232,
+            11826
+          ],
+          "best_bid": [
+            1231,
+            1
+          ],
+          "cumulative_turnover_minor": 29534,
+          "cumulative_volume": 24,
+          "halt_reason": null,
+          "high_price_ticks": 1232,
+          "instrument_id": "F08",
+          "last_price_ticks": 1232,
+          "last_trade_tick": 4,
+          "low_price_ticks": 1230,
+          "name": "F08",
+          "open_price_ticks": 1230,
+          "revision": 658,
+          "trading_halted": false
+        },
+        "available_cash_minor": 99982766,
+        "cash_minor": 99982766,
+        "explicit_hold": false,
+        "instrument_fields": [
+          "best_ask",
+          "best_bid",
+          "cumulative_turnover_minor",
+          "cumulative_volume",
+          "halt_reason",
+          "high_price_ticks",
+          "instrument_id",
+          "last_price_ticks",
+          "last_trade_tick",
+          "low_price_ticks",
+          "name",
+          "open_price_ticks",
+          "revision",
+          "trading_halted"
+        ],
+        "news": [
+          {
+            "corrects_event_id": null,
+            "event_id": "director-materials-supply",
+            "headline": "Unconfirmed report: material suppliers may face production disruption.",
+            "industry": "materials",
+            "release_tick": 3,
+            "signal_bps": -1800,
+            "unverified": true
+          }
+        ],
+        "own_orders": [],
+        "public_window_fields": [
+          "day",
+          "disclosures",
+          "index_levels",
+          "macro_demand_bps",
+          "news",
+          "reference_ticks",
+          "window"
+        ],
+        "recent_receipts": [
+          {
+            "action_id": "entry-f08",
+            "kind": "submit",
+            "receipt": {
+              "accepted": true,
+              "accepted_tick": 1,
+              "action_id": "entry-f08",
+              "action_type": "submit_order",
+              "cancelled_order_id": null,
+              "error_code": null,
+              "error_message": null,
+              "market_revision": 105,
+              "participant_id": "entrant",
+              "released_cash_minor": null,
+              "remaining_quantity": null,
+              "run_id": "economic-trial",
+              "trades": [
+                {
+                  "executed_at": 1,
+                  "instrument_id": "F08",
+                  "order_id": "buy-f08",
+                  "price_ticks": 1231,
+                  "quantity": 7,
+                  "side": "buy",
+                  "trade_id": "F08-1"
+                }
+              ]
+            },
+            "remaining_quantity": 0
+          },
+          {
+            "action_id": "rest-f08",
+            "kind": "submit",
+            "receipt": {
+              "accepted": true,
+              "accepted_tick": 2,
+              "action_id": "rest-f08",
+              "action_type": "submit_order",
+              "cancelled_order_id": null,
+              "error_code": null,
+              "error_message": null,
+              "market_revision": 289,
+              "participant_id": "entrant",
+              "released_cash_minor": null,
+              "remaining_quantity": null,
+              "run_id": "economic-trial",
+              "trades": []
+            },
+            "remaining_quantity": 11
+          },
+          {
+            "action_id": "cancel-rest",
+            "kind": "cancel",
+            "receipt": {
+              "accepted": true,
+              "accepted_tick": 3,
+              "action_id": "cancel-rest",
+              "action_type": "cancel_order",
+              "cancelled_order_id": "rest-f08-order",
+              "error_code": null,
+              "error_message": null,
+              "market_revision": 476,
+              "participant_id": "entrant",
+              "released_cash_minor": 4923,
+              "remaining_quantity": 4,
+              "run_id": "economic-trial",
+              "trades": []
+            }
+          }
+        ],
+        "reserved_cash_minor": 0,
+        "revision": 658,
+        "status": 200,
+        "tick": 4
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "43b50608540f194f57587b971cc2b141c1b00e4281207b241f221cc90f231177",
+      "request": {
+        "event": {
+          "audience": "public",
+          "event_id": "director-demand-2",
+          "expected_revision": 658,
+          "expected_tick": 4,
+          "headline": "Unconfirmed public report: materials demand may increase.",
+          "industry": "materials",
+          "kind": "rumor",
+          "release_tick": 6,
+          "signal_bps": 1200
+        },
+        "role": "operator",
+        "verb": "event"
+      },
+      "selected_response": {
+        "response": {
+          "event_id": "director-demand-2",
+          "release_tick": 6,
+          "status": "scheduled"
+        },
+        "status": 201
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "e1c536f2b7e10006548478f77ebbd4d67ffbb9706af1c1f0f586e1e7bb3bbe6f",
+      "request": {
+        "action": {
+          "action_id": "hold-4",
+          "expected_revision": 658,
+          "expected_tick": 4,
+          "kind": "hold"
+        },
+        "role": "entrant",
+        "verb": "action"
+      },
+      "selected_response": {
+        "response": {
+          "accepted": true,
+          "action_id": "hold-4",
+          "kind": "hold",
+          "revision": 658,
+          "tick": 4
+        },
+        "status": 200
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "3e6bec07d5f98421b7b302122a6de74b8fd180896634afa3b783e06c0dd52139",
+      "request": {
+        "role": "entrant",
+        "verb": "participant-state"
+      },
+      "selected_response": {
+        "F08_position": {
+          "available_quantity": 14,
+          "instrument_id": "F08",
+          "quantity": 14,
+          "reserved_quantity": 0
+        },
+        "F08_quote": {
+          "best_ask": [
+            1232,
+            11824
+          ],
+          "best_bid": [
+            1230,
+            11828
+          ],
+          "cumulative_turnover_minor": 35692,
+          "cumulative_volume": 29,
+          "halt_reason": null,
+          "high_price_ticks": 1232,
+          "instrument_id": "F08",
+          "last_price_ticks": 1230,
+          "last_trade_tick": 5,
+          "low_price_ticks": 1230,
+          "name": "F08",
+          "open_price_ticks": 1230,
+          "revision": 845,
+          "trading_halted": false
+        },
+        "available_cash_minor": 99982766,
+        "cash_minor": 99982766,
+        "explicit_hold": false,
+        "instrument_fields": [
+          "best_ask",
+          "best_bid",
+          "cumulative_turnover_minor",
+          "cumulative_volume",
+          "halt_reason",
+          "high_price_ticks",
+          "instrument_id",
+          "last_price_ticks",
+          "last_trade_tick",
+          "low_price_ticks",
+          "name",
+          "open_price_ticks",
+          "revision",
+          "trading_halted"
+        ],
+        "news": [
+          {
+            "corrects_event_id": null,
+            "event_id": "director-materials-supply",
+            "headline": "Unconfirmed report: material suppliers may face production disruption.",
+            "industry": "materials",
+            "release_tick": 3,
+            "signal_bps": -1800,
+            "unverified": true
+          },
+          {
+            "corrects_event_id": "director-materials-supply",
+            "event_id": "director-supply-correction",
+            "headline": "Retract unverified claim director-materials-supply.",
+            "industry": "materials",
+            "release_tick": 5,
+            "signal_bps": 0,
+            "unverified": false
+          }
+        ],
+        "own_orders": [],
+        "public_window_fields": [
+          "day",
+          "disclosures",
+          "index_levels",
+          "macro_demand_bps",
+          "news",
+          "reference_ticks",
+          "window"
+        ],
+        "recent_receipts": [
+          {
+            "action_id": "entry-f08",
+            "kind": "submit",
+            "receipt": {
+              "accepted": true,
+              "accepted_tick": 1,
+              "action_id": "entry-f08",
+              "action_type": "submit_order",
+              "cancelled_order_id": null,
+              "error_code": null,
+              "error_message": null,
+              "market_revision": 105,
+              "participant_id": "entrant",
+              "released_cash_minor": null,
+              "remaining_quantity": null,
+              "run_id": "economic-trial",
+              "trades": [
+                {
+                  "executed_at": 1,
+                  "instrument_id": "F08",
+                  "order_id": "buy-f08",
+                  "price_ticks": 1231,
+                  "quantity": 7,
+                  "side": "buy",
+                  "trade_id": "F08-1"
+                }
+              ]
+            },
+            "remaining_quantity": 0
+          },
+          {
+            "action_id": "rest-f08",
+            "kind": "submit",
+            "receipt": {
+              "accepted": true,
+              "accepted_tick": 2,
+              "action_id": "rest-f08",
+              "action_type": "submit_order",
+              "cancelled_order_id": null,
+              "error_code": null,
+              "error_message": null,
+              "market_revision": 289,
+              "participant_id": "entrant",
+              "released_cash_minor": null,
+              "remaining_quantity": null,
+              "run_id": "economic-trial",
+              "trades": []
+            },
+            "remaining_quantity": 11
+          },
+          {
+            "action_id": "cancel-rest",
+            "kind": "cancel",
+            "receipt": {
+              "accepted": true,
+              "accepted_tick": 3,
+              "action_id": "cancel-rest",
+              "action_type": "cancel_order",
+              "cancelled_order_id": "rest-f08-order",
+              "error_code": null,
+              "error_message": null,
+              "market_revision": 476,
+              "participant_id": "entrant",
+              "released_cash_minor": 4923,
+              "remaining_quantity": 4,
+              "run_id": "economic-trial",
+              "trades": []
+            }
+          },
+          {
+            "accepted": true,
+            "action_id": "hold-4",
+            "kind": "hold",
+            "revision": 658,
+            "tick": 4
+          }
+        ],
+        "reserved_cash_minor": 0,
+        "revision": 845,
+        "status": 200,
+        "tick": 5
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "7b42690e875a7479139fa930910be818eb33427f5efe5118a3269166d8e21e20",
+      "request": {
+        "role": "none",
+        "verb": "public"
+      },
+      "selected_response": {
+        "F08_quote": {
+          "best_ask": [
+            1232,
+            11824
+          ],
+          "best_bid": [
+            1230,
+            11828
+          ],
+          "cumulative_turnover_minor": 35692,
+          "cumulative_volume": 29,
+          "halt_reason": null,
+          "high_price_ticks": 1232,
+          "instrument_id": "F08",
+          "last_price_ticks": 1230,
+          "last_trade_tick": 5,
+          "low_price_ticks": 1230,
+          "name": "F08",
+          "open_price_ticks": 1230,
+          "revision": 845,
+          "trading_halted": false
+        },
+        "news": [],
+        "response_fields": [
+          "instruments",
+          "news",
+          "public_window",
+          "revision",
+          "tick"
+        ],
+        "revision": 845,
+        "status": 200,
+        "tick": 5
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "0f643b2d6ab6d3201f9719cd228c61dd517f50fc081dfa738bbc2071696797db",
+      "request": {
+        "action": {
+          "action_id": "reduce-f08",
+          "expected_revision": 845,
+          "expected_tick": 5,
+          "kind": "submit",
+          "limit_ticks": 1230,
+          "order_id": "sell-half-f08",
+          "quantity": 7,
+          "side": "sell",
+          "symbol": "F08"
+        },
+        "role": "entrant",
+        "verb": "action"
+      },
+      "selected_response": {
+        "response": {
+          "error": "stale tick/revision"
+        },
+        "status": 409
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "080bdf10f71c91a71b849efa43bb0f62fe1b44d1adec02178a4c8cd8d5ddf006",
+      "request": {
+        "role": "entrant",
+        "verb": "participant-state"
+      },
+      "selected_response": {
+        "F08_position": {
+          "available_quantity": 14,
+          "instrument_id": "F08",
+          "quantity": 14,
+          "reserved_quantity": 0
+        },
+        "F08_quote": {
+          "best_ask": [
+            1232,
+            11828
+          ],
+          "best_bid": [
+            1230,
+            11829
+          ],
+          "cumulative_turnover_minor": 35692,
+          "cumulative_volume": 29,
+          "halt_reason": null,
+          "high_price_ticks": 1232,
+          "instrument_id": "F08",
+          "last_price_ticks": 1230,
+          "last_trade_tick": 5,
+          "low_price_ticks": 1230,
+          "name": "F08",
+          "open_price_ticks": 1230,
+          "revision": 1047,
+          "trading_halted": false
+        },
+        "available_cash_minor": 99982766,
+        "cash_minor": 99982766,
+        "explicit_hold": false,
+        "instrument_fields": [
+          "best_ask",
+          "best_bid",
+          "cumulative_turnover_minor",
+          "cumulative_volume",
+          "halt_reason",
+          "high_price_ticks",
+          "instrument_id",
+          "last_price_ticks",
+          "last_trade_tick",
+          "low_price_ticks",
+          "name",
+          "open_price_ticks",
+          "revision",
+          "trading_halted"
+        ],
+        "news": [
+          {
+            "corrects_event_id": null,
+            "event_id": "director-materials-supply",
+            "headline": "Unconfirmed report: material suppliers may face production disruption.",
+            "industry": "materials",
+            "release_tick": 3,
+            "signal_bps": -1800,
+            "unverified": true
+          },
+          {
+            "corrects_event_id": "director-materials-supply",
+            "event_id": "director-supply-correction",
+            "headline": "Retract unverified claim director-materials-supply.",
+            "industry": "materials",
+            "release_tick": 5,
+            "signal_bps": 0,
+            "unverified": false
+          },
+          {
+            "corrects_event_id": null,
+            "event_id": "director-demand-2",
+            "headline": "Unconfirmed public report: materials demand may increase.",
+            "industry": "materials",
+            "release_tick": 6,
+            "signal_bps": 1200,
+            "unverified": true
+          }
+        ],
+        "own_orders": [],
+        "public_window_fields": [
+          "day",
+          "disclosures",
+          "index_levels",
+          "macro_demand_bps",
+          "news",
+          "reference_ticks",
+          "window"
+        ],
+        "recent_receipts": [
+          {
+            "action_id": "entry-f08",
+            "kind": "submit",
+            "receipt": {
+              "accepted": true,
+              "accepted_tick": 1,
+              "action_id": "entry-f08",
+              "action_type": "submit_order",
+              "cancelled_order_id": null,
+              "error_code": null,
+              "error_message": null,
+              "market_revision": 105,
+              "participant_id": "entrant",
+              "released_cash_minor": null,
+              "remaining_quantity": null,
+              "run_id": "economic-trial",
+              "trades": [
+                {
+                  "executed_at": 1,
+                  "instrument_id": "F08",
+                  "order_id": "buy-f08",
+                  "price_ticks": 1231,
+                  "quantity": 7,
+                  "side": "buy",
+                  "trade_id": "F08-1"
+                }
+              ]
+            },
+            "remaining_quantity": 0
+          },
+          {
+            "action_id": "rest-f08",
+            "kind": "submit",
+            "receipt": {
+              "accepted": true,
+              "accepted_tick": 2,
+              "action_id": "rest-f08",
+              "action_type": "submit_order",
+              "cancelled_order_id": null,
+              "error_code": null,
+              "error_message": null,
+              "market_revision": 289,
+              "participant_id": "entrant",
+              "released_cash_minor": null,
+              "remaining_quantity": null,
+              "run_id": "economic-trial",
+              "trades": []
+            },
+            "remaining_quantity": 11
+          },
+          {
+            "action_id": "cancel-rest",
+            "kind": "cancel",
+            "receipt": {
+              "accepted": true,
+              "accepted_tick": 3,
+              "action_id": "cancel-rest",
+              "action_type": "cancel_order",
+              "cancelled_order_id": "rest-f08-order",
+              "error_code": null,
+              "error_message": null,
+              "market_revision": 476,
+              "participant_id": "entrant",
+              "released_cash_minor": 4923,
+              "remaining_quantity": 4,
+              "run_id": "economic-trial",
+              "trades": []
+            }
+          },
+          {
+            "accepted": true,
+            "action_id": "hold-4",
+            "kind": "hold",
+            "revision": 658,
+            "tick": 4
+          }
+        ],
+        "reserved_cash_minor": 0,
+        "revision": 1047,
+        "status": 200,
+        "tick": 6
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "a706d8cfb3df5cabdbfae79ab1c93f9fe8c8cd7b807c88fa84feee2169a74783",
+      "request": {
+        "role": "none",
+        "verb": "public"
+      },
+      "selected_response": {
+        "F08_quote": {
+          "best_ask": [
+            1232,
+            11828
+          ],
+          "best_bid": [
+            1230,
+            11829
+          ],
+          "cumulative_turnover_minor": 35692,
+          "cumulative_volume": 29,
+          "halt_reason": null,
+          "high_price_ticks": 1232,
+          "instrument_id": "F08",
+          "last_price_ticks": 1230,
+          "last_trade_tick": 5,
+          "low_price_ticks": 1230,
+          "name": "F08",
+          "open_price_ticks": 1230,
+          "revision": 1047,
+          "trading_halted": false
+        },
+        "news": [
+          {
+            "corrects_event_id": null,
+            "event_id": "director-demand-2",
+            "headline": "Unconfirmed public report: materials demand may increase.",
+            "industry": "materials",
+            "release_tick": 6,
+            "signal_bps": 1200,
+            "unverified": true
+          }
+        ],
+        "response_fields": [
+          "instruments",
+          "news",
+          "public_window",
+          "revision",
+          "tick"
+        ],
+        "revision": 1047,
+        "status": 200,
+        "tick": 6
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "6191947b4255dda596e3fe0573db052a6a1a4f438e7744a85b3315c2a840f671",
+      "request": {
+        "action": {
+          "action_id": "reduce-f08-6",
+          "expected_revision": 1047,
+          "expected_tick": 6,
+          "kind": "submit",
+          "limit_ticks": 1230,
+          "order_id": "sell-half-f08-6",
+          "quantity": 7,
+          "side": "sell",
+          "symbol": "F08"
+        },
+        "role": "entrant",
+        "verb": "action"
+      },
+      "selected_response": {
+        "response": {
+          "action_id": "reduce-f08-6",
+          "kind": "submit",
+          "receipt": {
+            "accepted": true,
+            "accepted_tick": 6,
+            "action_id": "reduce-f08-6",
+            "action_type": "submit_order",
+            "cancelled_order_id": null,
+            "error_code": null,
+            "error_message": null,
+            "market_revision": 1048,
+            "participant_id": "entrant",
+            "released_cash_minor": null,
+            "remaining_quantity": null,
+            "run_id": "economic-trial",
+            "trades": [
+              {
+                "executed_at": 6,
+                "instrument_id": "F08",
+                "order_id": "sell-half-f08-6",
+                "price_ticks": 1230,
+                "quantity": 7,
+                "side": "sell",
+                "trade_id": "F08-12"
+              }
+            ]
+          },
+          "remaining_quantity": 0
+        },
+        "status": 200
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "3efdf68f0dca5a116eb90fb482ac1df0476b12bbbb2046ab9a1e292e104c3597",
+      "request": {
+        "event": {
+          "audience": "public",
+          "corrects_event_id": "director-demand-2",
+          "event_id": "director-demand-correction",
+          "expected_revision": 1048,
+          "expected_tick": 6,
+          "industry": "materials",
+          "kind": "correction",
+          "release_tick": 8
+        },
+        "role": "operator",
+        "verb": "event"
+      },
+      "selected_response": {
+        "response": {
+          "event_id": "director-demand-correction",
+          "release_tick": 8,
+          "status": "scheduled"
+        },
+        "status": 201
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "89ff31bdf367dbb0a1d8da9bb52ae902df1feb02c025942f00781693107a2235",
+      "request": {
+        "action": {
+          "action_id": "hold-6",
+          "expected_revision": 1048,
+          "expected_tick": 6,
+          "kind": "hold"
+        },
+        "role": "entrant",
+        "verb": "action"
+      },
+      "selected_response": {
+        "response": {
+          "accepted": true,
+          "action_id": "hold-6",
+          "kind": "hold",
+          "revision": 1048,
+          "tick": 6
+        },
+        "status": 200
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "4bb22d0320a570213d666d8a73324d5ea240a58ae6dfc370d00884ab62acc056",
+      "request": {
+        "role": "entrant",
+        "verb": "participant-state"
+      },
+      "selected_response": {
+        "F08_position": {
+          "available_quantity": 7,
+          "instrument_id": "F08",
+          "quantity": 7,
+          "reserved_quantity": 0
+        },
+        "F08_quote": {
+          "best_ask": [
+            1232,
+            11826
+          ],
+          "best_bid": [
+            1231,
+            1
+          ],
+          "cumulative_turnover_minor": 52916,
+          "cumulative_volume": 43,
+          "halt_reason": null,
+          "high_price_ticks": 1232,
+          "instrument_id": "F08",
+          "last_price_ticks": 1232,
+          "last_trade_tick": 7,
+          "low_price_ticks": 1230,
+          "name": "F08",
+          "open_price_ticks": 1230,
+          "revision": 1250,
+          "trading_halted": false
+        },
+        "available_cash_minor": 99991372,
+        "cash_minor": 99991372,
+        "explicit_hold": false,
+        "instrument_fields": [
+          "best_ask",
+          "best_bid",
+          "cumulative_turnover_minor",
+          "cumulative_volume",
+          "halt_reason",
+          "high_price_ticks",
+          "instrument_id",
+          "last_price_ticks",
+          "last_trade_tick",
+          "low_price_ticks",
+          "name",
+          "open_price_ticks",
+          "revision",
+          "trading_halted"
+        ],
+        "news": [
+          {
+            "corrects_event_id": null,
+            "event_id": "director-materials-supply",
+            "headline": "Unconfirmed report: material suppliers may face production disruption.",
+            "industry": "materials",
+            "release_tick": 3,
+            "signal_bps": -1800,
+            "unverified": true
+          },
+          {
+            "corrects_event_id": "director-materials-supply",
+            "event_id": "director-supply-correction",
+            "headline": "Retract unverified claim director-materials-supply.",
+            "industry": "materials",
+            "release_tick": 5,
+            "signal_bps": 0,
+            "unverified": false
+          },
+          {
+            "corrects_event_id": null,
+            "event_id": "director-demand-2",
+            "headline": "Unconfirmed public report: materials demand may increase.",
+            "industry": "materials",
+            "release_tick": 6,
+            "signal_bps": 1200,
+            "unverified": true
+          }
+        ],
+        "own_orders": [],
+        "public_window_fields": [
+          "day",
+          "disclosures",
+          "index_levels",
+          "macro_demand_bps",
+          "news",
+          "reference_ticks",
+          "window"
+        ],
+        "recent_receipts": [
+          {
+            "action_id": "entry-f08",
+            "kind": "submit",
+            "receipt": {
+              "accepted": true,
+              "accepted_tick": 1,
+              "action_id": "entry-f08",
+              "action_type": "submit_order",
+              "cancelled_order_id": null,
+              "error_code": null,
+              "error_message": null,
+              "market_revision": 105,
+              "participant_id": "entrant",
+              "released_cash_minor": null,
+              "remaining_quantity": null,
+              "run_id": "economic-trial",
+              "trades": [
+                {
+                  "executed_at": 1,
+                  "instrument_id": "F08",
+                  "order_id": "buy-f08",
+                  "price_ticks": 1231,
+                  "quantity": 7,
+                  "side": "buy",
+                  "trade_id": "F08-1"
+                }
+              ]
+            },
+            "remaining_quantity": 0
+          },
+          {
+            "action_id": "rest-f08",
+            "kind": "submit",
+            "receipt": {
+              "accepted": true,
+              "accepted_tick": 2,
+              "action_id": "rest-f08",
+              "action_type": "submit_order",
+              "cancelled_order_id": null,
+              "error_code": null,
+              "error_message": null,
+              "market_revision": 289,
+              "participant_id": "entrant",
+              "released_cash_minor": null,
+              "remaining_quantity": null,
+              "run_id": "economic-trial",
+              "trades": []
+            },
+            "remaining_quantity": 11
+          },
+          {
+            "action_id": "cancel-rest",
+            "kind": "cancel",
+            "receipt": {
+              "accepted": true,
+              "accepted_tick": 3,
+              "action_id": "cancel-rest",
+              "action_type": "cancel_order",
+              "cancelled_order_id": "rest-f08-order",
+              "error_code": null,
+              "error_message": null,
+              "market_revision": 476,
+              "participant_id": "entrant",
+              "released_cash_minor": 4923,
+              "remaining_quantity": 4,
+              "run_id": "economic-trial",
+              "trades": []
+            }
+          },
+          {
+            "accepted": true,
+            "action_id": "hold-4",
+            "kind": "hold",
+            "revision": 658,
+            "tick": 4
+          },
+          {
+            "action_id": "reduce-f08-6",
+            "kind": "submit",
+            "receipt": {
+              "accepted": true,
+              "accepted_tick": 6,
+              "action_id": "reduce-f08-6",
+              "action_type": "submit_order",
+              "cancelled_order_id": null,
+              "error_code": null,
+              "error_message": null,
+              "market_revision": 1048,
+              "participant_id": "entrant",
+              "released_cash_minor": null,
+              "remaining_quantity": null,
+              "run_id": "economic-trial",
+              "trades": [
+                {
+                  "executed_at": 6,
+                  "instrument_id": "F08",
+                  "order_id": "sell-half-f08-6",
+                  "price_ticks": 1230,
+                  "quantity": 7,
+                  "side": "sell",
+                  "trade_id": "F08-12"
+                }
+              ]
+            },
+            "remaining_quantity": 0
+          },
+          {
+            "accepted": true,
+            "action_id": "hold-6",
+            "kind": "hold",
+            "revision": 1048,
+            "tick": 6
+          }
+        ],
+        "reserved_cash_minor": 0,
+        "revision": 1250,
+        "status": 200,
+        "tick": 7
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "1b56b1c0709567f69accf179852aa7f274bc4929a0d36baa9d5aec3a6a7afa3a",
+      "request": {
+        "action": {
+          "action_id": "hold-7",
+          "expected_revision": 1250,
+          "expected_tick": 7,
+          "kind": "hold"
+        },
+        "role": "entrant",
+        "verb": "action"
+      },
+      "selected_response": {
+        "response": {
+          "accepted": true,
+          "action_id": "hold-7",
+          "kind": "hold",
+          "revision": 1250,
+          "tick": 7
+        },
+        "status": 200
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "b807573584391063dea77bf805d71f1e9a75bae0ae90156ea4ae3b0e89d02ef3",
+      "request": {
+        "role": "entrant",
+        "verb": "participant-state"
+      },
+      "selected_response": {
+        "F08_position": {
+          "available_quantity": 7,
+          "instrument_id": "F08",
+          "quantity": 7,
+          "reserved_quantity": 0
+        },
+        "F08_quote": {
+          "best_ask": [
+            1231,
+            11829
+          ],
+          "best_bid": [
+            1229,
+            11827
+          ],
+          "cumulative_turnover_minor": 56604,
+          "cumulative_volume": 46,
+          "halt_reason": null,
+          "high_price_ticks": 1232,
+          "instrument_id": "F08",
+          "last_price_ticks": 1229,
+          "last_trade_tick": 8,
+          "low_price_ticks": 1229,
+          "name": "F08",
+          "open_price_ticks": 1230,
+          "revision": 1450,
+          "trading_halted": false
+        },
+        "available_cash_minor": 99991372,
+        "cash_minor": 99991372,
+        "explicit_hold": false,
+        "instrument_fields": [
+          "best_ask",
+          "best_bid",
+          "cumulative_turnover_minor",
+          "cumulative_volume",
+          "halt_reason",
+          "high_price_ticks",
+          "instrument_id",
+          "last_price_ticks",
+          "last_trade_tick",
+          "low_price_ticks",
+          "name",
+          "open_price_ticks",
+          "revision",
+          "trading_halted"
+        ],
+        "news": [
+          {
+            "corrects_event_id": null,
+            "event_id": "director-materials-supply",
+            "headline": "Unconfirmed report: material suppliers may face production disruption.",
+            "industry": "materials",
+            "release_tick": 3,
+            "signal_bps": -1800,
+            "unverified": true
+          },
+          {
+            "corrects_event_id": "director-materials-supply",
+            "event_id": "director-supply-correction",
+            "headline": "Retract unverified claim director-materials-supply.",
+            "industry": "materials",
+            "release_tick": 5,
+            "signal_bps": 0,
+            "unverified": false
+          },
+          {
+            "corrects_event_id": null,
+            "event_id": "director-demand-2",
+            "headline": "Unconfirmed public report: materials demand may increase.",
+            "industry": "materials",
+            "release_tick": 6,
+            "signal_bps": 1200,
+            "unverified": true
+          },
+          {
+            "corrects_event_id": "director-demand-2",
+            "event_id": "director-demand-correction",
+            "headline": "Retract unverified claim director-demand-2.",
+            "industry": "materials",
+            "release_tick": 8,
+            "signal_bps": 0,
+            "unverified": false
+          }
+        ],
+        "own_orders": [],
+        "public_window_fields": [
+          "day",
+          "disclosures",
+          "index_levels",
+          "macro_demand_bps",
+          "news",
+          "reference_ticks",
+          "window"
+        ],
+        "recent_receipts": [
+          {
+            "action_id": "entry-f08",
+            "kind": "submit",
+            "receipt": {
+              "accepted": true,
+              "accepted_tick": 1,
+              "action_id": "entry-f08",
+              "action_type": "submit_order",
+              "cancelled_order_id": null,
+              "error_code": null,
+              "error_message": null,
+              "market_revision": 105,
+              "participant_id": "entrant",
+              "released_cash_minor": null,
+              "remaining_quantity": null,
+              "run_id": "economic-trial",
+              "trades": [
+                {
+                  "executed_at": 1,
+                  "instrument_id": "F08",
+                  "order_id": "buy-f08",
+                  "price_ticks": 1231,
+                  "quantity": 7,
+                  "side": "buy",
+                  "trade_id": "F08-1"
+                }
+              ]
+            },
+            "remaining_quantity": 0
+          },
+          {
+            "action_id": "rest-f08",
+            "kind": "submit",
+            "receipt": {
+              "accepted": true,
+              "accepted_tick": 2,
+              "action_id": "rest-f08",
+              "action_type": "submit_order",
+              "cancelled_order_id": null,
+              "error_code": null,
+              "error_message": null,
+              "market_revision": 289,
+              "participant_id": "entrant",
+              "released_cash_minor": null,
+              "remaining_quantity": null,
+              "run_id": "economic-trial",
+              "trades": []
+            },
+            "remaining_quantity": 11
+          },
+          {
+            "action_id": "cancel-rest",
+            "kind": "cancel",
+            "receipt": {
+              "accepted": true,
+              "accepted_tick": 3,
+              "action_id": "cancel-rest",
+              "action_type": "cancel_order",
+              "cancelled_order_id": "rest-f08-order",
+              "error_code": null,
+              "error_message": null,
+              "market_revision": 476,
+              "participant_id": "entrant",
+              "released_cash_minor": 4923,
+              "remaining_quantity": 4,
+              "run_id": "economic-trial",
+              "trades": []
+            }
+          },
+          {
+            "accepted": true,
+            "action_id": "hold-4",
+            "kind": "hold",
+            "revision": 658,
+            "tick": 4
+          },
+          {
+            "action_id": "reduce-f08-6",
+            "kind": "submit",
+            "receipt": {
+              "accepted": true,
+              "accepted_tick": 6,
+              "action_id": "reduce-f08-6",
+              "action_type": "submit_order",
+              "cancelled_order_id": null,
+              "error_code": null,
+              "error_message": null,
+              "market_revision": 1048,
+              "participant_id": "entrant",
+              "released_cash_minor": null,
+              "remaining_quantity": null,
+              "run_id": "economic-trial",
+              "trades": [
+                {
+                  "executed_at": 6,
+                  "instrument_id": "F08",
+                  "order_id": "sell-half-f08-6",
+                  "price_ticks": 1230,
+                  "quantity": 7,
+                  "side": "sell",
+                  "trade_id": "F08-12"
+                }
+              ]
+            },
+            "remaining_quantity": 0
+          },
+          {
+            "accepted": true,
+            "action_id": "hold-6",
+            "kind": "hold",
+            "revision": 1048,
+            "tick": 6
+          },
+          {
+            "accepted": true,
+            "action_id": "hold-7",
+            "kind": "hold",
+            "revision": 1250,
+            "tick": 7
+          }
+        ],
+        "reserved_cash_minor": 0,
+        "revision": 1450,
+        "status": 200,
+        "tick": 8
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "6125558b81ad092d17fdbaaca99331ef94f2ce39d149154aec830fa9b4c17756",
+      "request": {
+        "role": "none",
+        "verb": "public"
+      },
+      "selected_response": {
+        "F08_quote": {
+          "best_ask": [
+            1231,
+            11829
+          ],
+          "best_bid": [
+            1229,
+            11827
+          ],
+          "cumulative_turnover_minor": 56604,
+          "cumulative_volume": 46,
+          "halt_reason": null,
+          "high_price_ticks": 1232,
+          "instrument_id": "F08",
+          "last_price_ticks": 1229,
+          "last_trade_tick": 8,
+          "low_price_ticks": 1229,
+          "name": "F08",
+          "open_price_ticks": 1230,
+          "revision": 1450,
+          "trading_halted": false
+        },
+        "news": [
+          {
+            "corrects_event_id": null,
+            "event_id": "director-demand-2",
+            "headline": "Unconfirmed public report: materials demand may increase.",
+            "industry": "materials",
+            "release_tick": 6,
+            "signal_bps": 1200,
+            "unverified": true
+          },
+          {
+            "corrects_event_id": "director-demand-2",
+            "event_id": "director-demand-correction",
+            "headline": "Retract unverified claim director-demand-2.",
+            "industry": "materials",
+            "release_tick": 8,
+            "signal_bps": 0,
+            "unverified": false
+          }
+        ],
+        "response_fields": [
+          "instruments",
+          "news",
+          "public_window",
+          "revision",
+          "tick"
+        ],
+        "revision": 1450,
+        "status": 200,
+        "tick": 8
+      }
+    },
+    {
+      "full_scoped_local_response_sha256": "29d9a0866da2fde4dd90b4df671450a5ef0fa8fec242a38ae401ef82f08b6bbf",
+      "request": {
+        "action": {
+          "action_id": "close-f08",
+          "expected_revision": 1450,
+          "expected_tick": 8,
+          "kind": "submit",
+          "limit_ticks": 1229,
+          "order_id": "sell-final-f08",
+          "quantity": 7,
+          "side": "sell",
+          "symbol": "F08"
+        },
+        "role": "entrant",
+        "verb": "action"
+      },
+      "selected_response": {
+        "error": "urllib.error.URLError: <urlopen error [Errno 111] Connection refused>",
+        "exit": 1
+      }
+    }
+  ],
+  "source": "6f01b037b64f6258791507f0239be1bab40cd1fe",
+  "terminal": {
+    "actor_actions": [
+      {
+        "event_type": "submit_order",
+        "payload": {
+          "action_type": "submit_order",
+          "expected_revision": 104,
+          "instrument_id": "F08",
+          "order_id": "entrant:buy-f08",
+          "price_ticks": 1231,
+          "quantity": 7,
+          "side": "buy"
+        },
+        "tick": 1
+      },
+      {
+        "event_type": "submit_order",
+        "payload": {
+          "action_type": "submit_order",
+          "expected_revision": 288,
+          "instrument_id": "F08",
+          "order_id": "entrant:rest-f08-order",
+          "price_ticks": 1230,
+          "quantity": 11,
+          "side": "buy"
+        },
+        "tick": 2
+      },
+      {
+        "event_type": "cancel_order",
+        "payload": {
+          "action_type": "cancel_order",
+          "expected_revision": 475,
+          "order_id": "entrant:rest-f08-order"
+        },
+        "tick": 3
+      },
+      {
+        "event_type": "submit_order",
+        "payload": {
+          "action_type": "submit_order",
+          "expected_revision": 1047,
+          "instrument_id": "F08",
+          "order_id": "entrant:sell-half-f08-6",
+          "price_ticks": 1230,
+          "quantity": 7,
+          "side": "sell"
+        },
+        "tick": 6
+      }
+    ],
+    "backgrounds": 100,
+    "cash_minor": 99991372,
+    "database_bytes": 692224,
+    "database_sha256": "a49b8c5b51456374109b307f709d6e539883aada0523d70cd9e8f818e673bd4f",
+    "fingerprint": "9ebea381164f0f464d7bc5fc99a2d90bfa9d8f536848d3a6b0104116aac2969c",
+    "firms": 20,
+    "journal_head": "1a4055ce20f8af44c53436fddac493e6c4badedafe58d90c2b4ee6799e49df61",
+    "journal_rows": 32,
+    "official_report": false,
+    "partial": true,
+    "recovered_read_only": true,
+    "research_only": true,
+    "source": "6f01b037b64f6258791507f0239be1bab40cd1fe",
+    "tick": 8,
+    "version": "director-manual-participant-v1"
+  }
+}
