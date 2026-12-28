@@ -1,0 +1,106 @@
+name: Windows exact optional accelerated paced portable acceptance
+on:
+  push:
+    branches: ["experiment/windows-paced-product-portable-v1"]
+    paths: [".github/workflows/windows-paced-product-portable.yml"]
+  workflow_dispatch:
+    inputs:
+      qualified_host:
+        description: Exact independently qualified unchanged host Git SHA
+        required: true
+        type: string
+      expected_package_head:
+        description: Exact packaging-only descendant Git SHA
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install uv pytest ruff
+      - name: Exact clean host-source package, no alternate runtime
+        shell: pwsh
+        env:
+          QUALIFIED_HOST: ${{ inputs.qualified_host || 'a73904f84e7ff97d179c638dfc10346f1328b3f7' }}
+          PACKAGE_HEAD: ${{ inputs.expected_package_head || github.sha }}
+        run: |
+          if ((git rev-parse HEAD).Trim() -ne $env:PACKAGE_HEAD) { throw 'Wrong package source' }
+          git config core.autocrlf false
+          if ($LASTEXITCODE) { throw 'Raw LF configuration failed' }
+          $work = Join-Path $env:RUNNER_TEMP 'MarketWorld exact packaging source'
+          git -c core.autocrlf=false worktree add --detach $work $env:PACKAGE_HEAD
+          if ($LASTEXITCODE) { throw 'Exact detached worktree failed' }
+          Push-Location $work
+          try {
+            if ((git rev-parse HEAD).Trim() -ne $env:PACKAGE_HEAD) { throw 'Wrong worktree source' }
+            $dirty = @(git status --porcelain --untracked-files=all)
+            if ($LASTEXITCODE) { throw 'Clean source check failed' }
+            if ($dirty.Count -ne 0) {
+              $dirty | ForEach-Object { Write-Host $_ }
+              throw 'Dirty exact detached worktree'
+            }
+            python -m pytest -q tests/test_product_portable_builder.py tests/test_native_portable_builder.py
+            if ($LASTEXITCODE) { throw 'Builder regression failed' }
+            python -m ruff check tools/build_windows.py tools/test_paced_product_portable.py tests/test_product_portable_builder.py
+            if ($LASTEXITCODE) { throw 'Packaging lint failed' }
+            $zip = Join-Path $env:RUNNER_TEMP 'MarketWorld-paced-product-win-x64.zip'
+            $board = 'docs/research/exam-cohort-demo-windows-board.json'
+            if ((Get-FileHash -LiteralPath $board -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'bd1f0826bd5ef0c9551a372face31a8eed38e4d109394b441c5110fe552c468f') { throw 'Verified board bytes differ' }
+            python tools/build_windows.py --output $zip --include-product --product-host-source $env:QUALIFIED_HOST --product-board $board --product-board-sha256 '3997f41a3c77f43408485ffb12e592b985c3ecdbf11792ada912e14535a6f507'
+            if ($LASTEXITCODE) { throw 'Exact product package failed' }
+            $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+            Set-Content -LiteralPath "$zip.sha256" -Value "$hash  $([IO.Path]::GetFileName($zip))" -Encoding ascii
+          } finally {
+            Pop-Location
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paced-product-portable-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/MarketWorld-paced-product-win-x64.zip
+            ${{ runner.temp }}/MarketWorld-paced-product-win-x64.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
+  fresh:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: paced-product-portable-${{ github.sha }}
+          path: ${{ runner.temp }}/product-package
+      - name: Fresh Unicode extraction, embedded runtime, one frozen independent 720/180 accelerated entrant
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'product-package/MarketWorld-paced-product-win-x64.zip'
+          $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          $expected = ((Get-Content -LiteralPath "$zip.sha256" -Raw).Trim() -split ' ')[0]
+          if ($actual -ne $expected) { throw 'Portable ZIP digest differs' }
+          $out = Join-Path $env:RUNNER_TEMP 'product-portable-proof'
+          if ((Get-FileHash -LiteralPath 'tools/paced_installed_acceptance/verify_external.py' -Algorithm SHA256).Hash.ToLowerInvariant() -ne '8b37d9f5c5f17a9d71253cc9d791f9d3772fed9c77ad56f48fdc841aa2eb64d3') { throw 'Frozen external proof source differs: tools/paced_installed_acceptance/verify_external.py' }
+          if ((Get-FileHash -LiteralPath 'tools/paced_installed_acceptance/private_replay.py' -Algorithm SHA256).Hash.ToLowerInvariant() -ne '195011a8eb3c25adfc05f40113c384ec84e4efd906e822b746336389d99edfd1') { throw 'Frozen external proof source differs: tools/paced_installed_acceptance/private_replay.py' }
+          if ((Get-FileHash -LiteralPath 'tools/paced_installed_acceptance/entrant_transport_corrected.py' -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'f288cef71ad780ed22a7b7c56408795364f8a3bc814291c4ab6ef82fc5f00f96') { throw 'Frozen external proof source differs: tools/paced_installed_acceptance/entrant_transport_corrected.py' }
+          if ((Get-FileHash -LiteralPath 'tools/paced_installed_acceptance/precommit.json' -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'af38e982af91538bd0732d8837f57ae537dc334ad8346015bc46070b29ba0f0c') { throw 'Frozen external proof source differs: tools/paced_installed_acceptance/precommit.json' }
+          python tools/test_paced_product_portable.py $zip $out --verifier tools/paced_installed_acceptance --expected-source e307917e37747cecfc3f84a317fcc64c0ce64cea1200f936eef37bb93ef5f476
+          if ($LASTEXITCODE) { throw 'Fresh product portable acceptance failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: paced-product-portable-public-proof-${{ github.sha }}
+          path: ${{ runner.temp }}/product-portable-proof/public-paced-portable-proof.json
+          if-no-files-found: warn
+          retention-days: 14

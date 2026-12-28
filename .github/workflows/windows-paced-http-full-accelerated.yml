@@ -1,0 +1,114 @@
+name: Windows full accelerated V1 and V2 actual 720/180 HTTP verification (not one hour)
+on:
+  push:
+    branches: ['experiment/paced-http-full-native-v1']
+permissions:
+  contents: read
+jobs:
+  actual:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - profile: v1
+            plan: bca0315b1f11eeb2bf897ca387af997a1fa2fa0b7e7d8a88afe2762bb341d1fc
+          - profile: v2-scripted
+            plan: 827c61370b98c1362558f906163ceba639620372bcd3445f751d7b900fd22ff4
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Precommitted exact source plans and installed Windows x64
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne "${{ github.sha }}") {throw 'Wrong checkout'}
+          if ((git rev-parse HEAD^) -ne '08d2c426e612a094549d5a8521b210d5687da01f') {throw 'Wrong frozen parent'}
+          git diff --quiet HEAD^ HEAD -- src tools/paced_http_full/driver.py tools/paced_http_full/client.py tools/paced_http_full/plan.py tools/paced_http_full/precommit.json
+          if ($LASTEXITCODE) {throw 'Precommitted actual source changed'}
+          git -c core.autocrlf=false checkout-index -a -f
+          if ($LASTEXITCODE) {throw 'Raw checkout failed'}
+          python -m pip install '.[dev,storage-next]'
+          if ($LASTEXITCODE) {throw 'Installation failed'}
+          python -c "import struct,platform,hashlib,json; from pathlib import Path; assert platform.system()=='Windows' and struct.calcsize('P')==8; p=Path('tools/paced_http_full/precommit.json'); assert hashlib.sha256(p.read_bytes()).hexdigest()=='ea7a334d637850810a96ba74f0c5391c7d1907b53663b084978858d83f0bd7c8'; assert all(hashlib.sha256(Path(k).read_bytes()).hexdigest()==v for k,v in json.loads(p.read_bytes())['source_file_sha256'].items()); import marketworld.scenarios.paced_http_research as a,marketworld.scenarios.paced_http_full_research as b; assert hashlib.sha256(Path(a.__file__).read_bytes()).hexdigest()=='9f0c155bf72afb5e98e79584755b1652ce3882b5c3af4f0584789c10ed85f3cc'; assert hashlib.sha256(Path(b.__file__).read_bytes()).hexdigest()=='055f5e9483252c61a36fa6540f9ff79e0491f2559555ec32fddf9ecdbc514232'"
+          if ($LASTEXITCODE) {throw 'Exact installed actual source differs'}
+      - name: Static and V2 explicit calendar/public projection regressions
+        shell: pwsh
+        run: |
+          python -m ruff check src/marketworld/scenarios/paced_http_research.py src/marketworld/scenarios/paced_http_full_research.py tools/paced_http_full/driver.py tools/paced_http_full/client.py tools/paced_http_full/plan.py tools/paced_http_full/validate.py tools/paced_http_full/board.py tools/paced_http_full/test_plan.py
+          if ($LASTEXITCODE) {throw 'Lint failed'}
+          python -m mypy --follow-imports=silent src/marketworld/scenarios/paced_http_research.py src/marketworld/scenarios/paced_http_full_research.py
+          if ($LASTEXITCODE) {throw 'Types failed'}
+          python -m pytest -q tests/test_paced_http_pilot.py tests/test_product_research.py tools/paced_http_full/test_plan.py
+          if ($LASTEXITCODE) {throw 'Regression failed'}
+      - name: Actual full accelerated public market and external authenticated decisions
+        shell: pwsh
+        run: |
+          $private=Join-Path $env:RUNNER_TEMP 'accelerated-private'
+          $public=Join-Path $env:RUNNER_TEMP 'accelerated-public'
+          New-Item -ItemType Directory $public | Out-Null
+          @{'status'='actual_started';'source'='${{ github.sha }}';'profile'='${{ matrix.profile }}';'ranking_eligible'=$false} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$public/status.json"
+          python tools/paced_http_full/driver.py $private --client tools/paced_http_full/client.py --profile '${{ matrix.profile }}' --source-plan tools/exam_stimulus_known_demo.json --expected-plan-sha '${{ matrix.plan }}'
+          if ($LASTEXITCODE) {throw 'Actual accelerated full profile failed; no board'}
+          @{'status'='actual_terminal_verified';'source'='${{ github.sha }}';'profile'='${{ matrix.profile }}';'ranking_eligible'=$false} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$public/status.json"
+          python tools/paced_http_full/validate.py --root $private --profile '${{ matrix.profile }}' --source-plan tools/exam_stimulus_known_demo.json --out "$public/safe-summary.json"
+          if ($LASTEXITCODE) {throw 'Independent full retained validation failed'}
+          @{'status'='independent_full_verified';'source'='${{ github.sha }}';'profile'='${{ matrix.profile }}';'ranking_eligible'=$false} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$public/status.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: accelerated-full-${{ matrix.profile }}-safe
+          path: ${{ runner.temp }}/accelerated-public
+          if-no-files-found: warn
+  public-board:
+    needs: actual
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: accelerated-full-*-safe
+          path: ${{ runner.temp }}/safe-input
+      - name: Actual independent safe profile board, no ranking
+        shell: pwsh
+        run: |
+          git -c core.autocrlf=false checkout-index -a -f
+          if ($LASTEXITCODE) {throw 'Raw board checkout failed'}
+          $inDir=Join-Path $env:RUNNER_TEMP 'safe-input'
+          $out=Join-Path $env:RUNNER_TEMP 'full-board-public'
+          New-Item -ItemType Directory $out | Out-Null
+          foreach ($profile in 'v1','v2-scripted') {
+            $status=Get-Content "$inDir/accelerated-full-$profile-safe/status.json" -Raw | ConvertFrom-Json
+            if ($status.status -ne 'independent_full_verified' -or $status.source -ne '${{ github.sha }}' -or $status.profile -ne $profile) {throw 'Actual exact-source profile incomplete'}
+          }
+          python -m pip install '.[storage-next]'
+          if ($LASTEXITCODE) {throw 'Installation failed'}
+          python tools/paced_http_full/board.py --precommit tools/paced_http_full/precommit.json --summary "$inDir/accelerated-full-v1-safe/safe-summary.json" --summary "$inDir/accelerated-full-v2-scripted-safe/safe-summary.json" --out "$out/board.json" --native
+          if ($LASTEXITCODE) {throw 'No verified public board'}
+      - name: Preserve verified public board before read-only query
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: accelerated-full-public-board
+          path: ${{ runner.temp }}/full-board-public/board.json
+          if-no-files-found: warn
+      - name: Actual installed board query and tamper refusal
+        shell: pwsh
+        run: |
+          $out=Join-Path $env:RUNNER_TEMP 'full-board-public'
+          python tools/paced_http_full/verify_board_service.py "$out/board.json" "$out/board-http-proof.json"
+          if ($LASTEXITCODE) {throw 'Actual public board query failed; prior board checkpoint preserved'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: accelerated-full-board-http-proof
+          path: ${{ runner.temp }}/full-board-public/board-http-proof.json
+          if-no-files-found: warn

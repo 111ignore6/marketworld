@@ -124,3 +124,38 @@ def test_frozen_host_subtree_and_package_child_distinct(tmp_path):
     git("commit","-m","changed host")
     with pytest.raises(ValueError,match="changed the frozen host"):
         builder.product_checkout(root,host)
+
+
+def test_paced_launchers_are_additive(tmp_path):
+    root=tmp_path/"root"
+    vendor=tmp_path/"vendor"
+    relative=(
+        "tools/portable_product_session.py","tools/portable_product_prepare_exam.py",
+        "tools/portable_product_reference_agent.py","docs/windows-portable-product.md",
+        "docs/research/paced-installed-product.md",builder.PRODUCT_PLAN,builder.PRODUCT_BOARD,
+    )
+    for name in relative:
+        p=root/name
+        p.parent.mkdir(parents=True,exist_ok=True)
+        p.write_bytes(name.encode())
+    client=vendor/"marketworld/scenarios/product_client.py"
+    client.parent.mkdir(parents=True)
+    client.write_bytes(b"stdlib fixture")
+    manifest={"reference_agent_sha256":"a"*64,"known_demo_plan_sha256":"b"*64}
+    old=io.BytesIO()
+    new=io.BytesIO()
+    with ZipFile(old,"w") as z:
+        builder.write_product_bundle(z,root,vendor,manifest)
+    with ZipFile(new,"w") as z:
+        builder.write_product_bundle(
+            z,root,vendor,{**manifest,"paced_source_attestation":{"commitment":"c"*64}},
+        )
+    with ZipFile(old) as a, ZipFile(new) as b:
+        assert set(b.namelist())-set(a.namelist())=={
+            "ProductPacedSession.cmd","ProductPacedClient.cmd","PACED-PRODUCT.md",
+        }
+        for name in a.namelist():
+            if name!="PRODUCT-SOURCE.json":
+                assert a.read(name)==b.read(name)
+        for name,module in builder.PACED_PRODUCT_MODULES.items():
+            assert b.read(name+".cmd")==builder.product_launcher(module)

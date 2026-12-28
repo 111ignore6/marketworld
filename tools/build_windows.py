@@ -96,8 +96,23 @@ PRODUCT_MODULES = {
     "ProductBoard": "run_product_board",
     "ProductSource": "exam_launch",
 }
+PACED_PRODUCT_MODULES = {
+    "ProductPacedSession": "paced_http_full_runtime",
+    "ProductPacedClient": "paced_http_client",
+}
+PACED_PRODUCT_SOURCE = (
+    "paced_http_full_runtime.py",
+    "paced_http_full_plan.py",
+    "paced_http_full_research.py",
+    "paced_http_product.py",
+    "paced_http_client.py",
+    "paced_http_research.py",
+    "fixtures/exam_stimulus_known_demo.json",
+)
 PRODUCT_PLAN = "tools/exam_stimulus_known_demo.json"
 PRODUCT_BOARD = "docs/research/exam-cohort-demo-linux-board.json"
+PACED_BOARD = "docs/research/paced-functional-windows-board.json"
+PACED_BOARD_SHA = "56ce71d00e603908f87b311de093341f6c79eddbf61e556c18418aa8fe27b86b"
 
 
 def _git(root: Path, *args: str) -> bytes:
@@ -228,7 +243,7 @@ def product_source_manifest(
     board_canonical = json.dumps(
         json.loads(board_raw), sort_keys=True, separators=(",", ":"), allow_nan=False,
     ).encode()
-    return {
+    result = {
         "schema": PRODUCT_SCHEMA,
         **identity,
         "host_source_sha256": reported["host_source_sha256"],
@@ -245,7 +260,28 @@ def product_source_manifest(
         "example_public_board_file_sha256": hashlib.sha256(board_raw).hexdigest(),
         "ranking_eligible": False,
     }
-
+    if (vendor / "marketworld/scenarios/paced_http_full_runtime.py").is_file():
+        paced_files = {}
+        for name in PACED_PRODUCT_SOURCE:
+            installed = (vendor / "marketworld/scenarios" / name).read_bytes()
+            expected = _exact_checkout_bytes(root, commit, f"src/marketworld/scenarios/{name}")
+            if installed != expected:
+                raise ValueError(f"paced installed source mismatch: {name}")
+            paced_files[name] = hashlib.sha256(installed).hexdigest()
+        result["paced_source_attestation"] = {
+            "module_sha256": paced_files,
+            "commitment": hashlib.sha256(json.dumps(
+                paced_files, sort_keys=True, separators=(",", ":"), allow_nan=False,
+            ).encode()).hexdigest(),
+        }
+        result["paced_fixture_sha256"] = paced_files["fixtures/exam_stimulus_known_demo.json"]
+        paced_raw = _exact_checkout_bytes(root, package_commit, PACED_BOARD)
+        verified, board_meta = approved_product_board(vendor, root / PACED_BOARD, PACED_BOARD_SHA)
+        if verified != paced_raw:
+            raise ValueError("paced board raw publication differs")
+        result["paced_board_sha256"] = board_meta["current_engineering_board_sha256"]
+        result["paced_board_file_sha256"] = board_meta["current_engineering_board_file_sha256"]
+    return result
 
 
 def approved_product_board(
@@ -333,6 +369,32 @@ def write_product_bundle(
     archive.writestr("operator-only/demo-entrants.json", entrants)
     archive.writestr("operator-only/demo-invocations.json", invocations)
     archive.write(root / PRODUCT_BOARD, "examples/public-research-board.json")
+    if "paced_source_attestation" in manifest:
+        for name, module in PACED_PRODUCT_MODULES.items():
+            archive.writestr(name + ".cmd", product_launcher(module))
+        archive.writestr(
+            "PACED-PRODUCT.md",
+            (root / "docs/research/paced-installed-product.md").read_bytes() +
+            b"\n## Portable Windows entry points\n\n"
+            b"From the extracted folder, use PowerShell:\n\n"
+            b"```powershell\n"
+            b".\\ProductPacedSession.cmd .\\paced-run --profile v2-scripted\n"
+            b".\\ProductPacedClient.cmd $base contract\n"
+            b"```\n\n"
+            b"The existing ProductSession.cmd, Start.cmd, Batch.cmd and ControlServer.cmd "
+            b"remain available. The paced session uses the embedded runtime and requires "
+            b"a new output directory; it does not require system Python. Share only the "
+            b"scoped URL/token with the independent agent. Operator logs and raw DB "
+            b"are private. The packaged current engineering board is the prior 180-window "
+            b"scripted S cohort, not a paced leaderboard. The separate "
+            b"examples/paced-functional-board.json is the verified functional V1/V2 board, "
+            b"not a comparative rank.\n",
+        )
+    if "paced_board_sha256" in manifest:
+        data = (root / PACED_BOARD).read_bytes()
+        if hashlib.sha256(data).hexdigest() != manifest["paced_board_file_sha256"]:
+            raise ValueError("paced board raw publication differs")
+        archive.writestr("examples/paced-functional-board.json", data)
     if current_board is not None:
         if (
             hashlib.sha256(current_board).hexdigest()

@@ -112,3 +112,11 @@ tools/portable_product_prepare_exam.py text eol=lf
 docs/research/exam-cohort-demo-windows-board.json text eol=lf
 docs/research/exam-cohort-demo-windows-board-status.json -text
 src/marketworld/doctor.py text eol=lf
+
+# Frozen extracted paced product proof inputs.
+tools/paced_installed_acceptance/verify_external.py text eol=lf
+tools/paced_installed_acceptance/private_replay.py text eol=lf
+tools/paced_installed_acceptance/entrant_transport_corrected.py text eol=lf
+tools/paced_installed_acceptance/precommit.json text eol=lf
+docs/research/paced-functional-windows-board.json -text
+tools/test_paced_product_portable.py text eol=lf
