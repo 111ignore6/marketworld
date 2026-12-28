@@ -8,7 +8,7 @@ import json
 import os
 import platform
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import closing
 from dataclasses import asdict
 from pathlib import Path
@@ -36,6 +36,7 @@ from marketworld.scenarios.economic_trial import (
     _specs,
 )
 from marketworld.scenarios.economic_world import PublicSentiment
+from marketworld.scenarios.http_decider import HTTPTerminalAckTimeout
 from marketworld.scenarios.intraday_audit import audit_market_tape
 from marketworld.scenarios.network_world import (
     NetworkWorld,
@@ -76,6 +77,36 @@ def require(ok: Any, message: str) -> None:
         raise RuntimeError(message)
 
 
+def finish_with_retention(bridge: ProductPacedSessionBridge, check_ack_budget: Callable[[float], None], enabled: bool) -> bool:
+    """Preserve the original deadline and fail-closed behavior unless explicitly retained."""
+    try:
+        ack = bridge.finish(DECISIONS, check_ack_budget=check_ack_budget)
+    except HTTPTerminalAckTimeout:
+        if not enabled:
+            raise
+        ack = False
+    if not enabled:
+        require(ack, "missing negotiated terminal ACK")
+    return ack
+
+
+def retain_terminal_failure(root: Path, evidence: dict[str, Any]) -> None:
+    """Operator-private replay only; a missing ACK never becomes a public result."""
+    require(evidence.get("terminal_ack") is False, "failure retention requires missing ACK")
+    require(evidence.get("recovery_verified") is True, "failure retention requires replay")
+    require(evidence.get("full_logical_session_completed") is True, "failure retention requires complete market")
+    require(not (root / "public-result.json").exists(), "cannot overwrite a public result")
+    body = {**evidence, "retention_protocol": "terminal-failure-private-v1", "terminal_failure": "missing-negotiated-ack", "score_eligible": False, "ranking_eligible": False}
+    target = root / "private-terminal-failure-evidence.json"
+    temporary = root / "private-terminal-failure-evidence.tmp"
+    require(not target.exists(), "cannot overwrite retained failure evidence")
+    with temporary.open("xb") as handle:
+        handle.write(canonical(body) + b"\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temporary, target)
+
+
 def run_session(
     output: Path,
     profile: str,
@@ -88,8 +119,10 @@ def run_session(
     momentum_anchor: str | None = None,
     terminal_receipt_v2: bool = False,
     private_fill_paging_v1: bool = False,
+    terminal_failure_retention_v1: bool = False,
 ) -> dict[str, Any]:
     """Trusted operator engine; never executes a user-supplied entrant program."""
+    require(not terminal_failure_retention_v1 or terminal_receipt_v2, "failure retention requires terminal receipt v2")
     root = output.resolve()
     root.mkdir()
     db = root / "full.sqlite3"
@@ -738,13 +771,11 @@ def run_session(
             "full_logical_session_completed": True,
             "actual_liquidated": False,
         }
-        ack = bridge.finish(
-            DECISIONS,
-            check_ack_budget=lambda required: _check_terminal_ack_budget(
-                root, started, budget, required
-            ),
+        ack = finish_with_retention(
+            bridge,
+            lambda required: _check_terminal_ack_budget(root, started, budget, required),
+            terminal_failure_retention_v1,
         )
-        require(ack, "missing negotiated terminal ACK")
     depth_summary: dict[str, Any] = {}
     if aggregate_top_depth:
         require(len(bridge.depth_feed) == WINDOWS, "incomplete depth evidence")
@@ -840,6 +871,9 @@ def run_session(
         "source_attestation": source_attestation(),
         "raw_db_bytes_before_compaction": raw_db_bytes,
     }
+    if not ack:
+        retain_terminal_failure(root, evidence)
+        raise HTTPTerminalAckTimeout("missing negotiated terminal ACK; private replay retained")
     (root / "full-evidence.json").write_bytes(canonical(evidence) + b"\n")
     public_result = {
         **depth_summary,
@@ -948,6 +982,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     p.add_argument("--terminal-receipt-v2", action="store_true")
     p.add_argument("--private-fill-paging-v1", action="store_true")
+    p.add_argument("--terminal-failure-retention-v1", action="store_true", help="operator-private replay on missing terminal ACK; never a completed result")
     a = p.parse_args(argv)
     if a.market_shape is not None and a.profile != "v2-scripted":
         p.error("maker-ladder-v1 requires v2-scripted")
@@ -979,6 +1014,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         momentum_anchor=a.momentum_anchor,
         terminal_receipt_v2=a.terminal_receipt_v2,
         private_fill_paging_v1=a.private_fill_paging_v1,
+        terminal_failure_retention_v1=a.terminal_failure_retention_v1,
     )
     print(
         json.dumps(
