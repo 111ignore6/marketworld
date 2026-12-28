@@ -1,0 +1,52 @@
+import os,sys,json,hashlib,subprocess,pathlib,concurrent.futures,datetime,zipfile,platform
+P=pathlib.Path(__file__).parent
+PACKAGE=P.parent/'MarketWorld-paced-product-guarded-win-x64.zip'
+MODULE='/tmp/pr56-audit/runtime/packages'
+def sha(p): return hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()
+args=sys.argv[1:]
+assert len(args)==4
+with zipfile.ZipFile(PACKAGE) as z: meta=json.loads(z.read('PRODUCT-SOURCE.json'))
+assert meta['host_source_commit']=='2e85e07689dfcf980e0ce253c6f6d599839bd71f'
+arms=[(k,pathlib.Path(path),digest) for k,path,digest in [('a',args[0],args[1]),('b',args[2],args[3])]]
+for k,path,digest in arms: assert sha(path)==digest 
+pre={'schema':'postdelivery-neutral-two-entrant-known-engineering-v1','utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'package_sha256':sha(PACKAGE),'source_commit':meta['host_source_commit'],'source_attestation':meta['paced_source_attestation'],'fixture_sha256':meta['paced_fixture_sha256'],'profile':'v2-scripted','platform':platform.platform(),'protocol':'full720/180 accelerated 2s','arms':[{'id':k,'sha256':digest,'argv':['python','-I','-B','client.py'],'env':['MW_PRODUCT_URL','MW_PRODUCT_ENTRANT_TOKEN']} for k,path,digest in arms],'no_ranking':True}
+with (P/'precommit.json').open('x') as f:json.dump(pre,f,sort_keys=True,indent=2)
+print('PRECOMMIT',sha(P/'precommit.json'),flush=True)
+def arm(k,path,digest):
+ d=P/k;d.mkdir(mode=0o700)
+ # Only participant source and own trace are copied outside the operator market directory.
+ client=d/'client.py';client.write_bytes(path.read_bytes());assert sha(client)==digest
+ henv={**os.environ,'PYTHONPATH':MODULE}
+ with (d/'host.stderr').open('w') as herr,(d/'client.jsonl').open('w') as trace,(d/'client.stderr').open('w') as cerr:
+  host=subprocess.Popen([sys.executable,'-B','-X','utf8','-m','marketworld.scenarios.paced_http_full_runtime',str(d/'private-market'),'--profile','v2-scripted'],env=henv,stdout=subprocess.PIPE,stderr=herr,text=True)
+  child=None
+  try:
+   first=json.loads(host.stdout.readline())
+   assert first['profile']=='v2-scripted'
+   # Don't persist credentials or send operator details to entrant subprocess.
+   safe={k:v for k,v in first.items() if k not in ('url','entrant_token')}
+   (d/'host-start-safe.json').write_text(json.dumps(safe,sort_keys=True))
+   env={'MW_PRODUCT_URL':first['url'],'MW_PRODUCT_ENTRANT_TOKEN':first['entrant_token']}
+   child=subprocess.Popen([sys.executable,'-I','-B',str(client)],cwd=d,env=env,stdout=trace,stderr=cerr)
+   code=child.wait(timeout=900)
+   if code!=0:raise RuntimeError(f'client exit {code}')
+   hcode=host.wait(timeout=120)
+   if hcode!=0:raise RuntimeError(f'host exit {hcode}')
+   result=json.loads((d/'private-market'/'public-result.json').read_text())
+   assert result['source_attestation']==meta['paced_source_attestation']
+   assert result['complete_logical_session'] and result['terminal_ack'] and result['independent_market_replay']
+   status={'arm':k,'success':True,'trace_sha256':sha(d/'client.jsonl'),'public_result':result}
+  except Exception as e:
+   status={'arm':k,'success':False,'error':str(e),'trace_sha256':sha(d/'client.jsonl')}
+  finally:
+   for proc in (child,host):
+    if proc is not None and proc.poll() is None:
+     proc.terminate()
+     try:proc.wait(timeout=5)
+     except subprocess.TimeoutExpired:proc.kill();proc.wait()
+  (d/'status.json').write_text(json.dumps(status,sort_keys=True,indent=2))
+  print(json.dumps(status),flush=True)
+  return status
+with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+ results=list(ex.map(lambda arm_args:arm(*arm_args),arms))
+assert all(r['success'] for r in results)
