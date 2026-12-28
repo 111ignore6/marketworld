@@ -1,0 +1,51 @@
+name: Windows director information research pilot
+on:
+  workflow_dispatch:
+  push:
+    branches: ["experiment/director-information-pilot"]
+permissions:
+  contents: read
+jobs:
+  actual-market:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Exact checkout and local package
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne "${{ github.sha }}") { throw 'Wrong exact source' }
+          if ((git rev-parse HEAD^) -ne "f516b1805401a6e2ae4f43676f887b4afdbdd415") { throw 'Wrong parent' }
+          git diff --quiet HEAD^ HEAD -- src
+          if ($LASTEXITCODE) { throw 'Production source changed' }
+          python -m pip install ".[dev,storage-next]"
+          if ($LASTEXITCODE) { throw 'Install failed' }
+      - name: Matched actual 20/100 partial markets and independent journal reconstruction
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = Join-Path $PWD 'src'
+          python -B tools/director_information/verify.py (Join-Path $env:RUNNER_TEMP 'director-paired') --native
+          if ($LASTEXITCODE) { throw 'Paired proof failed' }
+      - name: Live operator and recipient CLI
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = Join-Path $PWD 'src'
+          python -B tools/director_information/manual_acceptance.py (Join-Path $env:RUNNER_TEMP 'director-live')
+          if ($LASTEXITCODE) { throw 'Actual CLI sequence failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: director-info-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/director-paired/**/evidence.json
+            ${{ runner.temp }}/director-paired/**/private-director.jsonl
+            ${{ runner.temp }}/director-paired/summary.json
+            ${{ runner.temp }}/director-live/**/evidence.json
+            ${{ runner.temp }}/director-live/**/private-director.jsonl
+            ${{ runner.temp }}/director-live/manual-cli.json
+          if-no-files-found: error
