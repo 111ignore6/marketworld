@@ -1,0 +1,51 @@
+{
+  "version": "competitive-ask-v1-research",
+  "source_parent": "2e85e07689dfcf980e0ce253c6f6d599839bd71f",
+  "base_package_sha256": "637f83f5f9e72c744879b10857609d2690b85973d4ca85e770b325c88d888676",
+  "seeds": [
+    1041802857656829345,
+    1837586122229237747,
+    6364545381551669510,
+    7525959667215193838
+  ],
+  "seed_rule": "first8 SHA256 big-endian & ((1<<63)-1), label MarketWorld competitive-ask holdout v1 seed index [1..4], new distinct from previous experiments",
+  "arms": [
+    "original",
+    "competitive-ask-v1-research"
+  ],
+  "scenarios": [
+    "normal",
+    "transition"
+  ],
+  "scope": "16 hosted Linux actual six-window worlds, standard20/100 continuous120+formal30x6, cash/hold participant, not 720-paced, official ranking excluded",
+  "settings": {
+    "background_group_traders": 16,
+    "maker_depth_multiplier": 1,
+    "maker_policy": "inventory-v1",
+    "liquidity_profile": "notional-v1",
+    "maker_quote_anchor_policy": "reference-on-untraded-v1",
+    "background_role_allocation_policy": "seeded-stratified-v1",
+    "willingness_policy": "bounded-willingness-v1",
+    "history_mode": "continuous-v1",
+    "world_model": "economic-network-accounting-v2"
+  },
+  "quote_rule": {
+    "activation": "after settlement of first formal day (absolute day120), closing offer published day120 for next opening day; prior 120 days identical; all prior-day goods price and sold data are completed actual ledger, no future access",
+    "denominator": "prior opening offer quantity (min offer_limit_units, actual opening output stock); zero or absent means carry; numerator actual paid internal + external sold units only; exclude requested and affordable unfilled orders",
+    "markdown": "2*sold < offered => floor(99*prior ask/100)",
+    "markup": "5*sold > 4*offered => floor(101*prior ask/100)",
+    "carry": "otherwise prior ask",
+    "bounds": "max(1,floor(50% genesis ask)) through floor(150% genesis ask), clamp after change; no cost floor; independent chronological verifier",
+    "unchanged": "firm capacities, exogenous demands, supplier identities, conversion and operating tariffs, accounting/settlement/cash rationing/stock valuation, maker/anchor/direction/quantity settings; no added costs, leverage, debt, depreciation, stock price targets."
+  },
+  "checks": [
+    "candidate ordinary default byte-identical to original in generator sanity; versioned activation and separate research-only ledger and report; no ordinary report file for candidate; all full trials independent ledger, T+2 projection, continuous prehistory and market recovery verified; reject corrupt quote path; exact prior120 private day rows and actual prehistory hashes between arms",
+    "positive quantity/wallet/cash constraints and commodity+money conservation, actual paid intercompany/external settlements and unit price consistent with opening offer",
+    "all offered firm-days count markdown/markup/carry/zero and bound hit, pressure distribution and realized unit price paths; distinguish mandated mechanical response from market equilibrium",
+    "paired per seed scenario, firm formal net income negative/zero/positive incidence; count firms with >=5 losses and consecutive max streak; terminal full firm book equity/reference change, cash minima and drawdowns, zero production, actual trade price reference relation",
+    "consumer vs technology output/revenue/net income after transition effective D4..D23; reference and last-trade D6..D23 (T+2), post D24..D29; compare matched transition vs normal within each variant and difference-in-differences; actual pressure and price differences",
+    "formal stock trade quantity, volume, spread, last/ref difference, liquidity, rejected submits, independent quote/trade evidence",
+    "no directional payoff, loss incidence or magnitude pass threshold. Negative finding preserved, no retune."
+  ],
+  "resource": "max3 parallel, no rerolls, explicit separate local copied code, no user PC or default changes. Independent boundary unit/ledger replay tests before launch."
+}
