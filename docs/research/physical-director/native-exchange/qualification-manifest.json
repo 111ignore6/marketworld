@@ -1,0 +1,19 @@
+{
+  "scope": "Windows actual predeclared paired exchange, no live mutation or ranking",
+  "source": "6b97ad5e7c4e1a84ac3f34f457ed6ece95dfdace",
+  "tree": "128ab2ef8852cbf24273c30eb3dfd188fa4d324f",
+  "parent": "38655bc443969cf3a7ee3e5d21525c2741caa8c3",
+  "tested_generator_parent": "7fcec4f96c7b7dd6d7ac7b7f7ff39074bffbc210",
+  "native_workflow": 52269249456,
+  "actual_job": 161643369138,
+  "artifact": 18039603190,
+  "artifact_sha256": "72d34c4f95ff08beba1cf8cb80a2e831dd089747ef6254ada0fa2e65db323a4e",
+  "zip_crc_verified": true,
+  "individual_rows_equal_pair": true,
+  "manifest_sha256": "add684154e5fbf7adf69304ba586ee27cdddfd01c3262fd0c85cc81a7574c5db",
+  "initial_failure_workflow": 52268679411,
+  "initial_failure_job": 161639932805,
+  "failed_log_raw_sha256": "6f96978fecf086d48420104587412aa00ac7f4089e68b832269f8fc289019027",
+  "failed_log_gzip_sha256": "1935e1a46dcc2b8533b8b913305851eb107ef546fe29f70689a2a8839989f583",
+  "notes": "Initial 27 functional tests passed, only Ruff import-order failed; exact nonforce harness correction, no real market arms launched before corrected successful one-time native pair. Neither outcome selected by payoff."
+}

@@ -1,0 +1,14 @@
+# Native Windows actual physical-director pair
+
+Exact tested source 6b97ad5e7c4e1a84ac3f34f457ed6ece95dfdace, tree 128ab2ef8852cbf24273c30eb3dfd188fa4d324f, source prototype 38655bc443969cf3a7ee3e5d21525c2741caa8c3 and exact qualified generator PR37 7fcec4f96c7b7dd6d7ac7b7f7ff39074bffbc210. Native workflow 52269249456 successful, 27 focused functional tests, Ruff and strict types; one actual predeclared pair, seed314159265. Both independent markets have 20 companies/100 backgrounds, 120 genuine continuous predecessor days and 180 formal decisions. Exact public model label and policy across arms. Pre-disclosure D0–9 public and durable ordered action/trade prefix identical (36,462 actions; SHA256 5e9349bbd87866b21f5dd9367b530bab91f5221603b6dee23fc57af509a758f6); matched history fingerprint. No actual live injection.
+
+The operator command causes actual materials-sector capacity, demand and paid service pressure on D8–17. D10/w0 releases the neutral verified public headline and T+2 target firm statements. Compared with normal, D8 net income for F01 863105→821898 minor, F06 586981→558987, F11 123504→49951, F16 210074→92701; current reference ticks 5350→5348, 3635→3633, 3214→3210, 4995→4989. Policy reacts only to the actual released headline. Actual sell orders at D10/w0 tick181: F01 1 @5344, F06 1257 @3629, F11 1400 @3208, F16 901 @4987; next window tick182 F01 remaining852 @5343. All five accepted and filled, gross sale proceeds 18,103,720 minor, not realized profit. Normal arm zero adverse reaction orders. No fixed stock price targets or future information.
+
+| Arm | Marked diagnostic return | Full terminal executable return | Actual entrant fills |
+|---|---:|---:|---:|
+| Normal | +1.725212% | +1.568249% | 26 |
+| Adverse adaptive | +1.012427% | +0.879911% | 31 |
+
+Both fully executable at terminal. DB 3.514 MB each, workspace ~48.5 MB, RSS ~100 MB, wall ~63 seconds each. Independent regenerated economic ledger and full retained market tape replay validated; no official report or scoring. Artifact SHA256 and full CRC verified, individual terminal arms equal aggregate. Initial functional gate 27/27 passed but Ruff import ordering failed, no markets launched; exact narrow corrected rerun successful, original log preserved.
+
+This demonstrates an actual information→economic consequence→participant decision→real transaction chain in a predeclared pair. It **does not** establish the benefit of the reduction strategy versus passive in the same shocked market, statistical skill differentiation, calibrated financial markets, or runtime director application. Those require separate same-world policy comparison, more prospectively defined scenarios and an authenticated incremental operator event/state interface. No ranking, payoff threshold, stochastic or information-director merge.
