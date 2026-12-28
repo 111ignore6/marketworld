@@ -1,0 +1,52 @@
+name: Windows exact original native full accelerated ZIP member board (no market rerun)
+on:
+  push:
+    branches: ['evidence/paced-http-full-native-board-wire-fix-v1']
+permissions:
+  contents: read
+jobs:
+  public-board:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Exact original safe native artifacts and scope
+        shell: pwsh
+        run: |
+          git -c core.autocrlf=false checkout-index -a -f
+          if ($LASTEXITCODE) {throw 'LF checkout failed'}
+          $p='docs/research/paced-http-full-native-proof'
+          if ((Get-FileHash "$p/native-v1.zip").Hash.ToLower() -ne '06b901505af28b87d1c0a0b8172d65a795b22693352e8b6bad092ae4a3d0c35b') {throw 'V1 original artifact changed'}
+          if ((Get-FileHash "$p/native-v2.zip").Hash.ToLower() -ne 'b02b2b3730c56a2f8b07bc543162c2d5b0c21da265728e90cb4999f39bc5a171') {throw 'V2 original artifact changed'}
+          python "$p/verify_originals.py" (Join-Path $env:RUNNER_TEMP "verified-native-input")
+          if ($LASTEXITCODE) {throw 'Exact original safe summary/status mismatch'}
+          python -m pip install '.[storage-next]'
+          if ($LASTEXITCODE) {throw 'Install failed'}
+      - name: Publish only safe verified full functional profile board
+        shell: pwsh
+        run: |
+          $p=Join-Path $env:RUNNER_TEMP 'verified-native-input';$out=Join-Path $env:RUNNER_TEMP 'board-proof'
+          New-Item -ItemType Directory $out | Out-Null
+          python tools/paced_http_full/board.py --precommit "$p/precommit.json" --summary "$p/native-v1-summary.json" --summary "$p/native-v2-summary.json" --out "$out/board.json" --native
+          if ($LASTEXITCODE) {throw 'Board verification failed'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-full-accelerated-combined-board
+          path: ${{ runner.temp }}/board-proof/board.json
+          if-no-files-found: warn
+      - name: Installed actual read-only board query
+        shell: pwsh
+        run: |
+          $out=Join-Path $env:RUNNER_TEMP 'board-proof'
+          python tools/paced_http_full/verify_board_service.py "$out/board.json" "$out/board-http-proof.json"
+          if ($LASTEXITCODE) {throw 'Query failed; prior board checkpoint retained'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-full-accelerated-combined-board-http
+          path: ${{ runner.temp }}/board-proof/board-http-proof.json
+          if-no-files-found: warn

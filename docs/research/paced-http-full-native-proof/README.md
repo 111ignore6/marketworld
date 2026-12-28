@@ -43,3 +43,10 @@ reported compact engine; not universal performance-regression claim.
 All evidence intentionally public-safe; no raw database, private trace, own
 position identifiers or credentials uploaded. Board is unranked functional
 profile diagnostics, queried read-only from verified safe original artifacts.
+
+First board-only native run52294833874 RED before board due redundant checkout
+extracted JSON comparison (`verify_originals.py` line16) Windows newline bytes
+vs exact ZIP member. Both original ZIP SHA/CRC passed; no market rerun. Corrected
+board-only checker uses authoritative verified ZIP member raw hashes and extracts
+those exact bytes into a private temp input directory; raw Git precommit bytes
+verified separately. No semantic/hash relaxation, no market rerun.
