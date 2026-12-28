@@ -1,0 +1,92 @@
+0676c66171de492e3de3348179234098e9b418fe70cbc9ab64e299f4bad0f469
+--- 
++++ 
+@@ -1,7 +1,7 @@
+ name: Bound Stage12 Windows portable preview install-only
+ on:
+   push:
+-    branches: [evidence/bound-stage12-windows-preview-install-one-v1]
++    branches: [evidence/bound-stage12-preview-acl-fixed-install-one-v1]
+ permissions:
+   contents: read
+   actions: read
+@@ -24,15 +24,15 @@
+           $root="$env:RUNNER_TEMP\mw-bound-preview-install-v1"
+           if (Test-Path $root) {throw "fresh package root required"}
+           New-Item -ItemType Directory $root | Out-Null
+-          $dir="docs/research/bound-stage12-windows-preview-install-precommit-v1"
+-          $preCommit="de51d1e75c35094261fd10d5d15ff2385b591737"
++          $dir="docs/research/bound-stage12-preview-acl-fixed-install-precommit-v1"
++          $preCommit="e160f3660c26bd12ea14195699373d087eeddae2"
+           git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$root\precommit.zip" $preCommit $dir
+           if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+           Expand-Archive "$root\precommit.zip" "$root\precommit"
+           $inputDir="$root\precommit\$dir"
+           $pre="$inputDir\install-only-precommit.json"
+-          if ((Get-FileHash $pre -Algorithm SHA256).Hash.ToLowerInvariant() -ne "62256444a060f71f2838cbec4e38275eeaf031f3de676604efdefa80c19c0859") {throw "external precommit differs"}
+-          if ((Get-FileHash "$inputDir\expected-package-manifest.json" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "4cda41e34085a834937992acb0648093bddaafae8a9f35f65d6726a6ab08fc0f") {throw "independent manifest differs"}
++          if ((Get-FileHash $pre -Algorithm SHA256).Hash.ToLowerInvariant() -ne "4c0c1d9ccec6c056b91c38b2399a4b5b6ac881c9cbb7b7bab74662a0563253d5") {throw "external precommit differs"}
++          if ((Get-FileHash "$inputDir\expected-package-manifest.json" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "69e6b2c2263fd6af1a3fe07134b1b6f83682b0c74e22499dd3374c18a211d1b6") {throw "independent manifest differs"}
+           if ((Get-FileHash "$inputDir\package_gate.py" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "449299dd0fddb6b2c1f859b909815d701a2d41d0d2eb2e91ad16b881031cde4d") {throw "package gate source differs"}
+           $plan=Get-Content $pre -Raw | ConvertFrom-Json -AsHashtable
+           $retained="$root\stage-a.zip"
+@@ -70,10 +70,10 @@
+             python -I -B -c "import sys,zipfile,pathlib,hashlib; z=zipfile.ZipFile(sys.argv[1]); b=z.read(sys.argv[2]); assert hashlib.sha256(b).hexdigest()==sys.argv[4];p=pathlib.Path(sys.argv[3]);p.parent.mkdir(parents=True,exist_ok=True); f=p.open('xb');f.write(b);f.close()" $assetZip $record.path "$package\$dest" $record.sha256
+             if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+           }
+-          python -I -B "$inputDir\package_gate.py" build --root $package --manifest "$inputDir\expected-package-manifest.json" --expected-sha256 "4cda41e34085a834937992acb0648093bddaafae8a9f35f65d6726a6ab08fc0f" --zip "$root\MarketWorld-Bound-Preview.zip" --safe-output "$root\safe-package-build.json"
++          python -I -B "$inputDir\package_gate.py" build --root $package --manifest "$inputDir\expected-package-manifest.json" --expected-sha256 "69e6b2c2263fd6af1a3fe07134b1b6f83682b0c74e22499dd3374c18a211d1b6" --zip "$root\MarketWorld-Bound-Preview.zip" --safe-output "$root\safe-package-build.json"
+           if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+           New-Item -ItemType Directory "$root\fresh path with spaces" | Out-Null
+-          python -I -B "$inputDir\package_gate.py" extract --root "$root\fresh path with spaces\MarketWorld Bound Preview" --manifest "$inputDir\expected-package-manifest.json" --expected-sha256 "4cda41e34085a834937992acb0648093bddaafae8a9f35f65d6726a6ab08fc0f" --zip "$root\MarketWorld-Bound-Preview.zip" --safe-output "$root\safe-package-extract.json"
++          python -I -B "$inputDir\package_gate.py" extract --root "$root\fresh path with spaces\MarketWorld Bound Preview" --manifest "$inputDir\expected-package-manifest.json" --expected-sha256 "69e6b2c2263fd6af1a3fe07134b1b6f83682b0c74e22499dd3374c18a211d1b6" --zip "$root\MarketWorld-Bound-Preview.zip" --safe-output "$root\safe-package-extract.json"
+           if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+       - name: Actual extracted Doctor.cmd with embedded Python, no system Python or market
+         shell: pwsh
+@@ -114,6 +114,10 @@
+           if ((Get-FileHash "$session\safe-preimport.json" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "5c22ce0e3cebae8a153eb40a8254592ef62fe16b8899fde8b6ce495968212558") {throw "Doctor raw package preimport differs"}
+           Copy-Item "$session\safe-private-commitments.json" "$root\safe-doctor-commitments.json"
+           Copy-Item "$session\safe-preimport.json" "$root\safe-doctor-preimport.json"
++          $ownerProof=Get-Content -LiteralPath "$session\safe-owner-acl.json" -Raw | ConvertFrom-Json
++          if ($ownerProof.owner_current -ne $true -or $ownerProof.protected_dacl -ne $true -or $ownerProof.exact_current_and_system_rules -ne 2 -or $ownerProof.full_control_inheritable_no_inherited_parent_aces -ne $true -or $ownerProof.synthetic_child_inherited_private_only -ne $true -or $ownerProof.synthetic_child_deleted -ne $true -or $ownerProof.credential_created -ne $false) {throw "actual native owner ACL child proof differs"}
++          Copy-Item "$session\safe-owner-acl.json" "$root\safe-doctor-owner-acl.json"
++          if (Test-Path "$session\acl-check-not-a-credential.txt") {throw "disposable ACL test child not removed"}
+           if (Test-Path "$session\operator") {throw "unexpected market operator directory"}
+           if (Test-Path "$session\session.json") {throw "unexpected credential file"}
+           $bad=@(Get-ChildItem -LiteralPath $session -Recurse -File | Where-Object {$_.Name -match "\.(db|sqlite|sqlite3)(-wal|-shm|-journal)?$"})
+@@ -123,21 +127,22 @@
+           $rules=@($acl.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]))
+           $ids=@($rules | ForEach-Object {$_.IdentityReference.Value} | Sort-Object -Unique)
+           if (!$acl.AreAccessRulesProtected -or $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid -or (($ids -join ",") -ne ((@($sid,"S-1-5-18")|Sort-Object) -join ","))) {throw "owner ACL differs"}
+-          foreach ($rule in $rules) {if ($rule.IsInherited -or $rule.AccessControlType -ne "Allow") {throw "unexpected owner ACL rule"}}
++          if ($rules.Count -ne 2) {throw "unexpected owner ACE count"}
++          foreach ($rule in $rules) {if ($rule.IsInherited -or $rule.AccessControlType -ne "Allow" -or [int]$rule.FileSystemRights -ne 2032127 -or [int]$rule.InheritanceFlags -ne 3 -or [int]$rule.PropagationFlags -ne 0) {throw "unexpected owner ACL rule"}}
+           & "$fresh\participant-runtime\python.exe" -I -B -c "import sys,platform,importlib.util,importlib.metadata,hashlib,pathlib,ast; assert sys.version_info[:3]==(3,12,10) and sys.flags.isolated and sys.dont_write_bytecode and platform.system()=='Windows';assert importlib.util.find_spec('marketworld') is None and importlib.util.find_spec('pip') is None and not list(importlib.metadata.distributions());b=pathlib.Path(sys.argv[1]).read_bytes();assert hashlib.sha256(b).hexdigest()=='58bf7c2510bd2fe0c70a782708ffa66b29a59e11f288916830b261e2737a73b5';ast.parse(b);print('participant exact isolated stdlib-only SDK AST verified')" "$fresh\assets\bound_admission_sdk.py"
+           if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+-          @{status="native-install-only-green";package_manifest_sha256="4cda41e34085a834937992acb0648093bddaafae8a9f35f65d6726a6ab08fc0f";doctor_actual_exit_code=0;owner_acl_verified=$true;participant_stdlib_only_verified=$true;system_python_on_path=$false;market_started=$false;database_created=$false;credential_created=$false;listener_not_started_by_doctor_path=$true;scope="native install-only, no actual market or user PC"} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$root\safe-install-result.json"
++          @{status="native-install-only-green";package_manifest_sha256="69e6b2c2263fd6af1a3fe07134b1b6f83682b0c74e22499dd3374c18a211d1b6";doctor_actual_exit_code=0;owner_acl_verified=$true;owner_child_inheritance_verified=$true;owner_child_deleted=$true;participant_stdlib_only_verified=$true;system_python_on_path=$false;market_started=$false;database_created=$false;credential_created=$false;listener_not_started_by_doctor_path=$true;scope="native install-only, no actual market or user PC"} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$root\safe-install-result.json"
+       - uses: actions/upload-artifact@v4
+         if: success()
+         with:
+-          name: bound-stage12-windows-preview-portable-install-qualified
++          name: bound-stage12-windows-preview-portable-install-qualified-acl-v2
+           path: ${{ runner.temp }}/mw-bound-preview-install-v1/MarketWorld-Bound-Preview.zip
+           if-no-files-found: error
+           retention-days: 90
+       - uses: actions/upload-artifact@v4
+         if: always()
+         with:
+-          name: bound-stage12-windows-preview-install-safe
++          name: bound-stage12-windows-preview-install-safe-acl-v2
+           path: |
+             ${{ runner.temp }}/mw-bound-preview-install-v1/safe-package-build.json
+             ${{ runner.temp }}/mw-bound-preview-install-v1/safe-package-extract.json
+@@ -145,6 +150,7 @@
+             ${{ runner.temp }}/mw-bound-preview-install-v1/safe-doctor-status.json
+             ${{ runner.temp }}/mw-bound-preview-install-v1/safe-doctor-preimport.json
+             ${{ runner.temp }}/mw-bound-preview-install-v1/safe-doctor-commitments.json
++            ${{ runner.temp }}/mw-bound-preview-install-v1/safe-doctor-owner-acl.json
+             ${{ runner.temp }}/mw-bound-preview-install-v1/safe-install-result.json
+           if-no-files-found: warn
+ # No StartPreview/RunReference, no market, no retries. User-local release remains
+
