@@ -272,3 +272,23 @@ V2生成器网格检查2公开种子×5场景：24窗与6窗同日实体账本/�
 ### 新盘口API（独立可选，不替换已交付版）
 
 [PR57](https://github.com/111ignore6/marketworld/pull/57) opt-in published same-tick aggregate-top-depth-v1 public sidecar: 默认原tuple/FIFO、旧projection/评分不变，bounded cursor/no private identities，gross含自己且halts非保证执行。实际20/100两源13 boundaries旧投影及前史完全一致，520side中370 FIFO≠aggregate，F01 FIFO4324 vs gross8650。原生首次前置[52313960585](https://github.com/111ignore6/marketworld/actions/runs/52313960585)红，因为普通pip wheel checkout默认bundled plan CRLF raw SHA不符，正确fail-closed、未开市。仅harness child47abd710…用独立repo canonical exact raw已冻结plan；[52314645705](https://github.com/111ignore6/marketworld/actions/runs/52314645705)真Windows原生短13 ticks paired green相同370/520；默认route404，optin正确cursor/retry、future409、synthetic 1+999 aggregate1000，side capture中位0.3837ms/最大0.9925ms仅短样。原proof误写Linux的label保留，workflow/x64 gate核验证明真实Windows；非完整720。便携已交付ZIP本来正确LF未改。另只pin fixture文本LF普通wheel原装默认短启动待确认，非新默认市场设计。
+
+
+## 22:34 策略跨种子全程完成，多层流动性候选短对照完成
+
+[完整策略矩阵安全报告](https://github.com/111ignore6/marketworld/blob/evidence/postdelivery-strategy-matrix-v1/docs/research/postdelivery-strategy-matrix-v1/FINDINGS.md) archive `3cc42847caafb451f64a88479565450028bb8b2e`。4冻结新种子2026122801–04×原独立冻结A/B与cash=12/12真实完整720/180 Linux exact guarded撮合/经济运行 + 单独研究Plan seed/identity适配，2160实际决策及HTTP/action/fee/position/真实fill/ACK独立吻合，各seed三臂120历史/720外生world/实体账本严格相同，无失败或重跑，不是发布版正式多seed/正式模型排名。
+
+| seed | A真实已实现收益 | B真实已实现收益 | cash | A−B（百分点） |
+|---|---:|---:|---:|---:|
+| 2801 | +0.524384% | −0.137349% | 0 | +0.661733 |
+| 2802 | +0.384252% | +0.146583% | 0 | +0.237669 |
+| 2803 | +0.649368% | +0.095196% | 0 | +0.554172 |
+| 2804 | +0.546485% | −0.035528% | 0 | +0.582013 |
+
+均自行清仓。A平均+.526122%（样本SD.10914%），MDD均值.1678%，周转68.05%，费用平均34,010.75 minor；B平均+.017226%（SD.12844%），MDD.2934%，周转531.30%，费用265,503.5 minor，二正二负。等权last价指数各seed+.83–1.01%非可执行投资基准，两策略均未超过。这是可验证策略与成本差异，而非随机分发收益或能力正式排名；仅4个固定种子/同一场景族，两策略共享公共参考信息，不证明真实所有策略普遍有效。
+
+**多层方案42/42真实短对照成功**，冻结候选e1c12884…、6新seed211/307/401/503/601/701、同一实际120前史，formal首次刷新才切side；36 matched same absolute dose+6单独relative-top诊断。1200生成单元off等价、数量/fee/slots先验通过；独立审查stable previous-level cancel/prefetch/group bound及fee-reservation/库存约束。实际maker初始每侧总数量在6/6相同（36→108 orders），buy reservation要少而非注入资金/库存；基线该选定instrument ask价位数1/1/2/1/1/1，candidate 3/3/4/3/3/3。同预冻结绝对大单6,438–10,710股、相同limit，两profile 6/6全成交；candidate跨3–4档/基线1档，VWAP相对基线真实滑价中位9.43bp（8.13–9.89），费用多16–22 minor。当消耗相同整个容量仍5/6两profile无卖盘属正常容量耗尽边界；candidate独立relative-top 6/6成交、后面6/6仍剩4,293–7,141股卖盘，best ask相对hold立即提高2–7tick。大单+1 mid差中位1→3.5tick，+4/+12趋同，持续price影响仍偏弱，不能仅此转正。实际formal actions约2.37×，raw DB9.88→11.19MB，用户本阶段首要经济有效性而非性能，资源代价如实保留。需对同冻结四种子/三个策略的完整720/180运行做candidate paired回归，仍保留75/25 anchor防混淆，不调整已见结果，不替代已交付包。
+
+普通Windows wheel seed-plan raw LF问题另行[PR58](https://github.com/111ignore6/marketworld/pull/58) `9a884d146b20864b2663808f6ad409b2022a97dc`仅fixture文本属性、市场源码未改；真实[52315554545](https://github.com/111ignore6/marketworld/actions/runs/52315554545)新安装无override原计划exact raw 2f6…、contract200/history200 120/2400，在ready之前有意停止。PR57/58[完整独立原生安全ZIP证据](https://github.com/111ignore6/marketworld/blob/evidence/postdelivery-two-entrant-experience-v1/docs/research/postdelivery-two-entrant-experience/DEPTH-NATIVE-PROOF.md) archive4436b2452ebdced3aae5c6e12e045af9ec124e64，原失败保留；原便携包本来无此CRLF问题未改。版本分离，无默认推广。
+
+用户22:32已收到90场实际完成、原因及仍需完整候选验证的明确进展；科研验收未宣告结束。
