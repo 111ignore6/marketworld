@@ -1,0 +1,21 @@
+{
+  "actual_account_unchanged_by_transport": true,
+  "actual_unrelated_rows": 2100,
+  "all_pages_served": true,
+  "durable_chain_verified": true,
+  "exact_retry_idempotent": true,
+  "foreign_stale_skipped_cursor_rejected": true,
+  "initiated_fills": 300,
+  "legacy_ack_and_six_plan_identities_preserved": true,
+  "one_page_noGET_rejected": true,
+  "page_sizes": [
+    0,
+    256,
+    44
+  ],
+  "party_fills": 301,
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "premature_decision_and_receipt_rejected": true,
+  "receipt_digest_binds_cursor": true,
+  "scope": "actual 301 durable trades with scoped live HTTP synthetic pending/terminal states; no complete market or real 2s deadline qualification"
+}
