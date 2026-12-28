@@ -427,11 +427,16 @@ def run_session(
                 for e in execution
                 for i, action in enumerate(e["decision"]["actions"])
             }
-            trades = background = 0
+            trades = participant_party_fills = background = 0
             for raw_row in store.iter_timeline(RUN_ID, include_trades=True):
                 r = cast(dict[str, Any], raw_row)
                 if r["event_type"] not in ("submit_order", "cancel_order"):
                     continue
+                if r["tick"] > OFFSET:
+                    participant_party_fills += sum(
+                        1 for trade in r["trades"]
+                        if trade["buyer_id"] == ENTRANT or trade["seller_id"] == ENTRANT
+                    )
                 if r["participant_id"] == ENTRANT:
                     _match_action(r, expected_actions.pop(r["action_id"]))
                     actor.append(
@@ -548,7 +553,11 @@ def run_session(
         "decision_ingress": bridge.decision_evidence,
         "execution_receipts": execution,
         "durable_actor_actions": actor,
+        # Preserve the legacy initiator-only diagnostic; do not use it as total fills.
         "durable_actor_fills": trades,
+        "durable_initiated_fill_count": trades,
+        "durable_participant_party_fill_count": participant_party_fills,
+        "fill_count_semantics": "participant-party-per-durable-trade-v1",
         "durable_background_actions": background,
         "db_sha256": db_sha,
         "db_bytes": db.stat().st_size,
