@@ -107,3 +107,9 @@ tests/test_scripted_product.py text eol=lf
 .github/workflows/windows-scripted-product-contract.yml text eol=lf
 
 src/marketworld/doctor.py text eol=lf
+
+# Optional public aggregate top-depth source attestation.
+src/marketworld/runs/experiment.py text eol=lf
+src/marketworld/scenarios/paced_http_product.py text eol=lf
+src/marketworld/scenarios/paced_http_full_runtime.py text eol=lf
+tools/paced_aggregate_depth/short_probe.py text eol=lf
