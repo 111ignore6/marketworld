@@ -69,7 +69,7 @@ def run(package: Path, output: Path, addon: Path):
         runner = app / "endogenous" / "operator_local_product.py"
         need(py.is_file() and runner.is_file(), "delivered runtime/runner missing")
         env = dict(os.environ)
-        system = Path(env["SystemRoot"])
+        system = Path(os.environ["SystemRoot"])
         env.update({"PATH": str(system/"System32")+";"+str(system),
                     "PYTHONHOME": str(output/"missing-python-home"),
                     "PYTHONPATH": str(output/"missing-python-path"),
