@@ -86,7 +86,11 @@ class IndependentFixture(unittest.TestCase):
                           sell_order_id="so",executed_at=361,quantity=2,price_ticks=10)
         p.trade(t,"b","bo",361,"buy")
         with self.assertRaises(ValueError):p.trade(t,"b","bo",361,"buy")
-        r=p.result();rows=r["periods"]["after_public"]["symbols"]["F01"]
+        p.quotes={(s,w):(True,Fraction(10),100,200) for s in symbols for w in range(1,721)}
+        r=p.result(require_quotes=True);rows=r["periods"]["after_public"]["symbols"]["F01"]
+        self.assertEqual(rows["two_sided_unhalted_windows"],72)
+        self.assertEqual(rows["paid_and_two_sided_windows"],1)
+        self.assertEqual(rows["median_gross_bid_depth_shares"],{"numerator":100,"denominator":1})
         self.assertEqual(rows["day_rows"][0]["paid_vwap"],{"numerator":10,"denominator":1})
         self.assertIsNone(rows["day_rows"][1]["paid_vwap"]);self.assertFalse(rows["all_days_paid"])
         self.assertEqual(rows["paid_opportunity_blocks"],1);self.assertFalse(rows["meets_75_percent_blocks"])
@@ -98,6 +102,38 @@ class IndependentFixture(unittest.TestCase):
         p=PublicInputs({"F01":1000},{"F01":"energy"});r=d(-120,10,0)
         with self.assertRaises(ValueError):p.update(replace(public(-120,report=r),disclosures=(r,r)))
         with self.assertRaises(ValueError):anchor(spec,q(t=2),1)
+    def test_all_roster_one_window_order_and_digests_fictional(self):
+        from marketworld.participants.service import ActionReceipt
+        from marketworld.scenarios.economic_world import INDUSTRIES
+        ss=tuple(InstrumentSpec(f"F{i:02d}",f"F{i:02d}",initial_price_ticks=3500) for i in range(1,21))
+        shares={s.instrument_id:10000000 for s in ss};industry={s:INDUSTRIES[j%len(INDUSTRIES)] for j,s in enumerate(shares)}
+        roster=host.build_roster(ss,100,SEED,liquidity_profile="notional-v1",listed_shares=shares,
+                background_role_allocation_policy="seeded-value-coverage-v1")
+        hp=EndogenousPolicy(shares);ar=ActorReplay(roster,shares,industry,SEED,5)
+        book={s:replace(q(last=3500,t=None,b=3490,a=3510),instrument_id=s,name=s) for s in shares}
+        accounts={a.participant_id:AccountState(a.participant_id,a.initial_cash_minor,{a.symbol:a.initial_quantity}) for a in roster}
+        fixture=SimpleNamespace(current_tick=1,config=SimpleNamespace(instruments=ss),
+                                snapshot=lambda s:book[s],account=lambda pid:accounts[pid])
+        row=PublicWindow(-120,0,10000,(),(),tuple((s,999999) for s in shares),(("composite",999999),))
+        hp.advance_public(row);hp.start_market_window({s.instrument_id:s for s in ss},book,1)
+        expected=[]
+        for maker in (True,False):
+            group=sorted((a for a in roster if (a.role=="maker")==maker),key=lambda a:a.participant_id)
+            host.SeededRandomStreams(SEED).stream(f"background-refresh:seeded-phase-permutation-v1:{'maker' if maker else 'taker'}:1").shuffle(group)
+            for a in group:
+                spec2=next(s for s in ss if s.instrument_id==a.symbol)
+                for i in hp.intentions(a,spec2,book[a.symbol],SEED,1,accounts[a.participant_id],5,0,None):
+                    f=host._fresh_cash_submission(i,a,spec2,5,lambda _:accounts[a.participant_id])
+                    if f is not None:
+                        expected.append((a.participant_id,host._order_id(a,1,f.slot),asdict(f)))
+                        hp.record_submission(a,1,f,True,0)
+        actual=[]
+        for a,oid,payload,final in ar.actions(fixture,row):
+            actual.append((a.participant_id,oid,final))
+            receipt=ActionReceipt(oid,"fictional",a.participant_id,"submit_order",True,1,0,())
+            ar.observe(1,a,payload,final,receipt)
+        self.assertGreater(len(actual),0);self.assertEqual(actual,expected)
+        self.assertEqual(ar.audit_record(),hp.audit_record())
     def test_digests_bound_to_every_candidate_and_final(self):
         # Simple fictional pure transcript; no real exchange execution.
         h=EndogenousPolicy({"F01":1000});inp=PublicInputs({"F01":1000},{"F01":"energy"})

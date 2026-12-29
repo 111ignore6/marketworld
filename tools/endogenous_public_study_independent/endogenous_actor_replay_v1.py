@@ -250,7 +250,7 @@ class PublicInputs:
         self.reports={s:[] for s in self.symbols}
         self.tick=0;self.report_digest=sha256(canonical(self.shares)).hexdigest()
         self.issuer_digest=self.report_digest
-        self.position=None;self.signals={};self.seen={};self.corrected=set()
+        self.position=None;self.signals={};self.seen={};self.corrected=set();self.information_digest="0"*64
 
     def update(self,public):
         self.tick+=1
@@ -295,7 +295,10 @@ class PublicInputs:
         self.position=pos
         sums=Counter()
         for ind,val in self.signals.values():sums[ind]+=val
-        return {s:max(-10000,min(10000,sums[self.industries[s]])) for s in self.symbols}
+        out={s:max(-10000,min(10000,sums[self.industries[s]])) for s in self.symbols}
+        self.information_digest=extend(self.information_digest,{"tick":self.tick,"report_digest":self.report_digest,
+            "news":[{"event_id":n.event_id,"industry":n.industry,"signal_bps":n.signal_bps,"corrects_event_id":n.corrects_event_id} for n in public.news],"actor_signals":out})
+        return out
 
 def rational(value):
     return None if value is None else {"numerator":value.numerator,"denominator":value.denominator}
@@ -306,6 +309,7 @@ class PaidCoverage:
         self.symbols=tuple(symbols)
         self.role={t.participant_id:t.role for t in roster}
         self.cells=defaultdict(Counter)
+        self.quotes={}
         self.flow=defaultdict(Counter)
         self.count=0; self.volume=0;self.turnover=0
         self.trade_ids=set()
@@ -338,7 +342,30 @@ class PaidCoverage:
             r[key+"_paid_shares"]+=t.quantity
             r[key+"_paid_turnover_minor"]+=t.price_ticks*t.quantity
 
-    def result(self):
+    def capture_quotes(self,run,tick):
+        from marketworld.market.models import Side
+        if tick<=120:return
+        for s in self.symbols:
+            q=run.snapshot(s);b=q.best_bid;a=q.best_ask
+            two=(not q.trading_halted and b is not None and a is not None and 0<b[0]<a[0] and b[1]>0 and a[1]>0)
+            bid=run.top_price_depth(s,Side.BUY);ask=run.top_price_depth(s,Side.SELL)
+            if two:
+                check(bid is not None and ask is not None and bid.price_ticks==b[0] and ask.price_ticks==a[0]
+                      and bid.aggregate_quantity>=b[1] and ask.aggregate_quantity>=a[1],"actual top price depth differs")
+                spread=Fraction((a[0]-b[0])*20000,a[0]+b[0]);bd=bid.aggregate_quantity;ad=ask.aggregate_quantity
+            else:spread=bd=ad=None
+            self.quotes[s,tick-120]=(two,spread,bd,ad)
+
+    def result(self, *, require_quotes=False):
+        if require_quotes:check(len(self.quotes)==720*len(self.symbols),"complete actual quote support missing")
+        def med(vals):
+            vals=sorted(vals);n=len(vals)
+            return (Fraction(vals[n//2])+Fraction(vals[(n-1)//2]))/2 if n else None
+        def quote_support(symbol,starts):
+            rows=[self.quotes.get((symbol,w),(False,None,None,None)) for w in starts]
+            valid=[r for r in rows if r[0]]
+            return dict(two_sided_unhalted_windows=len(valid),paid_and_two_sided_windows=sum(r[0] and self.cells.get((symbol,w),{}).get("trades",0)>0 for r,w in zip(rows,starts,strict=True)),
+                        median_spread_bps=rational(med([r[1] for r in valid])),median_gross_bid_depth_shares=rational(med([r[2] for r in valid])),median_gross_ask_depth_shares=rational(med([r[3] for r in valid])))
         periods={}
         for label,days in PERIODS.items():
             rows={}
@@ -354,12 +381,12 @@ class PaidCoverage:
                     drows.append(dict(day=day,paid_trades=trades,paid_shares=shares,paid_turnover_minor=turnover,
                                       paid_vwap=rational(Fraction(turnover,shares)) if shares else None,
                                       traded_windows=sum(c.get("trades",0)>0 for c in cells),
-                                      windows=24,paid_opportunity_blocks=blocks,blocks=6))
+                                      windows=24,paid_opportunity_blocks=blocks,blocks=6,**(quote_support(symbol,list(range(start,start+24))) if require_quotes else {})))
                 support=all(d["paid_shares"]>0 for d in drows)
                 blocks=sum(d["paid_opportunity_blocks"] for d in drows)
                 rows[symbol]=dict(day_rows=drows,all_days_paid=support,paid_opportunity_blocks=blocks,
                     blocks=6*len(days),paid_opportunity_fraction=rational(Fraction(blocks,6*len(days))),
-                    meets_75_percent_blocks=4*blocks>=3*6*len(days))
+                    meets_75_percent_blocks=4*blocks>=3*6*len(days),**(quote_support(symbol,[w for day in days for w in range(day*24+1,day*24+25)]) if require_quotes else {}))
             periods[label]={"symbols":rows,
                  "target_all_days_paid":all(rows[s]["all_days_paid"] for s in TARGET),
                  "target_all_75_percent_blocks":all(rows[s]["meets_75_percent_blocks"] for s in TARGET)}
@@ -370,7 +397,7 @@ class PaidCoverage:
                               "symbol_days":30,"traded_windows":sum(c.get("trades",0)>0 for c in cells),"windows":720,
                               "paid_trades":sum(c.get("trades",0) for c in cells),
                               "paid_shares":sum(c.get("shares",0) for c in cells),
-                              "paid_turnover_minor":sum(c.get("turnover_minor",0) for c in cells)}
+                              "paid_turnover_minor":sum(c.get("turnover_minor",0) for c in cells),**(quote_support(symbol,list(range(1,721))) if require_quotes else {})}
         check(sum(x["paid_trades"] for x in lifetime.values())==self.count,"paid trade total")
         for label,total in (("paid_trades",self.count),("paid_shares",self.volume),("paid_turnover_minor",self.turnover)):
             for key in ("taker","resting"):
@@ -391,13 +418,14 @@ class ActorReplay:
             roles={a.role for a in self.roster if a.symbol==s}
             check({"maker","value"}<=roles,"missing maker/value coverage")
         self.input=PublicInputs(shares,industries)
-        self.market_digest=self.intent_digest=self.submission_digest="0"*64
+        self.market_digest=self.intent_digest=self.submission_digest=self.actual_action_digest="0"*64
+        self.semantic_checkpoints={}
         self.spreads={}
         self.counts=defaultdict(Counter);self.sizing=defaultdict(Counter)
         self.diagnostics=defaultdict(Counter)
         self.formal_diagnostics=defaultdict(Counter)
         self.paid=PaidCoverage(self.input.symbols,self.roster)
-        self.ticks=0;self.cancels=0;self.submits=0;self.prior=None
+        self.ticks=0;self.cancels=0;self.submits=0;self.prior=None;self.window_counts=None
 
     def capture_prior(self,run,next_tick):
         if next_tick>=121 and (next_tick-121)%24==0 and next_tick<=840:
@@ -417,6 +445,7 @@ class ActorReplay:
         tick=run.current_tick
         check(tick==self.ticks+1 and tick<=840,"nonsequential actor cut")
         self.ticks=tick
+        self.window_counts=dict.fromkeys(("submitted","accepted","cancelled","cancelled_accepted","rejected","fills_on_actions"),0)
         specs={sp.instrument_id:sp for sp in run.config.instruments}
         check(set(specs)==set(self.input.symbols) and all(sp.lot_size==1 for sp in specs.values()),"bound spec universe")
         signals=self.input.update(public)
@@ -487,13 +516,22 @@ class ActorReplay:
                         price_ticks=final["price_ticks"],quantity=final["quantity"],expected_revision=None),final
 
     def observe(self,tick,actor,payload,final,receipt):
+        r=asdict(receipt);r.pop("run_id",None)
+        self.actual_action_digest=extend(self.actual_action_digest,{"tick":tick,"actor":actor.participant_id,"payload":payload,"receipt":r})
         if final is None:
             self.cancels+=1
+            self.window_counts["cancelled"]+=1
+            self.window_counts["cancelled_accepted"]+=int(receipt.accepted)
+            self.window_counts["rejected"]+=int(not receipt.accepted)
             check(receipt.accepted and not receipt.trades,"actual predecessor cancel unexpectedly rejected or traded")
             return
         self.submits+=1
         count=self.counts[actor.role]
         accepted=receipt.accepted;fills=len(receipt.trades)
+        self.window_counts["submitted"]+=1
+        self.window_counts["accepted"]+=int(accepted)
+        self.window_counts["rejected"]+=int(not accepted)
+        self.window_counts["fills_on_actions"]+=fills
         check(type(accepted) is bool and (accepted or not fills),"rejected submit has fills")
         count["submitted"]+=1;count["accepted"]+=int(accepted);count[final["side"]+"_submitted"]+=1
         count["submitted_quantity"]+=final["quantity"]
@@ -510,25 +548,28 @@ class ActorReplay:
         for trade in receipt.trades:
             self.paid.trade(trade,actor.participant_id,payload["order_id"],tick,final["side"])
 
-    def result(self, host_audit,host_sizing):
-        check(self.ticks==840 and sum(c["generations"] for c in self.counts.values())==84000,"incomplete actor replay")
-        digest=dict(profile=PROFILE,issuer_sha256=self.input.issuer_digest,logical_tick=840,market_tick=840,
+    def audit_record(self):
+        return dict(profile=PROFILE,issuer_sha256=self.input.issuer_digest,logical_tick=self.ticks,market_tick=self.ticks,
                     report_digest=self.input.report_digest,market_digest=self.market_digest,intent_digest=self.intent_digest,
                     submission_digest=self.submission_digest,report_counts={s:len(x) for s,x in self.input.reports.items()},
                     roles={r:dict(c) for r,c in sorted(self.counts.items())})
+
+    def result(self, host_audit,host_sizing):
+        check(self.ticks==840 and sum(c["generations"] for c in self.counts.values())==84000,"incomplete actor replay")
+        digest=self.audit_record()
         if canonical(host_audit)!=canonical(digest):
             fields=[k for k in digest if canonical(host_audit.get(k))!=canonical(digest[k])]
             raise ValueError("independent actor audit mismatch: "+",".join(fields))
         equal(host_sizing,{r:dict(c) for r,c in self.sizing.items()},"independent formal sizing audit differs")
         return dict(actual_independent_actor_generations=84000,actual_verified_cancels=self.cancels,
-                    actual_verified_submits=self.submits,actor_audit=digest,role_sizing={r:dict(c) for r,c in self.sizing.items()},
+                    actual_verified_submits=self.submits,actor_audit=digest,semantic_actual_checkpoints=self.semantic_checkpoints,role_sizing={r:dict(c) for r,c in self.sizing.items()},
                     all_840_actor_diagnostics={r:dict(c) for r,c in self.diagnostics.items()},
                     formal_720_actor_diagnostics={r:dict(c) for r,c in self.formal_diagnostics.items()},
-                    actual_paid_coverage=self.paid.result(),
+                    actual_paid_coverage=self.paid.result(require_quotes=True),
                     scope="Independent report/sentiment/anchor/RNG/intent/reservation/sizing formulas from externally admitted public rows and pre-action replay states; exact durable cancel/submit/receipt and actual paid role flow. Exchange implementation replay shared with attested wheel; outer separate all-account settlement, history, public projection and immutable source/admission required.")
 
 def verify_actor_timeline(store, context, roster, history, formal, industries, listed_shares,
-                          host_audit, host_sizing, *, entrant_id="entrant"):
+                          host_audit, host_sizing, *, host_history_audit, host_background_rows, entrant_id="entrant"):
     """Read the admitted retained store only. Does not create a market or new seed.
 
     History and formal MUST come from the outer independent nominal/projection
@@ -552,11 +593,20 @@ def verify_actor_timeline(store, context, roster, history, formal, industries, l
         check(p.cash_minor==a.initial_cash_minor and p.positions=={a.symbol:a.initial_quantity},"actor genesis assets differ")
     run=ExperimentRun(config); executor=RunManager()
     actor=ActorReplay(roster,listed_shares,industries,config.seed,config.fee_bps)
-    views=iter((*history,*formal)); expected=None;registered=set();sequence=0;last_tick=0;started=False
+    views=iter((*history,*formal));background=iter(host_background_rows)
+    expected=None;registered=set();sequence=0;last_tick=0;started=False
     def finish_window():
         nonlocal expected
         if expected is not None:
             check(next(expected,None) is None,"expected actor action missing before next tick")
+            if actor.ticks==120:
+                equal(actor.audit_record(),host_history_audit,"independent historical actor audit differs")
+            if actor.ticks in (312,360):
+                actor.semantic_checkpoints[str(actor.ticks)]={"actor_information_sha256":actor.input.information_digest,
+                    "actor_audit":actor.audit_record(),"actual_semantic_action_tape_sha256":actor.actual_action_digest}
+            if actor.ticks>120:
+                actor.paid.capture_quotes(run,actor.ticks)
+                equal(next(background),dict(market_window=actor.ticks-120,logical_tick=actor.ticks,actual_background=actor.window_counts),"actual per-window background action summary differs")
             expected=None
     for event in store.iter_timeline(rid, include_trades=True):
         kind=event["event_type"];payload=event["payload"]
@@ -607,7 +657,7 @@ def verify_actor_timeline(store, context, roster, history, formal, industries, l
         if kind not in ("submit_order","cancel_order"):
             check(not event["trades"],"non-action durable paid trade")
     finish_window()
-    check(started and run.current_tick==841 and run.status is RunStatus.COMPLETED,"incomplete actor timeline")
+    check(started and run.current_tick==841 and run.status is RunStatus.COMPLETED and next(background,None) is None,"incomplete actor timeline or extra background summary")
     result=actor.result(host_audit,host_sizing)
     result["independent_actor_replay_state_fingerprint"]=stream_state_fingerprint(run)
     result["independent_actor_replay_fee_state_sha256"]=replayed_fee_state_sha256(run,participants)
