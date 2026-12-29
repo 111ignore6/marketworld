@@ -1,0 +1,180 @@
+# INERT template. Root may activate exactly once after separate Stage B owner
+# activation and actual Stage A ZIP/manifest/precommit independent raw readback.
+name: Endogenous public study four fixed Windows H0 H pairs
+on:
+  push:
+    branches: [evidence/endogenous-public-study-native-stage-b-approved-v2]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: endogenous-public-study-four-pairs-v2
+  cancel-in-progress: false
+jobs:
+  first-wave:
+    if: ${{ true }} # root approved exact four-slot Stage B
+    runs-on: windows-latest
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        slot: [1, 2]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.10'
+          architecture: x64
+      - name: One exact frozen slot, H0 then H, independent native replay
+        shell: pwsh
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+          FIXED_SLOT: ${{ matrix.slot }}
+        run: |
+          $ErrorActionPreference="Stop"
+          $out="$env:RUNNER_TEMP\endogenous-native-slot-$env:FIXED_SLOT"
+          $slot=[int]$env:FIXED_SLOT
+          try {
+            if ($env:GITHUB_RUN_ATTEMPT -ne "1") {throw "no rerun"}
+            $hc="702169e7c92f62c5aa6f849456e9380d66828ff0";$ht="093feeb9f0a7567a85c46fec373d4666f49f3821"
+            $ac="85d076588387111ab0480f89bcf11b9545d05875";$at="5afacd1e8a5e00c9fde442273a63914dfb51fb1c"
+            $frozenId="18115734159";$frozenSha="0f742a67097e21ef4ce3185dd712cfaae259907380a1818a69dcff18d68e551d"
+            $manifest="583a440eed81090e39f7760b014ae79367b6fc73d6a83a674e6503e0961aaf34";$precommit="7632a8f940165cda0d657a554e5b1f8994e9c72be7b841138019af46d6c2f72d"
+            $actSha="549bd06b590f512c59e3461289dc857f1a425ec85d9c5f68178f57cea05b8730"
+            foreach ($pair in @(@($hc,$ht),@($ac,$at))) {
+              if ((git rev-parse "$($pair[0])^{tree}") -ne $pair[1]) {throw "exact reviewed external tree differs"}
+            }
+            $h="$env:RUNNER_TEMP\endogenous-native-harness"
+            git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$h.zip" $hc tools/endogenous_public_study_native/native_stage_b.ps1
+            if ($LASTEXITCODE -ne 0) {throw "harness archive failed"}
+            Expand-Archive "$h.zip" $h
+            $actPath="docs/research/endogenous-public-study-native-stage-b-activation-v2.json"
+            $ar="$env:RUNNER_TEMP\endogenous-stage-b-activation"
+            git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$ar.zip" $ac $actPath
+            if ($LASTEXITCODE -ne 0) {throw "activation archive failed"}
+            Expand-Archive "$ar.zip" $ar
+            $activation="$ar\$actPath"
+            if ((Get-FileHash $activation -Algorithm SHA256).Hash.ToLowerInvariant() -ne $actSha) {throw "separate exact Stage B activation differs"}
+            $frozen="$env:RUNNER_TEMP\exact-endogenous-frozen-source-plan.zip"
+            $headers=@{Authorization="Bearer $env:GH_READ_TOKEN";Accept="application/vnd.github+json"}
+            Invoke-WebRequest -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/$frozenId/zip" -OutFile $frozen
+            Remove-Item Env:GH_READ_TOKEN
+            & "$h\tools\endogenous_public_study_native\native_stage_b.ps1" -FrozenBundleZip $frozen -ExpectedFrozenBundleZipSha $frozenSha -ExpectedBundleManifestSha $manifest -ExpectedExternalPrecommitSha $precommit -ActivationEnvelope $activation -ExpectedActivationSha $actSha -Slot $slot -OutputRoot $out
+          } catch {
+            if (-not (Test-Path "$out\safe")) {New-Item -ItemType Directory -Force "$out\safe" | Out-Null}
+            @{version="endogenous-native-outer-stage-b-red-v2";slot=$slot;failure_class=$_.Exception.GetType().Name;ranking_eligible=$false;score_eligible=$false;no_reroll=$true} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$out\safe\safe-outer-stage-b-failure.json"
+            throw
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: endogenous-public-study-slot-${{ matrix.slot }}-safe-only
+          path: |
+            ${{ runner.temp }}/endogenous-native-slot-${{ matrix.slot }}/safe/safe-slot-status.json
+            ${{ runner.temp }}/endogenous-native-slot-${{ matrix.slot }}/safe/safe-host-engine-status.json
+            ${{ runner.temp }}/endogenous-native-slot-${{ matrix.slot }}/safe/safe-independent-slot-result.json
+            ${{ runner.temp }}/endogenous-native-slot-${{ matrix.slot }}/safe/safe-stage-b-failure.json
+            ${{ runner.temp }}/endogenous-native-slot-${{ matrix.slot }}/safe/safe-outer-stage-b-failure.json
+            ${{ runner.temp }}/endogenous-native-slot-${{ matrix.slot }}/safe-preimport.json
+          if-no-files-found: warn
+          retention-days: 90
+  second-wave:
+    needs: [first-wave]
+    if: ${{ true && needs.first-wave.result == 'success' }} # root approved; technical prerequisite retained
+    runs-on: windows-latest
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        slot: [3, 4]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.10'
+          architecture: x64
+      - name: One exact frozen slot, H0 then H, independent native replay
+        shell: pwsh
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+          FIXED_SLOT: ${{ matrix.slot }}
+        run: |
+          $ErrorActionPreference="Stop"
+          $out="$env:RUNNER_TEMP\endogenous-native-slot-$env:FIXED_SLOT"
+          $slot=[int]$env:FIXED_SLOT
+          try {
+            if ($env:GITHUB_RUN_ATTEMPT -ne "1") {throw "no rerun"}
+            $hc="702169e7c92f62c5aa6f849456e9380d66828ff0";$ht="093feeb9f0a7567a85c46fec373d4666f49f3821"
+            $ac="85d076588387111ab0480f89bcf11b9545d05875";$at="5afacd1e8a5e00c9fde442273a63914dfb51fb1c"
+            $frozenId="18115734159";$frozenSha="0f742a67097e21ef4ce3185dd712cfaae259907380a1818a69dcff18d68e551d"
+            $manifest="583a440eed81090e39f7760b014ae79367b6fc73d6a83a674e6503e0961aaf34";$precommit="7632a8f940165cda0d657a554e5b1f8994e9c72be7b841138019af46d6c2f72d"
+            $actSha="549bd06b590f512c59e3461289dc857f1a425ec85d9c5f68178f57cea05b8730"
+            foreach ($pair in @(@($hc,$ht),@($ac,$at))) {
+              if ((git rev-parse "$($pair[0])^{tree}") -ne $pair[1]) {throw "exact reviewed external tree differs"}
+            }
+            $h="$env:RUNNER_TEMP\endogenous-native-harness"
+            git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$h.zip" $hc tools/endogenous_public_study_native/native_stage_b.ps1
+            if ($LASTEXITCODE -ne 0) {throw "harness archive failed"}
+            Expand-Archive "$h.zip" $h
+            $actPath="docs/research/endogenous-public-study-native-stage-b-activation-v2.json"
+            $ar="$env:RUNNER_TEMP\endogenous-stage-b-activation"
+            git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$ar.zip" $ac $actPath
+            if ($LASTEXITCODE -ne 0) {throw "activation archive failed"}
+            Expand-Archive "$ar.zip" $ar
+            $activation="$ar\$actPath"
+            if ((Get-FileHash $activation -Algorithm SHA256).Hash.ToLowerInvariant() -ne $actSha) {throw "separate exact Stage B activation differs"}
+            $frozen="$env:RUNNER_TEMP\exact-endogenous-frozen-source-plan.zip"
+            $headers=@{Authorization="Bearer $env:GH_READ_TOKEN";Accept="application/vnd.github+json"}
+            Invoke-WebRequest -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/$frozenId/zip" -OutFile $frozen
+            Remove-Item Env:GH_READ_TOKEN
+            & "$h\tools\endogenous_public_study_native\native_stage_b.ps1" -FrozenBundleZip $frozen -ExpectedFrozenBundleZipSha $frozenSha -ExpectedBundleManifestSha $manifest -ExpectedExternalPrecommitSha $precommit -ActivationEnvelope $activation -ExpectedActivationSha $actSha -Slot $slot -OutputRoot $out
+          } catch {
+            if (-not (Test-Path "$out\safe")) {New-Item -ItemType Directory -Force "$out\safe" | Out-Null}
+            @{version="endogenous-native-outer-stage-b-red-v2";slot=$slot;failure_class=$_.Exception.GetType().Name;ranking_eligible=$false;score_eligible=$false;no_reroll=$true} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$out\safe\safe-outer-stage-b-failure.json"
+            throw
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: endogenous-public-study-slot-${{ matrix.slot }}-safe-only
+          path: |
+            ${{ runner.temp }}/endogenous-native-slot-${{ matrix.slot }}/safe/safe-slot-status.json
+            ${{ runner.temp }}/endogenous-native-slot-${{ matrix.slot }}/safe/safe-host-engine-status.json
+            ${{ runner.temp }}/endogenous-native-slot-${{ matrix.slot }}/safe/safe-independent-slot-result.json
+            ${{ runner.temp }}/endogenous-native-slot-${{ matrix.slot }}/safe/safe-stage-b-failure.json
+            ${{ runner.temp }}/endogenous-native-slot-${{ matrix.slot }}/safe/safe-outer-stage-b-failure.json
+            ${{ runner.temp }}/endogenous-native-slot-${{ matrix.slot }}/safe-preimport.json
+          if-no-files-found: warn
+          retention-days: 90
+  wave-status:
+    needs: [first-wave, second-wave]
+    if: ${{ always() && true }} # retain wave status
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - name: Retain wave-level attempted or blocked status
+        shell: pwsh
+        env:
+          FIRST_RESULT: ${{ needs.first-wave.result }}
+          SECOND_RESULT: ${{ needs.second-wave.result }}
+        run: |
+          $safe="$env:RUNNER_TEMP\endogenous-wave-status.json"
+          $blocked=$env:FIRST_RESULT -ne "success"
+          @{version="endogenous-public-study-native-wave-status-v2";first_wave_result=$env:FIRST_RESULT;second_wave_result=$env:SECOND_RESULT;first_wave_slots=@(1,2);second_wave_slots=@(3,4);later_slots_blocked_pending_technical_review=$blocked;no_reroll=$true;ranking_eligible=$false;score_eligible=$false} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 $safe
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: endogenous-public-study-wave-status-safe-only
+          path: ${{ runner.temp }}/endogenous-wave-status.json
+          if-no-files-found: warn
+          retention-days: 90
+# No raw DB, private market/actor/fee trajectories, credentials or process logs.
+# No automatic retry, seed replacement, or scientific-result-based skip.
