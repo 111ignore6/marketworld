@@ -178,18 +178,24 @@ class SyntheticNominalContrast(unittest.TestCase):
         windows = []
         for i in range(720):
             d,w = divmod(i,24)
-            prices = dict.fromkeys(names,100)
-            if shock and d in (9,10,11):
-                prices["F01"], prices["F06"] = 98,102
-                prices["F11"] = 99 if w < 12 else 100
+            base = 100 + 10*d
+            prices = dict.fromkeys(names, base)
+            if shock and d in (10, 11, 12):
+                prices["F01"], prices["F06"] = base-14, base+14
+                prices["F11"] = base-7 if w < 12 else base
+            elif shock and d in (9,13):
+                # Neighbor days are deliberate decoys, outside D10–D12.
+                prices["F01"] = base + 40
             windows.append(PublicWindow(d,w,10000,(),(),tuple(prices.items()),()))
         truth = []
         for day in range(150):
             flows = []
             for symbol in names:
-                units = 10
-                if shock and day == 127:
+                units = 10 + day
+                if shock and day == 128:  # actual D8
                     units += 1 if symbol == "F01" else -1 if symbol == "F06" else 0
+                elif shock and day == 137:  # actual D17, inclusive
+                    units += 2 if symbol == "F11" else -2 if symbol == "F16" else 0
                 flows.append(SimpleNamespace(symbol=symbol,output_produced_units=20,
                     final_sold_units=units,internal_sold_units=0,final_receipts_minor=units*10,
                     internal_receipts_minor=0))
@@ -200,9 +206,30 @@ class SyntheticNominalContrast(unittest.TestCase):
     def test_full_window_equal_weight_and_seller_cancellation_not_nonbinding(self) -> None:
         baseline, shocked = self.world(shock=False), self.world(shock=True)
         got = c.compute_nominal_contrast(baseline, shocked)
-        # F01 and F06 equal/opposite −200/+200bp. F11 half the day's
-        # windows at 99, half 100 => −50bp, four equal weights => −12.5bp.
-        assert (got.reference_numerator, got.reference_denominator) == (-25,2)
+        # Explicit absolute coordinate landmarks, independently of reducer slices.
+        assert (baseline.trading[192].day, baseline.trading[192].window) == (8,0)
+        assert (baseline.trading[240].day, baseline.trading[240].window) == (10,0)
+        assert (baseline.trading[311].day, baseline.trading[311].window) == (12,23)
+        assert baseline.truth[128].day == 128 and baseline.truth[137].day == 137
+        # D3,4,5 pre mean=(130+140+150)/3=140. F01/F06 cancel.
+        # F11: half of each D10,11,12 at -7 ticks, other half unchanged.
+        # -3.5/140*10000/4 = -62.5 bp exactly; D9/D13 excluded.
+        assert (got.reference_numerator, got.reference_denominator) == (-125, 2)
+        # Explicit ten D8–D17 expected quantities, not derived by a shared
+        # day-index expression. Endpoint D17 is changed, D7/D18 excluded.
+        expected_rows = []
+        days = ((8,138),(9,139),(10,140),(11,141),(12,142),
+                (13,143),(14,144),(15,145),(16,146),(17,147))
+        changes = {("F01",8):1, ("F06",8):-1, ("F11",17):2, ("F16",17):-2}
+        for role in ("H0","H"):
+            for sym in ("F01","F06","F11","F16"):
+                for day,base_qty in days:
+                    qty = base_qty + (changes.get((sym,day),0) if role == "H" else 0)
+                    expected_rows.append({"role":role,"symbol":sym,"day":day,
+                        "produced_units":20,"paid_final_units":qty,"paid_intercompany_units":0,
+                        "paid_final_minor":qty*10,"paid_intercompany_minor":0})
+        raw = json.dumps(expected_rows,sort_keys=True,separators=(",",":")).encode()
+        assert got.seller_rows_sha256 == h(raw)
         assert got.paid_quantity_delta == got.paid_payment_minor_delta == 0
         assert got.quantity_diverged and got.payment_diverged and got.binding
         assert got.direction == -1
@@ -212,13 +239,13 @@ class SyntheticNominalContrast(unittest.TestCase):
 
     def test_missing_nominal_window_and_wrong_seller_day_rejected(self) -> None:
         baseline, shocked = self.world(shock=False), self.world(shock=True)
-        bad_window = replace(shocked.trading[48], reference_ticks=())
+        bad_window = replace(shocked.trading[240], reference_ticks=())
         malformed = replace(shocked,
-                            trading=(*shocked.trading[:48], bad_window, *shocked.trading[49:]))
+                            trading=(*shocked.trading[:240], bad_window, *shocked.trading[241:]))
         with self.assertRaises(ValueError):
             c.compute_nominal_contrast(baseline, malformed)
-        malformed_day = SimpleNamespace(day=126, flows=shocked.truth[127].flows)
-        malformed = replace(shocked,truth=(*shocked.truth[:127],malformed_day,*shocked.truth[128:]))
+        malformed_day = SimpleNamespace(day=127, flows=shocked.truth[128].flows)
+        malformed = replace(shocked,truth=(*shocked.truth[:128],malformed_day,*shocked.truth[129:]))
         with self.assertRaises(ValueError):
             c.compute_nominal_contrast(baseline, malformed)
 
