@@ -1,0 +1,43 @@
+{
+  "version": "marketworld-native-owner-product-candidate-static-readback-v1",
+  "run_id": 52554069081,
+  "build_job_id": 162603690932,
+  "artifact_id": 18156914830,
+  "package_source_commit": "1ac5549381c1615c301374607cc49e8dae2a3384",
+  "native_build_success": true,
+  "native_short_verified": false,
+  "exact_external_code_files": 19,
+  "exact_runtime_metadata_count": 21,
+  "exact_runtime_static_files": 24,
+  "exact_wheel_source_files": 309,
+  "legacy_source_files": 44,
+  "native_runtime_verification": {
+    "host_wheel_sha256": "9a0b79ae07602b5f72683c30db254ffb8811ae0d39f4a9f5635db8270468ad18",
+    "lock_sha256": "bfe48c1f8cc9f4c24be3b761e6272c6b26b91886f4e768ae88a9ddbbcaf7aed6",
+    "metadata_inventory_sha256": "c4c4bef6a680775d8096249f7a8b9242cf747cc7af612d95b35375a5e9d0401e",
+    "package_files_checked": 309,
+    "runtime_hash_lock_sha256": "e71afbb5bab082075688fc431eed842754dd49a8b94c2ce3146357d0fa2ad0af",
+    "runtime_wheels_checked": 20,
+    "scope": "retained-artifacts-and-raw-package-wheel-installed-equality-plus-installed-metadata-v1",
+    "source_commit": "2d1b98c4c33e10dd36eae12406fc0207dd77ea10",
+    "source_package_sha256": "dcc9fa7ff79261ba2307685bc25c40664e9e9585492e069bff53a8c289dd6f25",
+    "source_tree": "45ca96ce07317fed2455ac56f73234b463af8368",
+    "source_zip_sha256": "a5ad7d2ae33427e2cdf6c481f063862db7f19e135a4a6ee0f8f49b72b9a189ee"
+  },
+  "no_frozen_market_or_raw_database": true,
+  "outer_artifact_bytes": 53577517,
+  "outer_artifact_sha256": "d0caab405b8a912f414be110c9f8b0df2b405bd0ac896830931b30b8d83b1728",
+  "owner_local_unranked": true,
+  "package_bytes": 54059940,
+  "package_filename": "MarketWorld-endogenous-owner-win-x64.zip",
+  "package_files": 3432,
+  "package_sha256": "b0ecb168d08edaf0d92ce68122079f96adb833841f92dd03e57ce93b6face01d",
+  "static_source_hashes_verified": true,
+  "uncompressed_breakdown": {
+    "endogenous": 529787,
+    "endogenous-artifacts": 11067317,
+    "endogenous-runtime": 55776481,
+    "runtime": 55369536
+  },
+  "uncompressed_bytes": 122920665
+}

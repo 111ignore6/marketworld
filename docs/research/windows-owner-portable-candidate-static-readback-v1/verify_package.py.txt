@@ -1,0 +1,64 @@
+# URL, OUTER_SHA and PACKAGE_HEAD supplied separately by verifier; no access URL retained.
+import hashlib,io,json,zipfile,base64,urllib.request
+def h(x):return hashlib.sha256(x).hexdigest()
+def can(o):return json.dumps(o,sort_keys=True,separators=(",",":"),allow_nan=False).encode()
+def need(ok,detail):
+ if not ok:raise ValueError(detail)
+raw=urllib.request.urlopen(URL,timeout=120).read()
+need(h(raw)==OUTER_SHA,"outer package artifact SHA")
+with zipfile.ZipFile(io.BytesIO(raw)) as outer:
+ need(outer.testzip() is None,"outer package CRC")
+ files=[n for n in outer.namelist() if not n.endswith("/")]
+ need(len(files)==2 and len(set(files))==2,"outer package file set")
+ zip_names=[n for n in files if n.endswith(".zip")]
+ need(len(zip_names)==1,"one package zip")
+ name=zip_names[0];inner=outer.read(name)
+ side=outer.read(name+".sha256").decode().strip().split()
+ need(side[0]==h(inner) and side[1]==name.split("/")[-1],"package zip exact sidecar")
+with zipfile.ZipFile(io.BytesIO(inner)) as z:
+ need(z.testzip() is None,"inner portable CRC")
+ names={n for n in z.namelist() if not n.endswith("/")}
+ need(len(names)==len([n for n in z.namelist() if not n.endswith("/")]) and
+      len({n.casefold() for n in names})==len(names) and all(not n.startswith("/") and ".." not in n.split("/") and "\\" not in n and ":" not in n for n in names),"portable path uniqueness")
+ need(not any(n.startswith("endogenous-artifacts/frozen-local/") or n.endswith((".db",".sqlite",".sqlite3")) for n in names),"package contains frozen/raw database")
+ old=json.loads(z.read("PRODUCT-SOURCE.json"));rt=json.loads(z.read("ENDOGENOUS-RUNTIME.json"));code=json.loads(z.read("ENDOGENOUS-CODE.json"))
+ need(old["host_source_commit"]==rt["expected"]["source_commit"]=="2d1b98c4c33e10dd36eae12406fc0207dd77ea10" and old["host_source_tree"]==rt["expected"]["source_tree"]=="45ca96ce07317fed2455ac56f73234b463af8368","final host commit/tree")
+ need(old["package_source_commit"]==code["source_commit"]==PACKAGE_HEAD,"exact packaged checkout")
+ need(old["host_package_tree"]=="013346dfea40429b242a9c877b603f9f87a69bda" and old["host_pyproject_blob"]=="ecc325884ad0ccd097a982aaccfbe03c8daab69d","exact unchanged wheel src tree")
+ need(rt["donor_zip_sha256"]=="e0944fae977fd13b37920e4ee51f6bdf1c263917825a3cc0ec022821963ed44a" and rt["runtime_wheels"]==20,"exact runtime donor")
+ for n,sha in rt["static_files_sha256"].items():need(h(z.read("endogenous-artifacts/"+n))==sha,"static raw SHA differs "+n)
+ static_names={n[len("endogenous-artifacts/"):] for n in names if n.startswith("endogenous-artifacts/")}
+ need(static_names==set(rt["static_files_sha256"]),"exact static artifact file set")
+ for n,sha in code["files"].items():need(h(z.read("endogenous/"+n))==sha,"external code SHA differs "+n)
+ need({n[len("endogenous/"):] for n in names if n.startswith("endogenous/")}==set(code["files"]),"exact packaged external code set")
+ need(code["files"]["endogenous_local_participant_sdk_v1.py"]=="f01cb96dc85588888260f3b7820bf23480ec46870e0f362e19b483f94bb1a9c8","SDK")
+ need(h(can({n.split("/",1)[1]:v for n,v in code["files"].items() if n.startswith("external-verifier/")}))=="6765c364ebae6dfe4c8155383431f174394b9c5d32590522fa2bedced118c19e","primary bundle")
+ need(code["files"]["verify_local_selector_parity_v1.py"]=="40dfbd75577737485e908927992a467eadee6b1b2ca14378decf7d5d3d674296","retained selector")
+ for n,v in old["source_file_sha256"].items():need(h(z.read("runtime/packages/marketworld/"+n))==v,"legacy installed source differs")
+ for n,v in old["paced_source_attestation"]["module_sha256"].items():need(h(z.read("runtime/packages/marketworld/scenarios/"+n))==v,"legacy paced source differs")
+ for n in ("Start.cmd","Batch.cmd","ControlServer.cmd","ProductSession.cmd","ProductPacedSession.cmd","ProductClient.cmd","ProductPacedClient.cmd","ProductEndogenous.cmd","ProductEndogenousManifest.cmd","ProductEndogenousPrepare.cmd","ProductEndogenousSession.cmd","ENDOGENOUS-PRODUCT.md"):need(n in names,"missing legacy/new entrypoint")
+ for n in ("ProductEndogenous.cmd","ProductEndogenousManifest.cmd","ProductEndogenousPrepare.cmd","ProductEndogenousSession.cmd"):
+  body=z.read(n);need(b'endogenous-runtime\\python.exe' in body and b'-I -B -X utf8' in body,"wrong runtime command")
+ expected=rt["expected"];host=[n for n in names if n.startswith("endogenous-artifacts/host/") and n.endswith(".whl")];deps=[n for n in names if n.startswith("endogenous-artifacts/wheelhouse/") and n.endswith(".whl")]
+ need(len(host)==1 and len(deps)==20 and h(z.read(host[0]))==expected["host_wheel_sha256"]==old["project_wheel_sha256"],"same exact wheel")
+ need(h(z.read("endogenous-artifacts/source.zip"))==expected["source_zip_sha256"] and h(z.read("endogenous-artifacts/runtime-win-cp312-hashes.txt"))==expected["runtime_hash_lock_sha256"],"source/lock raw hash")
+ with zipfile.ZipFile(io.BytesIO(z.read(host[0]))) as wheel:
+  pkg={n[len("marketworld/"):]:h(wheel.read(n)) for n in wheel.namelist() if n.startswith("marketworld/") and not n.endswith("/")}
+  need(len(pkg)==309,"actual exact wheel source count")
+  for n,v in pkg.items():
+   need(h(z.read("endogenous-runtime/packages/marketworld/"+n))==v,"embedded new package differs "+n)
+   need(h(z.read("runtime/packages/marketworld/"+n))==v,"embedded legacy package differs "+n)
+  need({n[len("endogenous-runtime/packages/marketworld/"):] for n in names if n.startswith("endogenous-runtime/packages/marketworld/")}==set(pkg),"exact new runtime package file set")
+ with zipfile.ZipFile(io.BytesIO(z.read("endogenous-artifacts/source.zip"))) as source:
+  have={n[len("src/marketworld/"):]:h(source.read(n)) for n in source.namelist() if n.startswith("src/marketworld/") and not n.endswith("/")}
+  for n,v in have.items():need(pkg.get(n)==v,"source/wheel differs "+n)
+  # one setuptools forced-include fixture accounted separately by native source-lock
+  need(set(pkg)-set(have)<={"scenarios/reference-liquidity-halt-v1.json"},"unexplained wheel source extras")
+  for n in set(pkg)-set(have):need(h(source.read("scenarios/reference-liquidity-halt-v1.json"))==pkg[n],"forced fixture differs")
+ need(any(n.startswith("runtime/packages/lz4-") and n.endswith(".dist-info/METADATA") for n in names) and not any(n.startswith("endogenous-runtime/packages/lz4-") for n in names),"legacy-only lz4 isolation")
+ new_dists={n.split("/")[2] for n in names if n.startswith("endogenous-runtime/packages/") and ".dist-info/" in n and n.endswith("/METADATA")}
+ need(len(new_dists)==21,"exact installed 20 dependency+host metadata count")
+ need(rt["embedded_runtime_verification"]["runtime_wheels_checked"]==20 and rt["embedded_runtime_verification"]["package_files_checked"]==309,"actual embedded runtime verification proof")
+ size={p:sum(i.file_size for i in z.infolist() if i.filename.startswith(p+"/")) for p in ("runtime","endogenous-runtime","endogenous-artifacts","endogenous")}
+ out={"outer_artifact_sha256":h(raw),"outer_artifact_bytes":len(raw),"package_filename":name,"package_sha256":h(inner),"package_bytes":len(inner),"package_files":len(names),"uncompressed_bytes":sum(i.file_size for i in z.infolist()),"uncompressed_breakdown":size,"legacy_source_files":len(old["source_file_sha256"]),"exact_wheel_source_files":len(pkg),"exact_runtime_metadata_count":len(new_dists),"exact_runtime_static_files":len(static_names),"exact_external_code_files":len(code["files"]),"native_runtime_verification":rt["embedded_runtime_verification"],"owner_local_unranked":True,"no_frozen_market_or_raw_database":True,"static_source_hashes_verified":True}
+ print("RESULT="+json.dumps(out,sort_keys=True))
