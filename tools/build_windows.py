@@ -409,6 +409,7 @@ def build(
     native_wheel: Path | None = None, native_wheel_sha256: str | None = None,
     include_product: bool = False, product_host_source: str | None = None,
     product_board: Path | None = None, product_board_sha256: str | None = None,
+    exact_endogenous_bundle: Path | None = None, exact_endogenous_bundle_sha256: str | None = None,
 ) -> None:
     if (native_wheel is None) != (native_wheel_sha256 is None):
         raise ValueError("--native-wheel and --native-wheel-sha256 must be supplied together")
@@ -418,6 +419,10 @@ def build(
         product_board is not None and not include_product
     ):
         raise ValueError("approved product board path and canonical SHA require product option")
+    if (exact_endogenous_bundle is None) != (exact_endogenous_bundle_sha256 is None) or (
+        exact_endogenous_bundle is not None and not include_product
+    ):
+        raise ValueError("exact endogenous runtime requires --include-product and donor ZIP/SHA")
     if os.name != "nt" or sys.implementation.name != "cpython":
         raise RuntimeError("build on Windows with a clean CPython installation")
     if include_product and (
@@ -442,16 +447,43 @@ def build(
             native_input, native_manifest = stage_native_wheel(
                 native_wheel, native_wheel_sha256, temp / "native-wheel",
             )
-        wheel_dir = temp / "wheel"
-        subprocess.run(
-            [*uv, "build", "--wheel", "--out-dir", str(wheel_dir)], cwd=ROOT, check=True,
-        )
-        wheel, = wheel_dir.glob("marketworld-*.whl")
+        exact_static = exact_report = None
+        exact_artifacts = exact_runtime = None
         vendor = temp / "vendor"
-        subprocess.run([
-            *uv, "pip", "install", "--target", str(vendor), "--link-mode", "copy",
-            "--only-binary", ":all:", "--python", sys.executable, f"{wheel}[storage-next]",
-        ], check=True)
+        if exact_endogenous_bundle is not None:
+            # Only the exact source/wheel/dependency artifacts from an independently
+            # verified native freeze are copied, never its market/entrant material.
+            from endogenous_portable_bundle import (
+                FINAL_HOST_COMMIT, exact_runtime_artifacts, install_exact_runtime,
+            )
+            if product_host_source != FINAL_HOST_COMMIT or sys.version_info[:3] != (3, 12, 10):
+                raise ValueError("exact final host and CPython3.12.10 required")
+            assert exact_endogenous_bundle_sha256 is not None
+            exact_artifacts = temp / "endogenous-artifacts"
+            exact_runtime = temp / "endogenous-runtime"
+            exact_static = exact_runtime_artifacts(
+                exact_endogenous_bundle, exact_endogenous_bundle_sha256, exact_artifacts,
+            )
+            exact_report = install_exact_runtime(exact_artifacts, exact_runtime)
+            wheel = exact_artifacts / exact_static["host_wheel"]
+            # Keep PR56 legacy storage-next optional capability separate from
+            # the exact distribution set. Both use the same host wheel bytes.
+            shutil.copytree(exact_runtime / "packages", vendor)
+            subprocess.run([
+                *uv, "pip", "install", "--target", str(vendor), "--link-mode", "copy",
+                "--only-binary", ":all:", "--no-deps", "--python", sys.executable,
+                "lz4==4.4.5",
+            ], check=True)
+        else:
+            wheel_dir = temp / "wheel"
+            subprocess.run(
+                [*uv, "build", "--wheel", "--out-dir", str(wheel_dir)], cwd=ROOT, check=True,
+            )
+            wheel, = wheel_dir.glob("marketworld-*.whl")
+            subprocess.run([
+                *uv, "pip", "install", "--target", str(vendor), "--link-mode", "copy",
+                "--only-binary", ":all:", "--python", sys.executable, f"{wheel}[storage-next]",
+            ], check=True)
         if native_input is not None:
             # No index, no dependency substitution, no build of native source.
             subprocess.run([
@@ -562,6 +594,12 @@ def build(
             archive.write(ROOT / "docs/windows-portable.md", "START.md")
             if product_manifest is not None:
                 write_product_bundle(archive, ROOT, vendor, product_manifest, current_board)
+            if exact_runtime is not None:
+                from endogenous_portable_bundle import add_runtime_members
+                assert exact_artifacts is not None and exact_static is not None and exact_report is not None
+                add_runtime_members(
+                    archive, exact_runtime, exact_artifacts, exact_static, exact_report,
+                )
             if native_input is not None:
                 archive.write(native_input, f"native-wheel/{native_input.name}")
                 archive.writestr("NATIVE-WHEEL.json", json.dumps(native_manifest, indent=2))
@@ -591,6 +629,8 @@ if __name__ == "__main__":
     )
     parser.add_argument("--product-board-sha256", help="approved canonical public board SHA256")
     parser.add_argument("--native-wheel-sha256", help="required native wheel SHA256")
+    parser.add_argument("--exact-endogenous-runtime-bundle", type=Path, help="verified native source freeze donor; copies only static runtime artifacts")
+    parser.add_argument("--exact-endogenous-runtime-bundle-sha256", help="raw exact donor ZIP SHA256")
     args = parser.parse_args()
     if (args.native_wheel is None) != (args.native_wheel_sha256 is None):
         parser.error("--native-wheel and --native-wheel-sha256 must be supplied together")
@@ -599,4 +639,6 @@ if __name__ == "__main__":
         native_wheel_sha256=args.native_wheel_sha256, include_product=args.include_product,
         product_host_source=args.product_host_source,
         product_board=args.product_board, product_board_sha256=args.product_board_sha256,
+        exact_endogenous_bundle=args.exact_endogenous_runtime_bundle,
+        exact_endogenous_bundle_sha256=args.exact_endogenous_runtime_bundle_sha256,
     )
