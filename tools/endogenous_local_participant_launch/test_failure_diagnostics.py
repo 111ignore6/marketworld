@@ -8,6 +8,8 @@ class FakeACL:
     def __init__(self,allowed=True):
         self.allowed=allowed;self.reads=[]
     def current_sid(self):return "synthetic-sid"
+    def no_reparse(self,p):
+        if p.is_symlink():raise ValueError("synthetic reparse point")
     def read_acl(self,p,sid,file=False):
         self.reads.append(p.name)
         return {"file":file}
@@ -87,6 +89,16 @@ class Tests(unittest.TestCase):
             self.assertTrue(d["sdk_status_record"]["reported_terminal_ack"])
             self.assertEqual(d["sdk_status_record"]["last_completed_admitted_decisions"],180)
             self.assertFalse(d["diagnostics_are_independent_market_verification"])
+    def test_actual_helper_reparse_rejects_before_read(self):
+        class ReparseACL(FakeACL):
+            def no_reparse(self,p):
+                if p.name=="private-sdk-status.json":raise ValueError("synthetic reparse")
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);fixture(root,op(),sdk(),launch());acl=ReparseACL()
+            d=summary(root,acl)
+            self.assertEqual(d["sdk_record_state"],"invalid-or-unreadable")
+            self.assertNotIn("private-sdk-status.json",acl.reads)
+            self.assertIsNone(d["sdk_status_record"])
     def test_oversize_and_multiline_private_records_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);fixture(root,op(),sdk(),launch());(root/"operator"/"private-operator-failure.json").write_bytes(b"x"*16385)

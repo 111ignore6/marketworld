@@ -806,11 +806,17 @@ def _protected_record(path:Path,acl:Any,sid:str,project:Any,*,lf:bool=False)->tu
     """Specific regular ACL-protected metadata file, bounded bytes; no payload/log reads."""
     try:
         _safe_path(path)
+        acl.no_reparse(path)  # exact native attributes, including non-junction reparse points
         if not path.exists():return "missing",None
-        require(path.is_file() and 0<path.stat().st_size<=16384,"invalid protected record size")
+        before=path.lstat()
+        require(path.is_file() and 0<before.st_size<=16384,"invalid protected record size")
         require(acl.inherited_file_acl_ok(acl.read_acl(path,sid,file=True),sid),"protected metadata ACL differs")
         with path.open("rb") as stream:raw=stream.read(16385)
-        require(len(raw)<=16384,"invalid protected record size")
+        acl.no_reparse(path)
+        after=path.lstat()
+        require(len(raw)==before.st_size<=16384 and
+                (before.st_size,before.st_ino,before.st_mtime_ns)==(after.st_size,after.st_ino,after.st_mtime_ns),
+                "protected record size or identity changed")
         return "validated-shape",project(parse(raw,lf=lf))
     except Exception:
         return "invalid-or-unreadable",None
