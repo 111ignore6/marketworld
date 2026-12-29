@@ -1,0 +1,72 @@
+# INERT source-only. Activate only after actual native short GREEN and explicit root approval.
+name: Windows owner portable full actual external sample acceptance
+on:
+  push:
+    branches: [evidence/windows-owner-endogenous-portable-full-sample-approved-v1]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: windows-owner-endogenous-portable-full-sample-v1
+  cancel-in-progress: false
+jobs:
+  actual:
+    if: ${{ true }}
+    runs-on: windows-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.10'
+          architecture: x64
+      - name: Prove exact short native GREEN before one actual unchanged packaged full session
+        shell: pwsh
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference="Stop"
+          if ($env:GITHUB_RUN_ATTEMPT -ne "1") {throw "no automatic full rerun"}
+          $parent="0f0866378b1c947c533ca710e1eee1032c7ca973";$pt="3d5942ad59de302c8e35151c5611e92b1841280e"
+          $sc="974530e4205ba437071df36d0662ba8086429448";$st="2ea1c5fc255002cbe7bf7b0f0e56a3b7eaef7f53"
+          $ss="2bee93e6d5db208bb4aa7627905d7940c8c1cb8a04a79858bdd94d40e5fdec65"
+          $sp="docs/research/windows-owner-portable-short-green-v1/safe-portable-owner-smoke.json"
+          if ((git rev-parse "HEAD^") -ne $parent -or (git rev-parse "$parent^{tree}") -ne $pt -or (git rev-parse "$sc^{tree}") -ne $st) {throw "exact full driver/short readback tree differs"}
+          $sg=Join-Path $env:RUNNER_TEMP "short-independent-green"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$sg.zip" $sc $sp
+          if ($LASTEXITCODE -ne 0) {throw "short raw readback unavailable"}
+          Expand-Archive "$sg.zip" $sg
+          $p="$sg\$sp"
+          if ((Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant() -ne $ss) {throw "actual short safe readback bytes differ"}
+          $s=Get-Content -LiteralPath $p -Raw | ConvertFrom-Json -AsHashtable
+          if ($s.status -ne "verified-short-startup-not-full" -or $s.archive_sha256 -ne "b0ecb168d08edaf0d92ce68122079f96adb833841f92dd03e57ce93b6face01d" -or $s.owner_actual_stop_command -ne $true -or $s.owner_credential_cleanup -ne $true -or $s.actual_live_own_positive_paid_receipts -le 0 -or $s.actual_completed_decisions -lt 6) {throw "actual short paid startup/stop gate differs"}
+          $outer=Join-Path $env:RUNNER_TEMP "original-portable-candidate-outer.zip"
+          $headers=@{Authorization="Bearer $env:GH_READ_TOKEN";Accept="application/vnd.github+json"}
+          Invoke-WebRequest -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/18156914830/zip" -OutFile $outer
+          Remove-Item Env:GH_READ_TOKEN
+          if ((Get-FileHash -LiteralPath $outer -Algorithm SHA256).Hash.ToLowerInvariant() -ne "d0caab405b8a912f414be110c9f8b0df2b405bd0ac896830931b30b8d83b1728") {throw "exact original candidate outer artifact differs"}
+          $package=Join-Path $env:RUNNER_TEMP "original portable candidate"
+          Expand-Archive $outer $package
+          $zip=Join-Path $package "MarketWorld-endogenous-owner-win-x64.zip"
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne "b0ecb168d08edaf0d92ce68122079f96adb833841f92dd03e57ce93b6face01d") {throw "unchanged package ZIP differs"}
+          $testRoot=Join-Path $env:RUNNER_TEMP "exact-full-package-proof"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$testRoot.zip" $parent tools/test_endogenous_product_portable_full.py
+          if ($LASTEXITCODE -ne 0) {throw "exact full driver archive failed"}
+          Expand-Archive "$testRoot.zip" $testRoot
+          $out=Join-Path $env:RUNNER_TEMP "owner-portable-full-proof"
+          python -I -B -X utf8 "$testRoot\tools\test_endogenous_product_portable_full.py" $zip $out
+          if ($LASTEXITCODE -ne 0) {throw "actual packaged full external sample failed"}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: windows-owner-endogenous-portable-full-safe-proof
+          path: |
+            ${{ runner.temp }}/owner-portable-full-proof/safe/safe-full-package-acceptance.json
+            ${{ runner.temp }}/owner-portable-full-proof/safe/safe-local-product-status.json
+            ${{ runner.temp }}/owner-portable-full-proof/safe/safe-independent-local-result.json
+          if-no-files-found: warn
+          retention-days: 90
+# One actual known engineering sample, no blind seed, no private payload logs, no ranking.
