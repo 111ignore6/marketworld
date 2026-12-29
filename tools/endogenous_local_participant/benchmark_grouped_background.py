@@ -1,8 +1,8 @@
 """Diagnostic-only paired same-history background storage group benchmark.
 
 No HTTP listener, no terminal ACK, no full market, no qualification or score.
-The known frozen economic/participant material is reused only for a temporary
-24–60-window timing probe. The production policy core is NOT reinterpreted:
+The known frozen economic material is reused only for a temporary
+24–60-window timing probe; the selected short active policy is explicitly not A. The production policy core is NOT reinterpreted:
 alternate groups here are explicitly unadmitted engineering arms.
 """
 from __future__ import annotations
@@ -55,7 +55,30 @@ def module(name: str, source: bytes) -> types.ModuleType:
     return obj
 
 
-def profile(bundle: Path, group_order: list[int], windows: int) -> dict:
+def active_probe_actions(normalized: dict) -> list[dict]:
+    """Fixed short engineering participant; not a replacement for the frozen A policy."""
+    held = {p['instrument_id']: p['available_quantity'] for p in normalized['positions']}
+    out = []
+    for q in normalized['instruments']:
+        if len(out) >= 4:
+            break
+        sym = q['instrument_id']
+        if held.get(sym, 0) and q['bid_ticks'] is not None:
+            price, qty = q['bid_ticks'], min(held[sym], q['bid_fifo_quantity'])
+            side = 'sell'
+        elif q['ask_ticks'] is not None:
+            price, qty = q['ask_ticks'], min(100, q['ask_fifo_quantity'])
+            side = 'buy'
+        else:
+            continue
+        if qty > 0:
+            out.append({'kind': 'submit', 'order_id': f"profile-{normalized['round']}-{sym}",
+                        'instrument_id': sym, 'side': side, 'price_ticks': price, 'quantity': qty})
+    return out
+
+
+def profile(bundle: Path, group_order: list[int], windows: int, policy_mode: str = 'active-probe-v1') -> dict:
+    check(policy_mode in ('active-probe-v1', 'frozen-a'), 'explicit policy mode required')
     check(24 <= windows <= 60 and windows % 4 == 0, "short formal probe only")
     check(2 <= len(group_order) <= 6 and set(group_order) <= {16, 64, 128}
           and 16 in group_order and 128 in group_order, "bounded matched group arms required")
@@ -196,6 +219,7 @@ def profile(bundle: Path, group_order: list[int], windows: int) -> dict:
                         observation = asdict(manager.observation(entrant))
                         # All normalized policy fields come from the actual same cut;
                         # this calls only the frozen normalizer, NOT the HTTP SDK.
+                        # Default active probe is distinct from frozen A.
                         req = {
                             "round": frame.decision_round, "tick": frame.cut.logical_tick,
                             "market_window": w, "observation": observation,
@@ -213,7 +237,8 @@ def profile(bundle: Path, group_order: list[int], windows: int) -> dict:
                         normalized, _ = normalizer.view({
                             "window": req, "execution_fee_state": {"market_revision": frame.cut.revision},
                         })
-                        actions = client.check_actions(policy.choose_actions(normalized), 16)
+                        selected = active_probe_actions(normalized) if policy_mode == 'active-probe-v1' else policy.choose_actions(normalized)
+                        actions = client.check_actions(selected, 16)
                         decision = EconomicDecision.model_validate({
                             "protocol": "marketworld-economic-window-v1", "round": frame.decision_round,
                             "observed_revision": frame.cut.revision, "actions": tuple(actions),
@@ -243,6 +268,9 @@ def profile(bundle: Path, group_order: list[int], windows: int) -> dict:
                 existing_proof = proof
             else:
                 check(proof == existing_proof, "group-size short actual semantic divergence")
+            if policy_mode == 'active-probe-v1':
+                check(bool(own_receipts) and sum(r.paid_fee_minor for r in own_receipts) > 0,
+                      'active engineering probe produced no genuine paid fills')
             outcome = {
                 "arm": arm, "group_traders": group, "wall_seconds": wall,
                 "actor_seconds": actor_seconds, "full_commits": commits,
@@ -252,9 +280,17 @@ def profile(bundle: Path, group_order: list[int], windows: int) -> dict:
                 "independent_own_receipts": len(own_receipts),
                 "independent_own_paid_fee_minor": sum(r.paid_fee_minor for r in own_receipts),
                 "actual_durable_head": head, "formal_events": head - history_head,
+                "actual_durable_head_sha256": rows[-1]["event_hash"].hex(),
+                "recovered_state_sha256": fp,
+                "actor_audit_sha256": digest(canonical(audit)),
+                "public_frame_sequence_sha256": digest(canonical([digest(r[1]) for r in frames])),
+                "decision_sequence_sha256": digest(canonical([digest(r[1]) for r in decisions])),
+                "independent_fee_cut_sha256": cut.state_sha256,
+                "independent_own_receipts_sha256": digest(canonical([asdict(r) for r in own_receipts])),
                 "actual_db_bytes": db.stat().st_size,
                 "chain_recovery_and_fee_parity": True,
-                "same_exact_frozen_policy_regenerated_actions": True,
+                "same_selected_diagnostic_policy_actions": True,
+                "same_exact_frozen_policy_regenerated_actions": policy_mode == "frozen-a",
             }
             outcomes.append(outcome)
             print(json.dumps(outcome, sort_keys=True), flush=True)
@@ -262,11 +298,16 @@ def profile(bundle: Path, group_order: list[int], windows: int) -> dict:
             db.unlink()
     return {
         "version": "marketworld-short-native-storage-group-profile-v1",
-        "scope": "disposable engineering timing; same verified frozen A policy and observed inputs; no HTTP, no terminal ACK, no ranking, no independent sample",
+        "scope": "disposable engineering timing; same observed inputs and explicit diagnostic participant policy; no HTTP, no terminal ACK, no ranking, no independent sample",
+        "policy_mode": policy_mode,
+        "frozen_a_policy_used": policy_mode == "frozen-a",
+        "diagnostic_active_probe_definition": "four-symbol FIFO; sell available holdings at observed bid else buy up to 100 at observed ask; not A" if policy_mode == "active-probe-v1" else None,
         "frozen_material_source_commit": artifacts.source_commit,
         "frozen_policy_sha256": pre["policy_sha256"],
         "history_days_once": 120, "history_wall_seconds": history_wall,
         "history_head": history_head, "formal_windows_per_arm": windows,
+        "codec": "zstd-9", "sqlite_synchronous": "FULL", "sqlite_journal_mode": "DELETE",
+        "budget_scope": "bounded-short-window-diagnostic-external-runner-limit-not-full-trial-budget",
         "same_actual_rows_event_hashes_actor_audit_public_bytes_actions_fills_fees_recovered_state": True,
         "results": outcomes,
         "median_wall_seconds": {
@@ -283,9 +324,10 @@ if __name__ == "__main__":
     parser.add_argument("--groups", nargs="+", type=int, default=[16, 128, 128, 16])
     parser.add_argument("--formal-windows", type=int, default=24)
     parser.add_argument("--safe-output", type=Path, required=True)
+    parser.add_argument("--policy-mode", choices=("active-probe-v1", "frozen-a"), default="active-probe-v1")
     args = parser.parse_args()
     check(not args.safe_output.exists(), "fresh safe output required")
-    result = profile(args.freeze_zip, args.groups, args.formal_windows)
+    result = profile(args.freeze_zip, args.groups, args.formal_windows, args.policy_mode)
     with args.safe_output.open("xb") as out:
         out.write(canonical(result) + b"\n")
         out.flush()
