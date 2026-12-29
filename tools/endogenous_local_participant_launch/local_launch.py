@@ -1,0 +1,823 @@
+"""Inert hosted-Windows trusted-local participant launch/replay seam.
+
+No work happens on import. Freeze requires an externally committed preseed
+design and explicit no-exchange approval; four sessions share one typed H
+economic core. Actual launch requires separate exact block activation.
+One fresh private Windows owner/SYSTEM subtree and one participant process
+per session. No same-owner/admin/hostile-process sandbox claim.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib.util
+import json
+import math
+import os
+import platform
+import re
+import subprocess
+import sys
+import time
+from dataclasses import asdict, replace
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+LABELS = ("HOLD", "A", "B", "RANDOM")
+PROFILE = "endogenous-public-value-v1"
+LOCAL_PROFILE = "endogenous-local-participant-v1"
+DESIGN_VERSION = "marketworld-endogenous-local-public-block-design-v1"
+APPROVAL_VERSION = "marketworld-endogenous-local-block-freeze-approval-v1"
+BLOCK_VERSION = "marketworld-endogenous-local-frozen-block-v1"
+ACTIVATION_VERSION = "marketworld-endogenous-local-block-activation-v1"
+PRECOMMIT_VERSION = "marketworld-endogenous-local-external-precommit-v1"
+INVENTORY_VERSION = "marketworld-endogenous-local-external-inventory-v1"
+CALLBACK_VERSION = "marketworld-endogenous-local-callback-binding-v1"
+PROTECTED_HELPER_SHA = "431e39d41f08e7fa0ff7cfa3f3746abd7d48a2dc830a836d9600741e3f5b3f06"
+LIFECYCLE_HELPER_SHA = "30d1b703cb388b6766f1f2516db0370c027d8544403c4a7c9fdae9b3096f466f"
+TEMPLATE_SHA = "2f6d211acd96bdb3643d51b59734061c552ac0a53025ad5d4d0f7f4137e918f5"
+TEMPLATE_SCRIPT_SHA = "db615a56669c5370773badfba930055e0ebf0731caca7ccbfd1956c13ea27eb0"
+RUNTIME_LOCK_SHA = "e71afbb5bab082075688fc431eed842754dd49a8b94c2ce3146357d0fa2ad0af"
+EXCLUDED_SEEDS = (0, 314159265, 738126777, 1248887837, 1514957202, 1658093171)
+SEED_DOMAIN = b"marketworld-endogenous-local-public-block-v1\0seed\0"
+NONCE_DOMAIN = b"marketworld-endogenous-local-public-block-v1\0nonce\0"
+CONTROL_KEY_DOMAIN = b"marketworld-endogenous-participant-v1\0random-control-key\0"
+CONTROL_COMMIT_DOMAIN = b"marketworld-random-control-v1\0seed-commitment\0"
+GIB = 1 << 30
+HOST_TIMEOUT = 1500
+VERIFIER_TIMEOUT = 1500
+ENV_KEYS = ("MW_PRODUCT_URL", "MW_PRODUCT_ENTRANT_TOKEN", "MW_PRODUCT_EXPECTED_TRANSPORT_COMMITMENT",
+            "MW_PRODUCT_EXPECTED_ADMISSION_COMMITMENT", "MW_PRODUCT_EXPECTED_CONTRACT_CORE_SHA256")
+ENV_ALLOW = {"SYSTEMROOT", "WINDIR", "COMSPEC", "PATH", "PATHEXT", "TEMP", "TMP", "USERPROFILE",
+             "LOCALAPPDATA", "APPDATA", "HOMEDRIVE", "HOMEPATH", "PROCESSOR_ARCHITECTURE"}
+VERIFIER_BOOTSTRAP = (
+    "import runpy,sys;d=sys.argv.pop(1);p=sys.argv.pop(1);"
+    "sys.path.insert(0,d);sys.argv[0]=p;runpy.run_path(p,run_name='__main__')"
+)
+FILES = {
+    "private-core.json", "stimulus.json", "fee-manifest.json", "fee-edition.json",
+    "transport-identity.json", "public-contract-core.json", "admission-envelope.json",
+    "local-public-contract-core.json", "local-admission-envelope.json", "source-lock.json", "random-control-key.bin",
+}
+BOOTSTRAP_NAMES = {"native_freeze.ps1","native_session.ps1","native_freeze_workflow_inert.yml.txt","native_session_workflow_inert.yml.txt"}
+CODE_NAMES = {
+    "local_launch.py", "participant_client.py", "prior_preview_session.py.txt",
+    "prior_native_driver.py", "verify_local_selector_parity_v1.py", "endogenous_local_participant_sdk_v1.py",
+    "base_bound_admission_sdk.py.txt", *(f"policy-{p}.py" for p in LABELS),
+} | BOOTSTRAP_NAMES
+
+
+def require(ok: object, reason: str) -> None:
+    if not ok:
+        raise ValueError(reason)
+
+
+def canonical(v: object) -> bytes:
+    return json.dumps(v, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+
+
+def sha(b: bytes) -> str:
+    return hashlib.sha256(b).hexdigest()
+
+
+def hx(v: object, n: int = 64) -> bool:
+    return type(v) is str and len(v) == n and all(ch in "0123456789abcdef" for ch in v)
+
+
+def _safe_path(path: Path) -> None:
+    for p in (path, *path.parents):
+        require(not p.is_symlink() and not p.is_junction(), "unexpected path reparse point")
+
+
+def file_sha(path: Path) -> str:
+    _safe_path(path)
+    require(path.is_file(), "expected regular file")
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def check(path: Path, expected: str) -> bytes:
+    require(hx(expected) and file_sha(path) == expected, "exact external file differs")
+    return path.read_bytes()
+
+
+def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result = {}
+    for k, v in pairs:
+        require(k not in result, "duplicate canonical key")
+        result[k] = v
+    return result
+
+
+def _nonfinite(_: str) -> Any:
+    raise ValueError("nonfinite canonical number")
+
+
+def parse(raw: bytes, *, lf: bool = False) -> dict[str, Any]:
+    require(0 < len(raw) <= 16 << 20, "record byte bound")
+    v = json.loads(raw, object_pairs_hook=_unique, parse_constant=_nonfinite)
+    require(type(v) is dict and canonical(v) + (b"\n" if lf else b"") == raw, "record bytes noncanonical")
+    return v
+
+
+def read(path: Path, expected: str, *, lf: bool = False) -> dict[str, Any]:
+    return parse(check(path, expected), lf=lf)
+
+
+def write(path: Path, raw: bytes) -> None:
+    _safe_path(path)
+    with path.open("xb") as f:
+        f.write(raw)
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def record(path: Path, v: object) -> None:
+    write(path, canonical(v))
+
+
+def inventory(root: Path) -> dict[str, dict[str, Any]]:
+    _safe_path(root)
+    require(root.is_dir(), "retained root absent")
+    out = {}
+    for parent, ds, fs in os.walk(root, followlinks=False):
+        for name in ds:
+            _safe_path(Path(parent)/name)
+        for name in fs:
+            p = Path(parent)/name
+            rel = p.relative_to(root).as_posix()
+            require(rel not in out and p.is_file(), "duplicate or nonregular retained file")
+            out[rel] = {"bytes": p.stat().st_size, "sha256": file_sha(p)}
+    return dict(sorted(out.items()))
+
+
+def hash_map(root: Path) -> dict[str, str]:
+    return {n:v["sha256"] for n,v in inventory(root).items()}
+
+
+def rules() -> dict[str, Any]:
+    return {
+        "profile": PROFILE, "participant_profile": LOCAL_PROFILE, "typed_physical_H_only": True,
+        "labels": list(LABELS), "one_matched_block": True, "separate_single_entrant_sessions": True,
+        "fixed_native_waves":[["HOLD","A"],["B","RANDOM"]],"max_parallel_independent_jobs":2,
+        "later_wave_requires_first_wave_technical_success":True,"scientific_return_or_no_fill_does_not_stop":True,
+        "no_simultaneous_rank": True, "no_reroll": True, "public_seed": True,
+        "seed_rule": {"seed_domain_hex": SEED_DOMAIN.hex(), "nonce_domain_hex": NONCE_DOMAIN.hex(),
+                      "input": "raw-design-sha256 || uint32be-counter",
+                      "seed": "first-uint32be-masked-to-31-bits", "reject": list(EXCLUDED_SEEDS)},
+        "random_control_key_rule": {
+            "domain_hex":CONTROL_KEY_DOMAIN.hex(),
+            "input":"raw immutable preseed design SHA256, no market seed or outcome",
+            "key":"32 raw SHA256 digest bytes", "commitment_domain_hex":CONTROL_COMMIT_DOMAIN.hex(),
+            "public_deterministic":True, "no_redraw":True,
+        },
+        "history_sessions":120, "market_windows":720, "decisions":180, "paid_cuts":181,
+        "terminal_tick":841, "actual_http":True, "actual_terminal_ack":True,
+        "owner_only_loopback":True, "same_owner_not_hostile_sandbox":True,
+        "ranking_eligible":False, "score_eligible":False, "real_hour":False,
+    }
+
+
+def design_bytes(*, source_commit: str, source_tree: str, profile_policy_sha256: str,
+                 launcher_sha256: str, participant_client_sha256: str, sdk_sha256: str,
+                 base_sdk_sha256: str, verifier_sha256: str, selector_verifier_sha256: str, bootstrap_sha256: str,
+                 policies: list[dict[str, str]]) -> bytes:
+    raw = canonical({
+        "version":DESIGN_VERSION,"source_commit":source_commit,"source_tree":source_tree,
+        "profile_policy_sha256":profile_policy_sha256,
+        "launcher_sha256":launcher_sha256,"participant_client_sha256":participant_client_sha256,
+        "sdk_sha256":sdk_sha256,"base_sdk_sha256":base_sdk_sha256,"verifier_sha256":verifier_sha256,"selector_verifier_sha256":selector_verifier_sha256,
+        "bootstrap_sha256":bootstrap_sha256,
+        "protected_helper_sha256":PROTECTED_HELPER_SHA,"lifecycle_helper_sha256":LIFECYCLE_HELPER_SHA,
+        "template_sha256":TEMPLATE_SHA,"script_sha256":TEMPLATE_SCRIPT_SHA,
+        "policies":policies,"rules":rules(),
+    })
+    validate_design(raw, sha(raw))
+    return raw
+
+
+def validate_design(raw: bytes, digest: str) -> dict[str, Any]:
+    require(hx(digest) and sha(raw)==digest, "external preseed design digest differs")
+    d=parse(raw)
+    require(set(d)=={"version","source_commit","source_tree","profile_policy_sha256","launcher_sha256",
+                     "participant_client_sha256","sdk_sha256","base_sdk_sha256","verifier_sha256","selector_verifier_sha256",
+                     "protected_helper_sha256","lifecycle_helper_sha256","template_sha256","script_sha256",
+                     "bootstrap_sha256",
+                     "policies","rules"} and d["version"]==DESIGN_VERSION and d["rules"]==rules()
+            and hx(d["source_commit"],40) and hx(d["source_tree"],40)
+            and all(hx(d[k]) for k in ("profile_policy_sha256","launcher_sha256","participant_client_sha256",
+                                       "sdk_sha256","base_sdk_sha256","verifier_sha256","selector_verifier_sha256","bootstrap_sha256"))
+            and (d["protected_helper_sha256"],d["lifecycle_helper_sha256"],d["template_sha256"],d["script_sha256"])
+            ==(PROTECTED_HELPER_SHA,LIFECYCLE_HELPER_SHA,TEMPLATE_SHA,TEMPLATE_SCRIPT_SHA),
+            "unsupported exact local participant preseed design")
+    require(type(d["policies"]) is list and len(d["policies"])==4
+            and [x.get("label") for x in d["policies"]]==list(LABELS)
+            and all(type(x) is dict and set(x)=={"label","policy_commit","policy_sha256"}
+                    and hx(x["policy_commit"],40) and hx(x["policy_sha256"]) for x in d["policies"])
+            and len({x["policy_sha256"] for x in d["policies"]})==4,"four frozen distinct policy identities required")
+    return d
+
+
+def derive_material(raw: bytes, digest: str) -> dict[str, Any]:
+    """One public block material; caller must publish exact design before invoking."""
+    validate_design(raw,digest)
+    for counter in range(2**32):
+        suffix=bytes.fromhex(digest)+counter.to_bytes(4,"big")
+        seed=int.from_bytes(hashlib.sha256(SEED_DOMAIN+suffix).digest()[:4],"big")&0x7fffffff
+        if seed not in EXCLUDED_SEEDS:
+            return {"seed":seed,"nonce":sha(NONCE_DOMAIN+suffix),"counter":counter}
+    raise ValueError("public seed counter exhausted")
+
+
+def expected_control_key(design_digest: str) -> tuple[bytes,str]:
+    require(hx(design_digest),"exact immutable public block design digest required")
+    key=hashlib.sha256(CONTROL_KEY_DOMAIN+bytes.fromhex(design_digest)).digest()
+    return key,sha(CONTROL_COMMIT_DOMAIN+key)
+
+
+def native() -> None:
+    require(sys.platform=="win32" and platform.machine().lower() in ("amd64","x86_64")
+            and sys.version_info[:3]==(3,12,10) and sys.flags.isolated and sys.dont_write_bytecode,
+            "exact isolated native Windows CPython required")
+
+
+def hosted_once() -> None:
+    require(os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("GITHUB_RUN_ATTEMPT")=="1",
+            "actual hosted research workflow attempt1 only; not user PC or rerun")
+
+
+def _check_code(bundle: Path, d: dict[str,Any], a: dict[str,Any]) -> None:
+    cm=hash_map(bundle/"external-runner")
+    vm=hash_map(bundle/"external-verifier")
+    require(set(cm)==CODE_NAMES and cm==a["runner_files_sha256"] and vm==a["verifier_files_sha256"],
+            "actual external code set differs")
+    expected={"local_launch.py":d["launcher_sha256"],"participant_client.py":d["participant_client_sha256"],
+              "prior_preview_session.py.txt":PROTECTED_HELPER_SHA,"prior_native_driver.py":LIFECYCLE_HELPER_SHA,
+              "verify_local_selector_parity_v1.py":d["selector_verifier_sha256"],"endogenous_local_participant_sdk_v1.py":d["sdk_sha256"],"base_bound_admission_sdk.py.txt":d["base_sdk_sha256"],
+              **{f"policy-{x['label']}.py":x["policy_sha256"] for x in d["policies"]}}
+    require({k:v for k,v in cm.items() if k not in BOOTSTRAP_NAMES}==expected
+            and sha(canonical({k:v for k,v in cm.items() if k in BOOTSTRAP_NAMES}))==d["bootstrap_sha256"]
+            and file_sha(Path(__file__))==d["launcher_sha256"]
+            and sha(canonical(vm))==d["verifier_sha256"] and a["verifier_entrypoint"] in vm
+            and all(n.endswith(".py") and "/" not in n for n in vm),"external exact code hash differs")
+
+
+def _source(bundle: Path,d: dict[str,Any]):
+    from marketworld.scenarios.runtime_source_lock_v1 import ExpectedRuntimeArtifactsV1,RuntimeArtifactsV1
+    raw=check(bundle/"expected-artifacts.json",file_sha(bundle/"expected-artifacts.json"))
+    expected=ExpectedRuntimeArtifactsV1(**parse(raw))
+    require((expected.source_commit,expected.source_tree,expected.runtime_hash_lock_sha256)
+            ==(d["source_commit"],d["source_tree"],RUNTIME_LOCK_SHA),"actual runtime source identity differs")
+    wheels=list((bundle/"host").glob("*.whl"))
+    require(len(wheels)==1 and len(list((bundle/"wheelhouse").iterdir()))==20,"native wheel set differs")
+    artifacts=RuntimeArtifactsV1(bundle/"source.zip",wheels[0],bundle/"wheelhouse",bundle/"runtime-win-cp312-hashes.txt")
+    return expected,artifacts
+
+
+def freeze(a: argparse.Namespace) -> None:
+    native();hosted_once()
+    from marketworld.scenarios.bound_policy_core import (PolicyPlanCore,build_private_core_bytes,fixed_world_config,
+        regenerate_precommit_fee_bytes,prepare_policy_genesis,fixed_policy_record)
+    from marketworld.scenarios.exam_stimulus import ExamStimulusPlan
+    from marketworld.scenarios.network_world import generate_nominal_physical_world
+    from marketworld.scenarios.bound_admission_bridge import derive_bound_admission_records,prepare_bound_admission
+    from marketworld.scenarios.endogenous_local_participant import (FrozenEndogenousLocalAdmission,
+        derive_endogenous_local_records,prepare_endogenous_local_admission)
+    from marketworld.scenarios.runtime_source_lock_v1 import build_runtime_source_lock_v1,verify_runtime_source_lock_v1
+    design_raw=check(a.design,a.design_sha256);d=validate_design(design_raw,a.design_sha256)
+    owner=read(a.approval,a.approval_sha256)
+    require(set(owner)=={"version","scope","design_commit","design_sha256","source_commit","source_tree",
+                         "approved_material","approved_control_key_hex","approved_control_key_commitment",
+                         "runner_files_sha256","verifier_files_sha256","verifier_entrypoint",
+                         "no_exchange_no_DB","no_launch"}
+            and owner["version"]==APPROVAL_VERSION and owner["scope"]=="one-fresh-public-H-block-four-fixed-policies"
+            and hx(owner["design_commit"],40) and owner["design_sha256"]==a.design_sha256
+            and (owner["source_commit"],owner["source_tree"])==(d["source_commit"],d["source_tree"])
+            and owner["no_exchange_no_DB"] is True and owner["no_launch"] is True,
+            "separate no-exchange freeze approval differs")
+    _check_code(a.bundle,d,owner)
+    expected,artifacts=_source(a.bundle,d)
+    lock=build_runtime_source_lock_v1(artifacts,expected,tooling_metadata_only=())
+    verified=verify_runtime_source_lock_v1(lock,sha(lock),artifacts=artifacts,expected_artifacts=expected)
+    require(verified.runtime_wheels_checked==20 and sha(canonical(fixed_policy_record(profile=PROFILE)))==d["profile_policy_sha256"],
+            "actual native source/profile differs")
+    template=check(a.template,TEMPLATE_SHA);prior=ExamStimulusPlan.from_bytes(template,TEMPLATE_SHA)
+    require(prior.script_sha256==TEMPLATE_SCRIPT_SHA and prior.physical_command is not None
+            and prior.fact_grant is not None,"exact typed H template required")
+    # First public material derivation only after externally approved native source lock.
+    material=derive_material(design_raw,a.design_sha256)
+    require(material==owner["approved_material"],"material differs from published approval")
+    key,key_commitment=expected_control_key(a.design_sha256)
+    require(owner["approved_control_key_hex"]==key.hex()
+            and owner["approved_control_key_commitment"]==key_commitment,
+            "externally approved dedicated public random control key differs")
+    plan=replace(prior,seed=material["seed"],seed_nonce=material["nonce"])
+    require(plan.script_sha256==TEMPLATE_SCRIPT_SHA,"fresh typed script differs")
+    stimulus=plan.canonical_bytes();cfg=fixed_world_config(material["seed"])
+    baseline=generate_nominal_physical_world(cfg)
+    shocked=generate_nominal_physical_world(cfg,physical_shock=plan.physical_command)
+    require(baseline.history==shocked.history and baseline.trading[:192]==shocked.trading[:192]
+            and baseline.truth[:128]==shocked.truth[:128],"typed nominal matched pre-effect differs")
+    core_raw=build_private_core_bytes(cfg,plan,nominal_baseline_ledger_sha256=baseline.ledger_sha256,
+        source_lock_sha256=sha(lock),source_artifacts=expected,profile=PROFILE)
+    core=PolicyPlanCore(core_raw,sha(core_raw),sha(lock),expected)
+    manifest,edition=regenerate_precommit_fee_bytes(core,stimulus)
+    genesis=prepare_policy_genesis(core_bytes=core_raw,expected_core_sha256=sha(core_raw),
+        expected_source_lock_sha256=sha(lock),source_lock_bytes=lock,source_artifacts=artifacts,
+        expected_source_artifacts=expected,stimulus_bytes=stimulus,manifest_bytes=manifest,
+        expected_manifest_sha256=sha(manifest),edition_bytes=edition,expected_edition_sha256=sha(edition))
+    transport,base_core,base_admission,risk=derive_bound_admission_records(genesis)
+    base=prepare_bound_admission(genesis,expected_transport_identity_bytes=transport,
+        expected_transport_commitment=sha(transport),expected_public_contract_core_bytes=base_core,
+        expected_public_contract_core_sha256=sha(base_core),expected_admission_envelope_bytes=base_admission,
+        expected_admission_commitment=sha(base_admission),expected_risk_execution_sha256=risk)
+    lc,la=derive_endogenous_local_records(base_contract_bytes=base_core,base_contract_sha256=sha(base_core),
+        base_admission_bytes=base_admission,base_admission_sha256=sha(base_admission),
+        base_transport_bytes=transport,base_transport_sha256=sha(transport))
+    prepare_endogenous_local_admission(base,FrozenEndogenousLocalAdmission(lc,sha(lc),la,sha(la)))
+    files={"private-core.json":core_raw,"stimulus.json":stimulus,"fee-manifest.json":manifest,
+           "fee-edition.json":edition,"transport-identity.json":transport,"public-contract-core.json":base_core,
+           "admission-envelope.json":base_admission,"local-public-contract-core.json":lc,
+           "local-admission-envelope.json":la,"source-lock.json":lock,"random-control-key.bin":key}
+    require(set(files)==FILES,"exact frozen common input set")
+    common={"version":PRECOMMIT_VERSION,"source_artifacts":asdict(expected),
+        "core_sha256":sha(core_raw),"source_lock_sha256":sha(lock),"stimulus_sha256":sha(stimulus),
+        "manifest_sha256":sha(manifest),"edition_sha256":sha(edition),"transport_commitment":sha(transport),
+        "base_public_contract_core_sha256":sha(base_core),"base_admission_commitment":sha(base_admission),
+        "public_contract_core_sha256":sha(lc),"admission_commitment":sha(la),"risk_execution_sha256":risk,
+        "sdk_sha256":d["sdk_sha256"],"base_sdk_sha256":d["base_sdk_sha256"],"verifier_sha256":d["verifier_sha256"]}
+    root=a.bundle/"frozen-local";root.mkdir()
+    for name,raw in files.items():write(root/name,raw)
+    record(root/"design.json",d);record(root/"freeze-approval.json",owner)
+    slots=[]
+    for pol in d["policies"]:
+        pre=canonical({**common,"policy_sha256":pol["policy_sha256"]})
+        name=f"precommit-{pol['label']}.json";write(root/name,pre)
+        slots.append({**pol,"precommit_sha256":sha(pre)})
+    block={"version":BLOCK_VERSION,"design_sha256":a.design_sha256,
+        "freeze_approval_sha256":a.approval_sha256,"source_artifacts":asdict(expected),
+        "common_file_sha256":{k:sha(v) for k,v in sorted(files.items())},
+        "source_lock_sha256":sha(lock),"risk_execution_sha256":risk,
+        "material":material,"control_key_commitment":key_commitment,
+        "nominal_baseline_ledger_sha256":baseline.ledger_sha256,
+        "nominal_shocked_ledger_sha256":shocked.ledger_sha256,
+        "slots":slots,"no_exchange_no_DB":True,"launch_authorized":False,
+        "ranking_eligible":False,"score_eligible":False}
+    record(root/"block.json",block)
+    record(root/"safe-freeze-summary.json",{"version":"marketworld-endogenous-local-block-freeze-summary-v1",
+        "block_sha256":sha(canonical(block)),"design_sha256":a.design_sha256,"slots":slots,
+        "verified_runtime":asdict(verified),"no_exchange_no_DB":True,"launch_authorized":False})
+
+
+def _load_block(a: argparse.Namespace):
+    from marketworld.scenarios.runtime_source_lock_v1 import verify_runtime_source_lock_v1
+    root=a.bundle/"frozen-local";block=read(root/"block.json",a.block_sha256)
+    require(block["version"]==BLOCK_VERSION and block["launch_authorized"] is False
+            and [x["label"] for x in block["slots"]]==list(LABELS) and set(block["common_file_sha256"])==FILES,
+            "frozen four-entrant block differs")
+    design_raw=check(root/"design.json",block["design_sha256"]);d=validate_design(design_raw,block["design_sha256"])
+    owner=read(root/"freeze-approval.json",block["freeze_approval_sha256"])
+    _check_code(a.bundle,d,owner)
+    expected,artifacts=_source(a.bundle,d)
+    require(asdict(expected)==block["source_artifacts"],"frozen runtime artifacts differ")
+    files={n:check(root/n,h) for n,h in block["common_file_sha256"].items()}
+    verified=verify_runtime_source_lock_v1(files["source-lock.json"],block["source_lock_sha256"],
+        artifacts=artifacts,expected_artifacts=expected)
+    require(verified.runtime_wheels_checked==20,"runtime admission incomplete")
+    key,key_commitment=expected_control_key(block["design_sha256"])
+    require(block["material"]==owner["approved_material"]==derive_material(design_raw,block["design_sha256"])
+            and files["random-control-key.bin"]==key
+            and owner["approved_control_key_hex"]==key.hex()
+            and block["control_key_commitment"]==owner["approved_control_key_commitment"]==key_commitment
+            and hx(block["nominal_baseline_ledger_sha256"]) and hx(block["nominal_shocked_ledger_sha256"]),
+            "actual frozen public block material or nominal commitments differ")
+    activation=read(a.activation,a.activation_sha256)
+    require(set(activation)=={"version","scope","block_sha256","design_sha256","bundle_zip_sha256",
+                              "bundle_manifest_sha256","slots","no_reroll","separate_sessions",
+                              "ranking_eligible","score_eligible"}
+            and activation["version"]==ACTIVATION_VERSION and activation["scope"]=="one-fixed-four-policy-block"
+            and activation["block_sha256"]==a.block_sha256 and activation["design_sha256"]==block["design_sha256"]
+            and activation["bundle_zip_sha256"]==file_sha(a.bundle_zip)==a.bundle_zip_sha256
+            and activation["bundle_manifest_sha256"]==a.bundle_manifest_sha256
+            and activation["slots"]==block["slots"] and activation["no_reroll"] is True
+            and activation["separate_sessions"] is True and activation["ranking_eligible"] is False
+            and activation["score_eligible"] is False,"separate actual block approval differs")
+    manifest=read(a.bundle/"freeze-manifest.json",a.bundle_manifest_sha256)
+    actual=inventory(a.bundle);actual.pop("freeze-manifest.json")
+    require(manifest=={"schema":"marketworld-native-bound-retained-artifact-bundle-v1","files":actual},
+            "retained frozen bundle manifest differs")
+    require(a.entrant in LABELS,"unapproved session label")
+    slot=block["slots"][LABELS.index(a.entrant)]
+    pre_path=root/f"precommit-{a.entrant}.json";pre=read(pre_path,slot["precommit_sha256"])
+    h=block["common_file_sha256"]
+    want={"version":PRECOMMIT_VERSION,"source_artifacts":asdict(expected),
+        "core_sha256":h["private-core.json"],"source_lock_sha256":h["source-lock.json"],
+        "stimulus_sha256":h["stimulus.json"],"manifest_sha256":h["fee-manifest.json"],
+        "edition_sha256":h["fee-edition.json"],"transport_commitment":h["transport-identity.json"],
+        "base_public_contract_core_sha256":h["public-contract-core.json"],"base_admission_commitment":h["admission-envelope.json"],
+        "public_contract_core_sha256":h["local-public-contract-core.json"],"admission_commitment":h["local-admission-envelope.json"],
+        "risk_execution_sha256":block["risk_execution_sha256"],"sdk_sha256":d["sdk_sha256"],
+        "base_sdk_sha256":d["base_sdk_sha256"],"policy_sha256":slot["policy_sha256"],"verifier_sha256":d["verifier_sha256"]}
+    require(pre==want and {k:slot[k] for k in ("label","policy_commit","policy_sha256")}==d["policies"][LABELS.index(a.entrant)],
+            "per-session exact frozen precommit differs")
+    return block,d,owner,pre,pre_path,files,expected,artifacts
+
+
+def _helper(path: Path, expected: str, name: str):
+    raw=check(path,expected)
+    # .txt helper is compiled as independently hash-fixed Python source.
+    module=type(sys)(name);module.__file__=str(path);sys.modules[name]=module
+    exec(compile(raw,str(path),"exec"),module.__dict__)
+    return module
+
+
+def _acl(bundle: Path):
+    h=_helper(bundle/"external-runner"/"prior_preview_session.py.txt",PROTECTED_HELPER_SHA,"exact_preview_acl_helper")
+    h.runtime()
+    return h
+
+
+def _native_lifecycle(bundle: Path):
+    h=_helper(bundle/"external-runner"/"prior_native_driver.py",LIFECYCLE_HELPER_SHA,"exact_native_process_helper")
+    h._native_target();require(h.LIMIT_BYTES==GIB,"native trusted process limit differs")
+    return h
+
+
+def _callback(message: dict[str,Any],pre: dict[str,Any],pre_sha: str) -> tuple[dict[str,str],dict[str,Any]]:
+    require(set(message)=={"url","entrant_token","plan_commitment","transport_commitment",
+                           "admission_commitment","public_contract_core_sha256","ranking_eligible",
+                           "participant_profile","qualification_only"}
+            and message["participant_profile"]==LOCAL_PROFILE and message["ranking_eligible"] is False
+            and message["qualification_only"] is False and message["plan_commitment"]==pre["core_sha256"]
+            and all(message[k]==pre[k] for k in ("transport_commitment","admission_commitment","public_contract_core_sha256")),
+            "unexpected actual trusted loopback announcement")
+    url=urlsplit(message["url"])
+    require(url.scheme=="http" and url.hostname=="127.0.0.1" and url.port is not None
+            and not (url.path or url.query or url.fragment or url.username or url.password),
+            "nonloopback actual listener refused")
+    token=message["entrant_token"];require(type(token) is str and bool(token),"actual bearer absent")
+    env=dict(zip(ENV_KEYS,(message["url"],token,pre["transport_commitment"],pre["admission_commitment"],
+                          pre["public_contract_core_sha256"]),strict=True))
+    binding={"version":CALLBACK_VERSION,"precommit_sha256":pre_sha,"url":message["url"],
+             "plan_commitment":message["plan_commitment"],"transport_commitment":message["transport_commitment"],
+             "admission_commitment":message["admission_commitment"],
+             "public_contract_core_sha256":message["public_contract_core_sha256"],
+             "participant_profile":LOCAL_PROFILE,"qualification_only":False,"ranking_eligible":False,
+             "owner_dacl_verified":True,"actual_session_file_owner_system_inherited":True,
+             "bearer_present":True,"bearer_sha256":sha(token.encode())}
+    return env,binding
+
+
+def _clean_env() -> dict[str,str]:
+    return {k:v for k,v in os.environ.items() if k.upper() in ENV_ALLOW}
+
+
+def _host(a: argparse.Namespace) -> None:
+    native()
+    require(os.environ.get("MW_LOCAL_NATIVE_HOST_CHILD")=="1","actual host must be spawned by trusted native supervisor")
+    block,d,owner,pre,pre_path,files,expected,artifacts=_load_block(a)
+    acl=_acl(a.bundle);root=a.owner_root;acl.no_reparse(root);sid=acl.current_sid()
+    require(acl.directory_acl_ok(acl.read_acl(root,sid),sid),"owner-only exact session DACL not verified")
+    from marketworld.scenarios.bound_operator_runtime import FrozenOperatorInputs,run_endogenous_local_participant
+    from marketworld.scenarios.endogenous_local_participant import FrozenEndogenousLocalAdmission
+    h=block["common_file_sha256"]
+    op=FrozenOperatorInputs(core_bytes=files["private-core.json"],core_sha256=h["private-core.json"],
+        source_lock_bytes=files["source-lock.json"],source_lock_sha256=h["source-lock.json"],
+        source_artifacts=artifacts,expected_source_artifacts=expected,stimulus_bytes=files["stimulus.json"],
+        manifest_bytes=files["fee-manifest.json"],manifest_sha256=h["fee-manifest.json"],
+        edition_bytes=files["fee-edition.json"],edition_sha256=h["fee-edition.json"],
+        transport_identity_bytes=files["transport-identity.json"],transport_commitment=h["transport-identity.json"],
+        public_contract_core_bytes=files["public-contract-core.json"],public_contract_core_sha256=h["public-contract-core.json"],
+        admission_envelope_bytes=files["admission-envelope.json"],admission_commitment=h["admission-envelope.json"],
+        risk_execution_sha256=pre["risk_execution_sha256"])
+    local=FrozenEndogenousLocalAdmission(files["local-public-contract-core.json"],
+        h["local-public-contract-core.json"],files["local-admission-envelope.json"],h["local-admission-envelope.json"])
+    participant=root/"participant";participant.mkdir()
+    handoff=root/"private-session.json";binding_path=root/"private-callback-binding.json"
+    policy=a.bundle/"external-runner"/f"policy-{a.entrant}.py";client=a.bundle/"external-runner"/"participant_client.py"
+    sdk=a.bundle/"external-runner"/"endogenous_local_participant_sdk_v1.py";base_sdk=a.bundle/"external-runner"/"base_bound_admission_sdk.py.txt"
+    child=None;announced=False;host_complete=False;exit_code=None;error=None
+    def announce(message:dict[str,Any])->None:
+        nonlocal announced,child
+        require(not announced,"duplicate actual broker handoff")
+        values,binding=_callback(message,pre,file_sha(pre_path))
+        acl.atom(handoff,{"version":"marketworld-endogenous-local-protected-session-v1","environment":values,
+                          "ranking_eligible":False})
+        require(acl.inherited_file_acl_ok(acl.read_acl(handoff,sid,file=True),sid),"actual handoff file ACL differs")
+        record(binding_path,binding)
+        require(acl.inherited_file_acl_ok(acl.read_acl(binding_path,sid,file=True),sid),"callback binding ACL differs")
+        # Trusted actual child process, not entrant loaded inside operator.
+        env={**_clean_env(),**values}
+        argv=[sys.executable,"-I","-B",str(client),"--sdk-adapter",str(sdk),"--sdk-adapter-sha256",pre["sdk_sha256"],
+              "--base-sdk",str(base_sdk),"--base-sdk-sha256",pre["base_sdk_sha256"],
+              "--policy",str(policy),"--policy-sha256",pre["policy_sha256"],"--entrant",a.entrant,
+              "--trace",str(participant/"private-sdk-trace.jsonl"),
+              "--selector-trace",str(participant/"private-selector-trace.jsonl"),
+              "--status",str(participant/"private-sdk-status.json")]
+        if a.entrant=="RANDOM":
+            kp=participant/"random-control-key.bin"
+            write(kp,files["random-control-key.bin"])
+            require(acl.inherited_file_acl_ok(acl.read_acl(kp,sid,file=True),sid),"actual control key file ACL differs")
+            argv.extend(["--control-key",str(kp),"--control-key-commitment",block["control_key_commitment"]])
+        with (participant/"private-stdout.log").open("xb") as stdout,(participant/"private-stderr.log").open("xb") as stderr:
+            child=subprocess.Popen(argv,cwd=participant,env=env,stdin=subprocess.DEVNULL,stdout=stdout,
+                                   stderr=stderr,close_fds=True)
+        announced=True
+    try:
+        run_endogenous_local_participant(root/"operator",op,local_inputs=local,trusted_announce=announce)
+        host_complete=True
+        require(announced and child is not None,"actual participant did not launch")
+        exit_code=child.wait(timeout=30)
+        require(exit_code==0,"actual external participant failed")
+    except BaseException as exc:
+        error=type(exc).__name__
+        raise
+    finally:
+        if child is not None:
+            if child.poll() is None:
+                child.terminate()
+                try:child.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    child.kill();child.wait(timeout=15)
+            exit_code=child.returncode
+        # Listener closed by operator return/exception. Never retain bearer.
+        for path in (handoff,handoff.with_name(handoff.name+".tmp")):
+            if path.exists():path.unlink()
+        selector_trace=participant/"private-selector-trace.jsonl"
+        record(root/"private-launch-status.json",{
+            "version":"marketworld-endogenous-local-private-launch-status-v1","precommit_sha256":file_sha(pre_path),
+            "actual_participant_exit_code":exit_code,"actual_operator_completed":host_complete,
+            "actual_callback_once":announced,"handoff_removed_after_listener":not handoff.exists(),
+            "selector_trace_sha256":file_sha(selector_trace) if selector_trace.is_file() else None,
+            "exception_type":error,"ranking_eligible":False,
+        })
+
+
+def _child(life: Any,cmd:list[str],root:Path,logs:Path,label:str,timeout:int)->dict[str,Any]:
+    started=time.perf_counter();peak_rss=peak_work=peak_db=samples=0;failure=None;exit_code=None
+    logs.mkdir(exist_ok=True)
+    with (logs/f"{label}.stdout").open("xb") as out,(logs/f"{label}.stderr").open("xb") as err:
+        env=_clean_env()
+        if label=="host":env["MW_LOCAL_NATIVE_HOST_CHILD"]="1"
+        proc=subprocess.Popen(cmd,cwd=root,env=env,stdin=subprocess.DEVNULL,stdout=out,stderr=err,
+                               creationflags=life.CREATE_SUSPENDED,close_fds=True)
+        close=None
+        try:
+            close=life.bind_windows_job(proc.pid)
+            while proc.poll() is None:
+                z=life.sample_tree(proc.pid)
+                if z is not None:samples+=1;peak_rss=max(peak_rss,z.rss_bytes)
+                peak_work=max(peak_work,life.workspace_size(root))
+                db=root/"operator"/"full.sqlite3"
+                if db.is_file():peak_db=max(peak_db,db.stat().st_size)
+                if max(peak_rss,peak_work,peak_db)>GIB:failure="resource-limit-observed";break
+                if time.perf_counter()-started>timeout:failure="wall-time-limit";break
+                time.sleep(.5)
+            if failure:life.terminate_tree(proc.pid)
+            exit_code=proc.wait(timeout=30)
+        except BaseException:
+            failure=failure or "native-supervision-failed"
+            if proc.poll() is None:life.terminate_tree(proc.pid)
+            exit_code=proc.wait(timeout=30)
+        finally:
+            if close is not None:close()
+    peak_work=max(peak_work,life.workspace_size(root));db=root/"operator"/"full.sqlite3"
+    if db.is_file():peak_db=max(peak_db,db.stat().st_size)
+    if not samples or max(peak_rss,peak_work,peak_db)>GIB:failure=failure or "resource-evidence-missing-or-limit"
+    return {"label":label,"actual_process_exit_code":exit_code,"failure":failure,"resource_samples":samples,
+            "peak_sampled_tree_rss_bytes":peak_rss,"peak_workspace_bytes":peak_work,"peak_db_bytes":peak_db,
+            "wall_seconds":time.perf_counter()-started,"scope":"sampled trusted same-owner process tree; not hostile sandbox"}
+
+
+def _execution_args(a:argparse.Namespace)->list[str]:
+    values=[]
+    for n in ("bundle","bundle_zip","bundle_zip_sha256","bundle_manifest_sha256","block_sha256","activation",
+              "activation_sha256","entrant"):
+        values.extend(["--"+n.replace("_","-"),str(getattr(a,n))])
+    return values
+
+
+def verify_safe_result(raw:bytes,pre:dict[str,Any],pre_sha:str,iv:dict[str,Any],inventory_sha:str)->dict[str,Any]:
+    result=parse(raw,lf=True)
+    fields={
+        "version","status","participant_profile","endogenous_actor_replay",
+        "external_endogenous_actor_intent_replay_verified","independent_actual_projection_verified",
+        "risk_support_diagnostics","market_wide_diagnostics","resources","actual_independent_paid_aggregate",
+        "admission_commitment","public_contract_core_sha256","core_sha256","transport_commitment",
+        "precommit_sha256","inventory_sha256","source_lock_sha256","sdk_sha256","base_sdk_sha256",
+        "policy_sha256","verifier_sha256","client_trace_sha256","sealed_database_sha256",
+        "actual_market_windows","actual_decisions","independently_verified_own_cuts","verified_risk_paid_cuts",
+        "actual_terminal_ack","terminal_receipt_sha256","actual_action_counts","own_paid_receipts_sha256",
+        "verified_own_receipts","positive_paid_receipts","active_receipts","passive_receipts","risk_coverage",
+        "actual_financial_outcomes","actual_execution_category","actual_execution_summary","client_exit_code",
+        "host_exit_code","full_hour_completed","ranking_eligible","score_eligible","scope",
+    }
+    require(set(result)==fields and result["version"]=="marketworld-endogenous-local-independent-external-v1"
+            and result["status"]=="independent-actual-endogenous-local-participant-verified-unranked"
+            and result["participant_profile"]==LOCAL_PROFILE
+            and all(result[k]==pre[k] for k in ("admission_commitment","public_contract_core_sha256",
+                "core_sha256","transport_commitment","source_lock_sha256","sdk_sha256","base_sdk_sha256",
+                "policy_sha256","verifier_sha256"))
+            and result["precommit_sha256"]==pre_sha and result["inventory_sha256"]==inventory_sha
+            and result["client_trace_sha256"]==iv["client_trace_sha256"]
+            and all(hx(result[k]) for k in ("sealed_database_sha256","terminal_receipt_sha256","own_paid_receipts_sha256"))
+            and all(type(result[k]) is int and result[k]==n for k,n in (
+                ("actual_market_windows",720),("actual_decisions",180),("independently_verified_own_cuts",181),
+                ("verified_risk_paid_cuts",721),("host_exit_code",0),("client_exit_code",0)))
+            and all(result[k] is True for k in ("actual_terminal_ack","external_endogenous_actor_intent_replay_verified",
+                                               "independent_actual_projection_verified"))
+            and all(result[k] is False for k in ("full_hour_completed","ranking_eligible","score_eligible")),
+            "unsafe or incomplete actual independent local participant proof")
+    counts=("verified_own_receipts","positive_paid_receipts","active_receipts","passive_receipts")
+    require(all(type(result[k]) is int and result[k]>=0 for k in counts)
+            and result["positive_paid_receipts"]<=result["verified_own_receipts"]
+            and result["active_receipts"]+result["passive_receipts"]==result["verified_own_receipts"]
+            and result["actual_execution_category"] in ("no-own-fills","own-fills-zero-paid-fee","own-fills-positive-fee"),
+            "actual participant execution category/counters differ")
+    category=("no-own-fills" if result["verified_own_receipts"]==0 else
+              "own-fills-zero-paid-fee" if result["positive_paid_receipts"]==0 else "own-fills-positive-fee")
+    require(result["actual_execution_category"]==category,"actual receipt-backed category differs")
+    # Only trusted exact external source generates this aggregate; separately
+    # enforce recursive safe scope, no raw account/order/receipt rows/credentials.
+    def walk(x:Any,depth:int=0)->None:
+        require(depth<=18,"unsafe nested safe result")
+        if type(x) is dict:
+            require(len(x)<=400,"unsafe oversized safe mapping")
+            for k,v in x.items():
+                low=k.lower()
+                require(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.:-]{0,127}",k) is not None
+                        and not any(t in low for t in ("bearer_sha256","entrant_token","password","private_key",
+                            "secret","raw_order","raw_receipts","raw_row","absolute_path","order_id","account_id","participant_id"))
+                        and (low not in ("positions","active_orders","orders","accounts","receipts","snapshot")
+                             or type(v) is int),"unexpected private/raw safe result field")
+                if low.endswith("_sha256") and v is not None:require(hx(v),"invalid safe digest")
+                walk(v,depth+1)
+        elif type(x) is list:
+            require(len(x)<=100,"unsafe raw safe-result array")
+            for v in x:walk(v,depth+1)
+        elif type(x) is str:
+            require(len(x)<=512 and not any(t in x for t in (":\\", "file://","http://","https://","Bearer ","/tmp/","/home/","/workspace/")),
+                    "unsafe arbitrary path/credential in safe result")
+        else:require(x is None or type(x) in (bool,int) or (type(x) is float and math.isfinite(x)),
+                     "unsafe safe-result scalar")
+    walk(result)
+    return result
+
+
+def verify_selector_result(raw:bytes, *, label:str, pre:dict[str,Any], pre_sha:str,
+                           primary_raw:bytes, client_sha:str, selector_sha:str,
+                           selector_verifier_sha:str)->dict[str,Any]:
+    r=parse(raw,lf=True)
+    fields={"version","status","entrant","precommit_sha256","primary_result_sha256",
+            "client_trace_sha256","selector_trace_sha256","policy_sha256","selector_verifier_sha256",
+            "actual_decisions","matched_normalized_inputs","matched_regenerated_action_lists",
+            "actual_action_count","actual_explicit_hold_count","actual_terminal_ack","ranking_eligible","score_eligible","scope"}
+    require(set(r)==fields and r["version"]=="marketworld-endogenous-local-selector-parity-v1"
+            and r["status"]=="independent-normalized-policy-actions-match-actual-admissions-unranked"
+            and r["entrant"]==label and r["precommit_sha256"]==pre_sha
+            and r["primary_result_sha256"]==sha(primary_raw) and r["client_trace_sha256"]==client_sha
+            and r["selector_trace_sha256"]==selector_sha and r["policy_sha256"]==pre["policy_sha256"]
+            and r["selector_verifier_sha256"]==selector_verifier_sha
+            and all(type(r[k]) is int and r[k]==180 for k in
+                    ("actual_decisions","matched_normalized_inputs","matched_regenerated_action_lists"))
+            and type(r["actual_action_count"]) is int and r["actual_action_count"]>=0
+            and type(r["actual_explicit_hold_count"]) is int and 0<=r["actual_explicit_hold_count"]<=180
+            and (label!="HOLD" or (r["actual_action_count"]==0 and r["actual_explicit_hold_count"]==180))
+            and r["actual_terminal_ack"] is True and r["ranking_eligible"] is False and r["score_eligible"] is False
+            and r["scope"]=="independent-as-of-observation-normalization-and-exact-frozen-policy-regeneration;actual-admitted-actions-not-model-cognition-or-economic-quality",
+            "actual normalized selector parity incomplete")
+    return r
+
+
+def supervise(a: argparse.Namespace) -> None:
+    native();hosted_once();block,d,owner,pre,pre_path,files,expected,artifacts=_load_block(a)
+    acl=_acl(a.bundle);life=_native_lifecycle(a.bundle)
+    require(a.safe_root.is_absolute() and not a.safe_root.exists(),"fresh independent safe output root required")
+    root=acl.own_session();a.safe_root.mkdir()
+    logs=root/"private-supervisor-logs"
+    host=_child(life,[sys.executable,"-I","-B",str(Path(__file__)),"host",*_execution_args(a),
+                     "--owner-root",str(root)],root,logs,"host",HOST_TIMEOUT)
+    # Even after hard-kill, listener/job is closed; remove any stale protected
+    # bearer handoff file. This is not evidence that the host's finally ran.
+    for stale in (root/"private-session.json",root/"private-session.json.tmp"):
+        if stale.exists():stale.unlink()
+    launched=root/"private-launch-status.json";launch=parse(launched.read_bytes()) if launched.is_file() else None
+    if launch is not None:
+        require(set(launch)=={"version","precommit_sha256","actual_participant_exit_code",
+                 "actual_operator_completed","actual_callback_once","handoff_removed_after_listener",
+                 "selector_trace_sha256","exception_type","ranking_eligible"}
+                and launch["version"]=="marketworld-endogenous-local-private-launch-status-v1"
+                and launch["precommit_sha256"]==file_sha(pre_path) and launch["ranking_eligible"] is False
+                and (launch["actual_participant_exit_code"] is None or type(launch["actual_participant_exit_code"]) is int)
+                and all(type(launch[k]) is bool for k in ("actual_operator_completed","actual_callback_once","handoff_removed_after_listener"))
+                and (launch["selector_trace_sha256"] is None or hx(launch["selector_trace_sha256"]))
+                and (launch["exception_type"] is None or (type(launch["exception_type"]) is str and launch["exception_type"].isidentifier())),
+                "unsafe or incomplete protected launch lifecycle receipt")
+    participant_exit=launch.get("actual_participant_exit_code") if launch else None
+    status={"version":"marketworld-endogenous-local-native-slot-status-v1","label":a.entrant,
+        "block_sha256":a.block_sha256,"precommit_sha256":file_sha(pre_path),"policy_sha256":pre["policy_sha256"],
+        "actual_host_process":host,"actual_participant_exit_code":participant_exit,
+        "actual_verifier_process":None,"actual_selector_verifier_process":None,"status":"host-failed-retained-no-retry",
+        "ranking_eligible":False,"score_eligible":False,"no_reroll":True}
+    def fail(reason:str)->None:
+        status["status"]=reason;record(a.safe_root/"safe-local-slot-status.json",status)
+    if host["actual_process_exit_code"]!=0 or host["failure"] is not None or participant_exit!=0:
+        fail("host-failed-retained-no-retry")
+        raise RuntimeError("actual trusted host/participant failed")
+    try:
+        require(launch is not None and launch["actual_operator_completed"] is True
+                and launch["actual_callback_once"] is True and launch["handoff_removed_after_listener"] is True,
+                "actual launch completion/credential cleanup differs")
+        trace=root/"participant"/"private-sdk-trace.jsonl";binding=root/"private-callback-binding.json"
+        selector=root/"participant"/"private-selector-trace.jsonl"
+        require(launch["selector_trace_sha256"]==file_sha(selector),"protected selector trace differs")
+        sid=acl.current_sid()
+        require(all(acl.inherited_file_acl_ok(acl.read_acl(p,sid,file=True),sid) for p in (trace,binding,selector)),
+                "actual external trace ACL differs")
+        status["selector_trace_sha256"]=launch["selector_trace_sha256"]
+        iv={"version":INVENTORY_VERSION,"precommit_sha256":file_sha(pre_path),
+            "actual_host_exit_code":host["actual_process_exit_code"],"actual_participant_exit_code":participant_exit,
+            "client_trace_sha256":file_sha(trace),"callback_binding_sha256":file_sha(binding),
+            "files":inventory(root/"operator")}
+        inv=root/"private-local-external-inventory.json";record(inv,iv)
+    except BaseException:
+        fail("host-result-rejected-retained-no-retry")
+        raise
+    vdir=a.bundle/"external-verifier"
+    vpath=vdir/owner["verifier_entrypoint"];out=root/"private-independent-local-result.json"
+    code=a.bundle/"external-runner"
+    argv=[sys.executable,"-I","-B","-c",VERIFIER_BOOTSTRAP,str(vdir),str(vpath),
+        "--operator-root",str(root/"operator"),"--client-trace",str(trace),"--sdk-file",str(code/"endogenous_local_participant_sdk_v1.py"),
+        "--base-sdk-file",str(code/"base_bound_admission_sdk.py.txt"),"--policy-file",str(code/f"policy-{a.entrant}.py"),
+        "--callback-binding",str(binding),"--precommit",str(pre_path),"--precommit-sha256",file_sha(pre_path),
+        "--inventory",str(inv),"--inventory-sha256",file_sha(inv),"--source-zip",str(artifacts.source_zip),
+        "--host-wheel",str(artifacts.host_wheel),"--wheelhouse",str(artifacts.wheelhouse),
+        "--runtime-hash-lock",str(artifacts.runtime_hash_lock),"--output",str(out)]
+    verifier=_child(life,argv,root,logs,"verifier",VERIFIER_TIMEOUT);status["actual_verifier_process"]=verifier
+    if verifier["actual_process_exit_code"]!=0 or verifier["failure"] is not None:
+        fail("verifier-failed-retained-no-retry");raise RuntimeError("actual external participant verifier failed")
+    try:
+        require(inventory(root/"operator")==iv["files"] and file_sha(trace)==iv["client_trace_sha256"]
+                and file_sha(binding)==iv["callback_binding_sha256"],"external verifier altered retained actual evidence")
+        result_raw=out.read_bytes()
+        result=verify_safe_result(result_raw,pre,file_sha(pre_path),iv,file_sha(inv))
+        write(a.safe_root/"safe-independent-local-result.json",result_raw)
+        status["independent_result_sha256"]=sha(result_raw)
+        status["actual_execution_category"]=result["actual_execution_category"]
+        fail("primary-replayed-selector-parity-pending")
+    except BaseException:
+        fail("verifier-result-rejected-retained-no-retry");raise
+    parity=root/"private-selector-parity-result.json"
+    argv=[sys.executable,"-I","-B",str(code/"verify_local_selector_parity_v1.py"),
+        "--precommit",str(pre_path),"--precommit-sha256",file_sha(pre_path),
+        "--primary-result",str(out),"--primary-result-sha256",sha(result_raw),
+        "--client-trace",str(trace),"--selector-trace",str(selector),
+        "--selector-trace-sha256",launch["selector_trace_sha256"],
+        "--policy-file",str(code/f"policy-{a.entrant}.py"),"--entrant",a.entrant,
+        "--verifier-sha256",d["selector_verifier_sha256"],"--output",str(parity)]
+    if a.entrant=="RANDOM":
+        argv.extend(["--control-key",str(a.bundle/"frozen-local"/"random-control-key.bin"),
+                     "--control-key-commitment",block["control_key_commitment"]])
+    selector_process=_child(life,argv,root,logs,"selector-verifier",300)
+    status["actual_selector_verifier_process"]=selector_process
+    if selector_process["actual_process_exit_code"]!=0 or selector_process["failure"] is not None:
+        fail("selector-verifier-failed-retained-no-retry");raise RuntimeError("independent selector parity failed")
+    try:
+        require(inventory(root/"operator")==iv["files"] and file_sha(trace)==iv["client_trace_sha256"]
+                and file_sha(binding)==iv["callback_binding_sha256"] and file_sha(selector)==launch["selector_trace_sha256"]
+                and file_sha(out)==sha(result_raw),"selector verifier altered retained actual evidence")
+        pr=parity.read_bytes()
+        verify_selector_result(pr,label=a.entrant,pre=pre,pre_sha=file_sha(pre_path),
+            primary_raw=result_raw,client_sha=iv["client_trace_sha256"],selector_sha=launch["selector_trace_sha256"],
+            selector_verifier_sha=d["selector_verifier_sha256"])
+        write(a.safe_root/"safe-independent-selector-parity.json",pr)
+        status["selector_parity_sha256"]=sha(pr)
+        status["status"]="independently-replayed-local-participant-unranked"
+        record(a.safe_root/"safe-local-slot-status.json",status)
+    except BaseException:
+        fail("selector-verifier-result-rejected-retained-no-retry");raise
+
+
+def _args(p:argparse.ArgumentParser,names:tuple[str,...])->None:
+    for n in names:
+        p.add_argument("--"+n.replace("_","-"),type=(str if n.endswith("sha256") or n=="entrant" else Path),required=True)
+
+
+def main()->None:
+    p=argparse.ArgumentParser(description=__doc__);s=p.add_subparsers(dest="command",required=True)
+    f=s.add_parser("freeze");_args(f,("bundle","design","design_sha256","approval","approval_sha256","template"))
+    for mode in ("host","supervise"):
+        q=s.add_parser(mode);_args(q,("bundle","bundle_zip","bundle_zip_sha256","bundle_manifest_sha256",
+                                    "block_sha256","activation","activation_sha256","entrant"))
+        _args(q,("owner_root",) if mode=="host" else ("safe_root",))
+    a=p.parse_args()
+    for k,v in vars(a).items():
+        if isinstance(v,Path):
+            setattr(a,k,v.absolute());_safe_path(getattr(a,k))
+    if a.command=="freeze":freeze(a)
+    elif a.command=="host":_host(a)
+    else:supervise(a)
+
+if __name__=="__main__":
+    main()
