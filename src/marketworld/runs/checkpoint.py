@@ -1513,8 +1513,10 @@ def encode_checkpoint(
             ).stream_writer(
                 output, size=expected_size, closefd=False,
             ) as writer:
-                for chunk in encoder.iterencode(state):
-                    raw_chunk = chunk.encode("utf-8")
+                # Reuse the same bounded canonical fragments as the size
+                # prepass. Zstd writer receives identical ordered bytes without
+                # millions of tiny Python calls for long equity histories.
+                for raw_chunk in _checkpoint_json_chunks(state, encoder):
                     uncompressed_size += len(raw_chunk)
                     if uncompressed_size > MAX_CHECKPOINT_BYTES:
                         raise CheckpointSizeBudgetError(
