@@ -1,0 +1,19 @@
+{
+  "run_id": 52568126786,
+  "artifact_id": 18165335460,
+  "activation_commit": "51ec430f2ee0b01dad5a40dbcd28b2689af7973c",
+  "activation_tree": "025141d001ba42809a1928e521f2ddba01f8746d",
+  "source_commit": "4cb21d11227b66f749649a24e7aa187ddc9fdfb2",
+  "artifact_bytes": 975,
+  "artifact_sha256": "6570615bafe0940bbdd69fd05eb2b7e75eb16e0b45acc70efa562a4d1c37ded3",
+  "raw_member_sha256": "266df9088a33f6e760713179d07efac6114001d45ca7d9ef43f1dd048f6ed190",
+  "status": "observed-no-market-genesis-and-copy",
+  "original_v14_db_inherited_acl_checker_passes": false,
+  "protected_original_root_operator_sibling": true,
+  "exclusive_sibling_copy_inherited_check_passes": true,
+  "copy_hash_and_independent_genesis_head_fingerprint_equal": true,
+  "actual_market_windows": 0,
+  "actual_market_trade_count": 0,
+  "scope": "actual original native V14 genesis publication; not actual full prior session ACL evidence; no full market",
+  "source_sid_note": "Native proof sanitizes 'other' role; CPython 3.12.10 mkdir mode0700 official source names Owner Rights OW, Administrators BA, SYSTEM SY. New bridge must verify exact SIDs at runtime, never infer unknown grant."
+}
