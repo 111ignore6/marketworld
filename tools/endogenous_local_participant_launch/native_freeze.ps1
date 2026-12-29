@@ -1,4 +1,4 @@
-# INERT source-only hosted Windows participant block preparation.
+# INERT source-only fresh public cohort v2; no activation or draw here.
 param(
  [Parameter(Mandatory=$true)][string]$PriorRuntimeZip,
  [Parameter(Mandatory=$true)][string]$Design,
@@ -26,6 +26,7 @@ CheckSha $Approval $ExpectedApprovalSha
 $d=Get-Content $Design -Raw | ConvertFrom-Json -AsHashtable
 $a=Get-Content $Approval -Raw | ConvertFrom-Json -AsHashtable
 $hc=$d.source_commit;$ht=$d.source_tree
+if ($d.version -ne "marketworld-endogenous-local-public-fresh-block-design-v2" -or $hc -ne "79af0e5a68a18acabab0fb22cda41cf574dcc26b" -or $ht -ne "baa1e38cd770d291418a7cfce1c0309cdf82cd80" -or $d.local_operational_policy_sha256 -ne "d6621fa5ae3275bafd8a5cba1c7899e451c90c8f8151e13a0f96ca9e8bb50ad3") {throw "fresh corrected cohort only"}
 if ($a.version -ne "marketworld-endogenous-local-block-freeze-approval-v1" -or $a.scope -ne "one-fresh-public-H-block-four-fixed-policies" -or $a.design_sha256 -ne $ExpectedDesignSha -or $a.source_commit -ne $hc -or $a.source_tree -ne $ht -or $a.no_exchange_no_DB -ne $true -or $a.no_launch -ne $true) {throw "exact separate no-exchange approval differs"}
 CheckSha $PSCommandPath $a.runner_files_sha256["native_freeze.ps1"]
 foreach ($name in $a.runner_files_sha256.Keys) {CheckSha "$RunnerDir\$name" $a.runner_files_sha256[$name]}
