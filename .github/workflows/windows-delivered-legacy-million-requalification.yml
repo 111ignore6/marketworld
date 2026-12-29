@@ -1,0 +1,59 @@
+# Inert one exact final delivered-runtime legacy million requalification.
+name: Windows delivered legacy runtime single million actual durable requalification
+on:
+  push:
+    branches: [evidence/windows-delivered-legacy-million-requalification-v1]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: windows-delivered-legacy-million-requalification-v1
+  cancel-in-progress: false
+jobs:
+  actual:
+    if: ${{ true }}
+    runs-on: windows-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Exact delivered ZIP, immutable stress driver and one native actual legacy stress
+        shell: pwsh
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference="Stop"
+          if ($env:GITHUB_RUN_ATTEMPT -ne "1") {throw "no automatic rerun"}
+          $parent="72ed5419b732c1fa0f0f274b8b5022fe7842451f";$pt="f9657bc36434093738ea7047ef549fcd40e764a6"
+          if ((git rev-parse "HEAD^") -ne $parent -or (git rev-parse "$parent^{tree}") -ne $pt) {throw "exact wrapper identity differs"}
+          $outer=Join-Path $env:RUNNER_TEMP "delivered portable outer.zip"
+          $headers=@{Authorization="Bearer $env:GH_READ_TOKEN";Accept="application/vnd.github+json"}
+          Invoke-WebRequest -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/18156914830/zip" -OutFile $outer
+          Remove-Item Env:GH_READ_TOKEN
+          if ((Get-FileHash -LiteralPath $outer -Algorithm SHA256).Hash.ToLowerInvariant() -ne "d0caab405b8a912f414be110c9f8b0df2b405bd0ac896830931b30b8d83b1728") {throw "exact delivered outer artifact differs"}
+          $pkg=Join-Path $env:RUNNER_TEMP "delivered portable candidate"
+          Expand-Archive $outer $pkg
+          $zip=Join-Path $pkg "MarketWorld-endogenous-owner-win-x64.zip"
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne "b0ecb168d08edaf0d92ce68122079f96adb833841f92dd03e57ce93b6face01d") {throw "exact delivered inner package differs"}
+          $app=Join-Path $env:RUNNER_TEMP "MarketWorld delivered legacy app"
+          Expand-Archive $zip $app
+          $runtime="$app\runtime\python.exe"
+          $probe=Join-Path $env:RUNNER_TEMP "exact million wrapper"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$probe.zip" $parent tools/economic_delivered_million_acceptance.py
+          if ($LASTEXITCODE -ne 0) {throw "exact wrapper archive failed"}
+          Expand-Archive "$probe.zip" $probe
+          $out=Join-Path $env:RUNNER_TEMP "actual delivered million legacy run"
+          & $runtime -I -B -X utf8 "$probe\tools\economic_delivered_million_acceptance.py" --app $app --archive $zip --output $out
+          if ($LASTEXITCODE -ne 0) {throw "actual delivered legacy million gate failed"}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: windows-delivered-legacy-million-safe-only
+          path: |
+            ${{ runner.temp }}/actual delivered million legacy run/safe-delivered-million.json
+            ${{ runner.temp }}/actual delivered million legacy run/experiment/public-evidence.json
+          if-no-files-found: warn
+          retention-days: 90
+# No package rebuild, no new participant cohort, no raw DB/private logs, no official score.
