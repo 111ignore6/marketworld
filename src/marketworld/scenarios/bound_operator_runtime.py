@@ -34,12 +34,14 @@ from marketworld.scenarios.bound_formal_engine import (
     AppliedDecision, BoundFormalEngine, DurableCut, FormalFinal,
 )
 from marketworld.scenarios.bound_policy_core import (
-    HOST_WALL_BUDGET_SECONDS, PreparedPolicyGenesis, canonical, digest, prepare_policy_genesis,
+    ENDOGENOUS_PROFILE, HOST_WALL_BUDGET_SECONDS, PreparedPolicyGenesis,
+    canonical, digest, prepare_policy_genesis,
 )
 from marketworld.scenarios.bound_public_projection_audit import audit_bound_full_projection_tape
 from marketworld.scenarios.carry_actor_refresh_evidence import verify_carry_actor_refresh_order
 from marketworld.scenarios.economic_trial import TrialBudget, _check_budget, _check_terminal_ack_budget
 from marketworld.scenarios.economic_world import PublicSentiment
+from marketworld.scenarios.endogenous_policy import EndogenousPolicy
 from marketworld.scenarios.fee_replay_context import replayed_fee_state_sha256
 from marketworld.scenarios.http_decider import HTTPTerminalAckTimeout
 from marketworld.scenarios.network_world import write_nominal_physical_ledger
@@ -428,6 +430,10 @@ def run_bound_operator(
         ]
         industry = {f.symbol: f.industry for f in world.firms}
         shares = {f.symbol: f.shares for f in world.firms}
+        endogenous = (
+            EndogenousPolicy(shares)
+            if prepared.core.record()["profile"] == ENDOGENOUS_PROFILE else None
+        )
         applications: list[AppliedDecision] = []
         live_page_groups: list[tuple[BoundFeeWindowCutV2, ...]] = []
         prior: list[dict[str, Any]] = []
@@ -461,7 +467,7 @@ def run_bound_operator(
                 bars, history_report = execute_fee_bound_continuous_history(
                     manager, fee, ENTRANT, world.history, prepared.roster, actors,
                     sentiment=sentiment, industries=industry, listed_shares=shares,
-                    check_budget=check_budget,
+                    check_budget=check_budget, endogenous=endogenous,
                 )
                 _write_record(root / "private-bound-history-report.json", history_report)
                 _write_record(root / "history-bars.json", bars)
@@ -470,7 +476,7 @@ def run_bound_operator(
                     sentiment, history_report, root / "private-nominal-physical-ledger.jsonl",
                     stimulus=prepared.stimulus(),
                     expected_stimulus_sha256=prepared.core.record()["stimulus_manifest_sha256"],
-                    check_budget=check_budget,
+                    check_budget=check_budget, endogenous=endogenous,
                 )
                 bridge.publish_history(
                     [{"day": p.day, "reference_ticks": p.reference_ticks, "index_levels": p.index_levels}
@@ -639,6 +645,7 @@ def run_bound_operator(
                 history = verify_fee_bound_continuous_history(
                     store, fee, ENTRANT, world.history, prepared.roster, history_report,
                     industries=industry, listed_shares=shares,
+                    endogenous_profile=endogenous is not None,
                 )
                 _require(actual_branch is not None and fact_sha is not None, "actual branch/fact missing")
                 projection = audit_bound_full_projection_tape(
@@ -648,6 +655,9 @@ def run_bound_operator(
                     expected_frame_sha256=frame_digest.hexdigest(),
                     physical_ledger_path=root / "private-nominal-physical-ledger.jsonl",
                     actual_branch=actual_branch, expected_own_fact_sha256=fact_sha,
+                    expected_endogenous_report_digest=(
+                        endogenous.report_digest if endogenous is not None else None
+                    ),
                 )
                 _require(projection.quote_tape.terminal_state_fingerprint == final.state_fingerprint,
                          "independent full projection terminal replay differs")
@@ -736,6 +746,14 @@ def run_bound_operator(
                 "ranking_eligible": False, "score_eligible": False,
                 "wall_seconds": time.perf_counter() - started,
             }
+            if endogenous is not None:
+                actor_audit = endogenous.audit_record()
+                _require(actor_audit["logical_tick"] == actor_audit["market_tick"] == 840,
+                         "actual endogenous actor audit coverage incomplete")
+                _write_record(root / "private-endogenous-actor-audit.json", actor_audit)
+                evidence["endogenous_public_report_replay_verified"] = True
+                evidence["endogenous_actor_audit"] = actor_audit
+                evidence["endogenous_actor_intent_independently_replayed"] = False
             _write_record(root / "private-replayed-before-terminal-ack.json", evidence)
             try:
                 ack = finish_with_retention(

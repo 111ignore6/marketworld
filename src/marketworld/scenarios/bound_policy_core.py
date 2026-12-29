@@ -37,6 +37,8 @@ from marketworld.storage.v10_init import InitManifest
 
 VERSION: Final = "marketworld-integrated-admission-v1"
 PROFILE: Final = "nominal-physical-actor-carry-quote-risk-research-v1"
+ENDOGENOUS_PROFILE: Final = "endogenous-public-value-v1"
+ENDOGENOUS_ROLE_ALLOCATION: Final = "seeded-value-coverage-v1"
 MAX_CORE_BYTES: Final = 65536
 PRETERMINAL_READINESS_WAIT_SECONDS: Final = 1200
 TERMINAL_ACK_BUDGET_SECONDS: Final = 5
@@ -72,9 +74,11 @@ def _risk() -> BoundQuoteRiskPolicyV2:
     return BoundQuoteRiskPolicyV2(120, 720, 4, 500, 4, 100)
 
 
-def fixed_policy_record() -> dict[str, Any]:
-    """One frozen target row; callers cannot compose arbitrary policy switches."""
-    return {
+def fixed_policy_record(profile: str = PROFILE) -> dict[str, Any]:
+    """Select one frozen target row; the legacy default is byte-identical."""
+    if type(profile) is not str or profile not in (PROFILE, ENDOGENOUS_PROFILE):
+        raise ValueError("unsupported private policy profile")
+    record: dict[str, Any] = {
         "clock": {
             "history_days": 120, "history_sessions_per_day": 1, "market_windows": 720,
             "decision_stride": 4, "decisions": 180, "decision_budget_seconds": 2,
@@ -119,6 +123,31 @@ def fixed_policy_record() -> dict[str, Any]:
         "risk": asdict(_risk()),
         "ranking_eligible": False, "score_eligible": False,
     }
+    if profile == ENDOGENOUS_PROFILE:
+        record["actors"].update({
+            "behavior_profile": ENDOGENOUS_PROFILE,
+            "background_role_allocation_policy": ENDOGENOUS_ROLE_ALLOCATION,
+            "maker_quote_anchor_policy": "observed-market-v1",
+            "willingness_policy": "personal-reservation-or-observed-market-v1",
+            "public_information": "strict-as-of-disclosure-cache-no-reference-or-private-ledger-v1",
+            "report_cache_max_per_symbol": 20,
+            "value_earnings_multipliers": [60, 90, 120],
+            "value_trailing_income_horizons": [5, 10, 20],
+            "value_margin_bps": [10, 30],
+            "inventory_target_bps": [7500, 12500],
+            "source_identity": "committed-installed-source-lock",
+            "market_observation": "actual-book-and-trades-no-counterfactual-mark",
+            "maker_half_spread_bps": [10, 100],
+            "maker_print_recency_ticks": [4, 24],
+            "maker_half_spread_ewma_numerator_weights": [3, 1],
+            "maker_stale_widening_ratios": [[3, 2], [2, 1]],
+            "sizing_scale": "personal-valuation-or-observed-market-v1",
+            "passive_value_size_cap": "individual-inventory-target-gap-v1",
+            "allocation_assets": "preserve-exact-seeded-notional-account-assets-v1",
+            "converted_value_historical_lots": "original-seeded-lots-v1",
+            "research_only": True,
+        })
+    return record
 
 
 def fixed_world_config(seed: int) -> WorldConfig:
@@ -156,8 +185,9 @@ class PolicyPlanCore:
         config = raw["world_config"]
         if type(config) is not dict or type(config.get("seed")) is not int:
             raise ValueError("private core world config invalid")
+        profile = raw["profile"]
         target = {
-            "version": VERSION, "profile": PROFILE,
+            "version": VERSION, "profile": profile,
             "world_config": asdict(fixed_world_config(config["seed"])),
             "stimulus_manifest_sha256": raw["stimulus_manifest_sha256"],
             "seed_commitment": raw["seed_commitment"],
@@ -165,7 +195,7 @@ class PolicyPlanCore:
             "nominal_baseline_ledger_sha256": raw["nominal_baseline_ledger_sha256"],
             "actual_source_lock_sha256": self.expected_source_lock_sha256,
             "source_artifacts": asdict(self.expected_source_artifacts),
-            "policies": fixed_policy_record(),
+            "policies": fixed_policy_record(profile),
         }
         if (any(not _hex64(target[key]) for key in (
             "stimulus_manifest_sha256", "seed_commitment", "physical_shock_sha256",
@@ -183,7 +213,8 @@ class PolicyPlanCore:
     def public_commitment(self) -> dict[str, Any]:
         """No raw seed, nonce, event schedule, command, grants or future truth."""
         return {
-            "version": VERSION, "profile": PROFILE, "core_sha256": self.expected_core_sha256,
+            "version": VERSION, "profile": self.record()["profile"],
+            "core_sha256": self.expected_core_sha256,
             "seed_commitment": self.record()["seed_commitment"],
             "ranking_eligible": False, "score_eligible": False,
         }
@@ -192,7 +223,7 @@ class PolicyPlanCore:
 def build_private_core_bytes(
     config: WorldConfig, stimulus: ExamStimulusPlan, *,
     nominal_baseline_ledger_sha256: str, source_lock_sha256: str,
-    source_artifacts: ExpectedRuntimeArtifactsV1,
+    source_artifacts: ExpectedRuntimeArtifactsV1, profile: str = PROFILE,
 ) -> bytes:
     """Owner preparation helper. No source attestation or execution permission."""
     if (type(config) is not WorldConfig
@@ -204,12 +235,12 @@ def build_private_core_bytes(
             or not _hex64(source_lock_sha256) or type(source_artifacts) is not ExpectedRuntimeArtifactsV1):
         raise ValueError("cannot construct unsupported private core")
     raw = canonical({
-        "version": VERSION, "profile": PROFILE, "world_config": asdict(config),
+        "version": VERSION, "profile": profile, "world_config": asdict(config),
         "stimulus_manifest_sha256": stimulus.commitment, "seed_commitment": stimulus.seed_commitment,
         "physical_shock_sha256": physical_shock_sha256(stimulus.physical_command),
         "nominal_baseline_ledger_sha256": nominal_baseline_ledger_sha256,
         "actual_source_lock_sha256": source_lock_sha256, "source_artifacts": asdict(source_artifacts),
-        "policies": fixed_policy_record(),
+        "policies": fixed_policy_record(profile),
     })
     PolicyPlanCore(raw, digest(raw), source_lock_sha256, source_artifacts).record()
     return raw
@@ -236,7 +267,10 @@ def _regenerate(
     roster = actor.build_roster(
         specs, config.background_traders, config.seed, liquidity_profile="notional-v1",
         listed_shares={firm.symbol: firm.shares for firm in world.firms},
-        background_role_allocation_policy="seeded-stratified-v1",
+        background_role_allocation_policy=(
+            ENDOGENOUS_ROLE_ALLOCATION if c["profile"] == ENDOGENOUS_PROFILE
+            else "seeded-stratified-v1"
+        ),
     )
     genesis = InitManifest.model_validate({
         "run_id": RUN_ID, "seed": config.seed, "duration_ticks": 841,

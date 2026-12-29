@@ -24,6 +24,7 @@ from marketworld.participants.service import (
     RunManager,
 )
 from marketworld.runs.experiment import FeeBoundExperimentConfig
+from marketworld.scenarios.endogenous_policy import ALLOCATION, EndogenousPolicy
 from marketworld.scenarios.randomness import SeededRandomStreams
 from marketworld.storage.group_commit import MAX_GROUP_ACTIONS
 from marketworld.storage.hybrid_writer import _HybridWriteStore
@@ -41,9 +42,9 @@ ROLE_INTENSITY_BPS = {
 MakerQuoteAnchorPolicy = Literal["initial-or-last-v1", "reference-on-untraded-v1"]
 DEFAULT_MAKER_QUOTE_ANCHOR: MakerQuoteAnchorPolicy = "initial-or-last-v1"
 MAKER_QUOTE_ANCHOR_POLICIES = ("initial-or-last-v1", "reference-on-untraded-v1")
-BackgroundRoleAllocationPolicy = Literal["cyclic-v1", "seeded-stratified-v1"]
+BackgroundRoleAllocationPolicy = Literal["cyclic-v1", "seeded-stratified-v1", "seeded-value-coverage-v1"]
 DEFAULT_BACKGROUND_ROLE_ALLOCATION: BackgroundRoleAllocationPolicy = "cyclic-v1"
-BACKGROUND_ROLE_ALLOCATION_POLICIES = ("cyclic-v1", "seeded-stratified-v1")
+BACKGROUND_ROLE_ALLOCATION_POLICIES = ("cyclic-v1", "seeded-stratified-v1", ALLOCATION)
 LiquidityProfile = Literal["legacy", "notional-v1"]
 WillingnessPolicy = Literal["unbounded", "bounded-willingness-v1"]
 DEFAULT_WILLINGNESS_POLICY: WillingnessPolicy = "unbounded"
@@ -152,7 +153,7 @@ def build_roster(
         raise ValueError("invalid background roster or capital")
     streams = SeededRandomStreams(seed)
     offsets: dict[str, int] = {}
-    if background_role_allocation_policy == "seeded-stratified-v1":
+    if background_role_allocation_policy in ("seeded-stratified-v1", ALLOCATION):
         # A separate RNG namespace leaves all existing account RNG streams
         # untouched. Shuffled ranks balance role offsets in full roster blocks.
         shuffled_symbols = [spec.instrument_id for spec in specs]
@@ -164,7 +165,7 @@ def build_roster(
         rng = streams.stream(f"background-roster:{index}")
         if index < len(specs):
             role: Role = "maker"
-        elif background_role_allocation_policy == "seeded-stratified-v1":
+        elif background_role_allocation_policy in ("seeded-stratified-v1", ALLOCATION):
             extra_round = (index - len(specs)) // len(specs)
             role = ROLES[(offsets[spec.instrument_id] + extra_round) % len(ROLES)]
         else:
@@ -179,6 +180,10 @@ def build_roster(
             f"bg-{index+1:04d}", spec.instrument_id, role,
             rng.randint(1, 4) * depth, cash_minor, inventory,
         ))
+    original_lots = (
+        {t.participant_id: t.lots for t in roster}
+        if background_role_allocation_policy == ALLOCATION else {}
+    )
     if liquidity_profile == "notional-v1":
         if listed_shares is None or set(listed_shares) != {s.instrument_id for s in specs}:
             raise ValueError("notional liquidity requires declared listed shares")
@@ -204,6 +209,23 @@ def build_roster(
             )))
             for index in makers:
                 roster[index] = replace(roster[index], initial_quantity=inventory, lots=lots)
+    if background_role_allocation_policy == ALLOCATION:
+        # Canonical 20/100 research roster only. After allocating the original
+        # notional-v1 assets, reassign a duplicate maker where a value actor is
+        # absent. All account identities, cash and shares remain identical.
+        if len(specs) != 20 or count != 100 or liquidity_profile != "notional-v1":
+            raise ValueError("public-value coverage requires exact 20/100 notional roster")
+        for spec in specs:
+            local = [i for i, t in enumerate(roster) if t.symbol == spec.instrument_id]
+            if not any(roster[i].role == "value" for i in local):
+                makers = [i for i in local if roster[i].role == "maker"]
+                if len(makers) < 2:
+                    raise ValueError("cannot provide valuation coverage without a maker")
+                i = makers[-1]
+                roster[i] = replace(roster[i], role="value",
+                                    lots=original_lots[roster[i].participant_id])
+        if set(t.role for t in roster) != set(ROLES):
+            raise ValueError("public-value roster dropped a background role")
     if listed_shares is not None:
         if set(listed_shares) != {spec.instrument_id for spec in specs} or any(
             type(shares) is not int or shares <= 0 for shares in listed_shares.values()
@@ -464,6 +486,7 @@ def _size_nonmaker_intents(
     intents: tuple[Intent, ...], trader: BackgroundTrader, spec: InstrumentSpec,
     mark: int, seed: int, account: AccountState, fee_bps: int,
     audit: dict[str, dict[str, int]] | None = None,
+    quantity_cap: int | None = None,
 ) -> tuple[Intent, ...]:
     """Opt-in deterministic role risk budget; preserve existing side/limit gate.
 
@@ -475,7 +498,8 @@ def _size_nonmaker_intents(
     if (trader.role not in ROLE_INTENSITY_BPS or account.account_id != trader.participant_id
             or not 0 <= fee_bps <= 10000 or mark <= 0 or spec.lot_size != 1
             or min(account.available_cash_minor, account.available_position(trader.symbol)) < 0
-            or len(intents) > 1):
+            or len(intents) > 1
+            or (quantity_cap is not None and (type(quantity_cap) is not int or quantity_cap < 0))):
         raise ValueError("invalid role sizing inputs")
     counters = (audit.setdefault(trader.role, {}) if audit is not None else {})
     def count(key: str, value: int = 1) -> None:
@@ -506,6 +530,9 @@ def _size_nonmaker_intents(
         available_lots = account.available_position(trader.symbol) // spec.lot_size
         cap_name = "inventory"
     lots = min(budget_lots, available_lots, durable_lots)
+    if quantity_cap is not None and quantity_cap < lots * spec.lot_size:
+        count("capped_passive_target")
+        lots = quantity_cap // spec.lot_size
     if lots <= 0:
         count("sizing_skips")
         if budget_lots <= 0:
@@ -591,6 +618,7 @@ def execute_background_window(
     actor_refresh_policy: str = "seeded-phase-permutation-v1",
     maker_center_references: Mapping[str, int] | None = None,
     maker_center_audit: list[dict[str, Any]] | None = None,
+    endogenous: EndogenousPolicy | None = None,
 ) -> BackgroundWindowResult:
     """Cancel existing previous-window orders and submit this window's intent.
 
@@ -642,8 +670,9 @@ def execute_background_window(
             raise ValueError("momentum anchor must match latest completed prior day")
     if (
         set(principals) != {item.participant_id for item in roster}
-        or set(references) != set(specs)
-        or any(type(v) is not int or v <= 0 for v in references.values())
+        or (endogenous is None and (set(references) != set(specs)
+                                    or any(type(v) is not int or v <= 0 for v in references.values())))
+        or (endogenous is not None and bool(references))
         or not set(signals) <= set(specs)
         or any(type(v) is not int or not -10_000 <= v <= 10_000 for v in signals.values())
         or any(item.symbol not in specs for item in roster)
@@ -652,6 +681,12 @@ def execute_background_window(
     ):
         raise ValueError("market inputs do not match registered background population")
     validate_maker_center_scope(window, maker_center_references, set(specs), maker_center_audit)
+    if endogenous is not None:
+        if type(endogenous) is not EndogenousPolicy or maker_center_references is not None:
+            raise ValueError("public-value profile cannot compose with a normative maker mask")
+        endogenous.start_market_window(
+            specs, {symbol: run.snapshot(symbol) for symbol in specs}, window,
+        )
     submitted = accepted = cancelled = cancelled_accepted = rejected = fills = 0
     # A bounded background-only transaction never encloses entrant code or
     # wall-clock waiting. If a group fails the entire trial must be abandoned;
@@ -731,35 +766,55 @@ def execute_background_window(
                     principal = principals[trader.participant_id]
                     snapshot = run.snapshot(trader.symbol)
                     audit_row: dict[str, Any] | None = ({} if phase and maker_center_references is not None else None)
-                    intents = background_intents(
-                        trader, specs[trader.symbol], snapshot,
-                        references[trader.symbol], seed, window,
-                        sentiment_bps=signals.get(trader.symbol, 0), maker_policy=maker_policy,
-                        account=(run.account(trader.participant_id)
-                                 if ((phase and maker_policy == "inventory-v1") or
-                                     (willingness_policy == "bounded-willingness-v1"
-                                      and trader.role in ("liquidity", "momentum")))
-                                 else None),
-                        fee_bps=run.config.fee_bps,
-                        maker_quote_anchor_policy=maker_quote_anchor_policy,
-                        willingness_policy=willingness_policy,
-                        momentum_anchor_policy=momentum_anchor_policy,
-                        momentum_anchor=(momentum_anchors[trader.symbol]
-                                         if momentum_anchor_policy == "prior-traded-close-v1" else None),
-                        maker_center_reference=(maker_center_references[trader.symbol]
-                            if phase and maker_center_references is not None else None),
-                        maker_center_audit=audit_row,
-                    )
+                    if endogenous is not None:
+                        # Profile dispatch exists only on explicit bound source.
+                        # Neither the individual intent nor its notional budget
+                        # receives a public analyst mark.
+                        account = run.account(trader.participant_id)
+                        intents = endogenous.intentions(
+                            trader, specs[trader.symbol], snapshot, seed, window, account,
+                            run.config.fee_bps, signals.get(trader.symbol, 0),
+                            momentum_anchors[trader.symbol] if momentum_anchors is not None else None,
+                        )
+                        actor_scale = endogenous.reserve_scale(
+                            trader, specs[trader.symbol], snapshot, seed, window,
+                        )
+                    else:
+                        actor_scale = references[trader.symbol]
+                        intents = background_intents(
+                            trader, specs[trader.symbol], snapshot,
+                            references[trader.symbol], seed, window,
+                            sentiment_bps=signals.get(trader.symbol, 0), maker_policy=maker_policy,
+                            account=(run.account(trader.participant_id)
+                                     if ((phase and maker_policy == "inventory-v1") or
+                                         (willingness_policy == "bounded-willingness-v1"
+                                          and trader.role in ("liquidity", "momentum")))
+                                     else None),
+                            fee_bps=run.config.fee_bps,
+                            maker_quote_anchor_policy=maker_quote_anchor_policy,
+                            willingness_policy=willingness_policy,
+                            momentum_anchor_policy=momentum_anchor_policy,
+                            momentum_anchor=(momentum_anchors[trader.symbol]
+                                             if momentum_anchor_policy == "prior-traded-close-v1" else None),
+                            maker_center_reference=(maker_center_references[trader.symbol]
+                                if phase and maker_center_references is not None else None),
+                            maker_center_audit=audit_row,
+                        )
                     if audit_row is not None:
                         audit_row["intents"] = [asdict(i) for i in intents]
                         audit_row["submissions"] = []
                     role_sized = not phase and role_sizing_policy == "role-notional-sizing-v1"
                     original_quantity = intents[0].quantity if intents else 0
                     if role_sized:
+                        quantity_cap = (
+                            endogenous.passive_quantity_cap(
+                                trader, snapshot, run.account(trader.participant_id), intents[0], seed,
+                            ) if endogenous is not None and intents else None
+                        )
                         intents = _size_nonmaker_intents(
-                            intents, trader, specs[trader.symbol], references[trader.symbol],
+                            intents, trader, specs[trader.symbol], actor_scale,
                             seed, run.account(trader.participant_id), run.config.fee_bps,
-                            role_sizing_audit,
+                            role_sizing_audit, quantity_cap=quantity_cap,
                         )
                     if len(intents) > (2 if phase else 1):
                         raise RuntimeError("background intent count exceeds group bound")
@@ -781,6 +836,10 @@ def execute_background_window(
                             principal, order_id, order_id, trader.symbol,
                             intent.side, intent.price_ticks, intent.quantity,
                         )
+                        if endogenous is not None:
+                            endogenous.record_submission(
+                                trader, window, intent, receipt.accepted, len(receipt.trades),
+                            )
                         if audit_row is not None:
                             audit_row["submissions"].append({"order_id": order_id,
                                 "intent": asdict(intent), "accepted": receipt.accepted})

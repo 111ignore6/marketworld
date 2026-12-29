@@ -23,6 +23,7 @@ from marketworld.scenarios.continuous_history import (
     _validate_history_manifest, audit_fee_bound_continuous_prefix,
 )
 from marketworld.scenarios.economic_world import INDUSTRIES, PublicSentiment, PublicWindow
+from marketworld.scenarios.endogenous_policy import EndogenousPolicy
 from marketworld.scenarios.fee_replay_context import replayed_fee_state_sha256
 from marketworld.storage.fee_execution_init import PreparedFeeExecution
 from marketworld.storage.hybrid_writer import _HybridWriteStore
@@ -33,6 +34,7 @@ from marketworld.storage.v10_init import InitManifest
 MODE = "fee-bound-continuous-v2"
 ACTOR_POLICY = "seeded-phase-permutation-v1"
 GROUP_TRADERS = 16
+ENDOGENOUS_PROFILE = "endogenous-public-value-v1"
 
 
 def _digest(value: object) -> str:
@@ -44,8 +46,10 @@ def _digest(value: object) -> str:
 def _validate_inputs(
     context: PreparedFeeExecution, entrant_id: str, history: tuple[PublicWindow, ...],
     roster: tuple[actor.BackgroundTrader, ...], industries: Mapping[str, str],
-    listed_shares: Mapping[str, int],
+    listed_shares: Mapping[str, int], *, endogenous_profile: bool = False,
 ) -> tuple[InitManifest, str]:
+    if type(endogenous_profile) is not bool:
+        raise ValueError("exact actor profile flag required")
     if type(context) is not PreparedFeeExecution or type(context.config) is not FeeBoundExperimentConfig:
         raise ValueError("bound history writer requires exact immutable prepared fee execution")
     if context.config.fee_policy != ACCOUNT_CARRY_FEE_POLICY:
@@ -74,7 +78,9 @@ def _validate_inputs(
     regenerated = actor.build_roster(
         specs, len(manifest.participants) - 1, context.config.seed,
         liquidity_profile="notional-v1", listed_shares=listed_shares,
-        background_role_allocation_policy="seeded-stratified-v1",
+        background_role_allocation_policy=(
+            "seeded-value-coverage-v1" if endogenous_profile else "seeded-stratified-v1"
+        ),
     )
     if tuple(roster) != regenerated or any(type(item) is not actor.BackgroundTrader for item in roster):
         raise ValueError("bound historical roster differs from canonical actor allocation")
@@ -86,21 +92,24 @@ def _validate_inputs(
     if any(item.participant().model_dump(mode="json") != declared[item.participant_id].model_dump(mode="json")
            for item in roster):
         raise ValueError("bound historical actor assets differ from committed genesis")
-    input_sha = _digest({
+    inputs: dict[str, Any] = {
         "history": [asdict(view) for view in history],
         "industries": dict(industries),
         "listed_shares": dict(listed_shares),
         "roster": [asdict(item) for item in roster],
-    })
-    return manifest, input_sha
+    }
+    if endogenous_profile:
+        inputs["actor_profile"] = ENDOGENOUS_PROFILE
+    return manifest, _digest(inputs)
 
 
 def _report_core(
     manifest: InitManifest, entrant_id: str, bound: BoundPrefixAudit,
-    actor_evidence: Mapping[str, Any], input_sha: str,
+    actor_evidence: Mapping[str, Any], input_sha: str, *,
+    endogenous_report_digest: str | None = None,
 ) -> dict[str, Any]:
     prefix = bound.prefix
-    return {
+    result: dict[str, Any] = {
         "mode": MODE, "continuous_with_formal_exchange": True,
         "sessions_per_day": 1, "history_days": HISTORY_TICKS, "formal_tick_offset": HISTORY_TICKS,
         "missing_bars_are_null": True, "volume_unit": "shares",
@@ -130,6 +139,25 @@ def _report_core(
         "boundary_entrant_cash_minor": next(p.cash_minor for p in manifest.participants if p.participant_id == entrant_id),
         "ranking_eligible": False, "score_eligible": False,
     }
+    if endogenous_report_digest is not None:
+        result["actor_history"].update({
+            "behavior_profile": ENDOGENOUS_PROFILE,
+            "maker_quote_anchor_policy": "observed-market-v1",
+            "willingness_policy": "personal-reservation-or-observed-market-v1",
+            "background_role_allocation_policy": "seeded-value-coverage-v1",
+            "as_of_report_digest": endogenous_report_digest,
+        })
+    return result
+
+
+def replay_endogenous_reports(
+    history: Sequence[PublicWindow], listed_shares: Mapping[str, int],
+) -> EndogenousPolicy:
+    """Independent public-only reconstruction. Does not re-execute actor orders."""
+    replay = EndogenousPolicy(listed_shares, reports_only=True)
+    for row in history:
+        replay.advance_public(row)
+    return replay
 
 
 def execute_fee_bound_continuous_history(
@@ -137,7 +165,7 @@ def execute_fee_bound_continuous_history(
     history: Sequence[PublicWindow], roster: Sequence[actor.BackgroundTrader],
     principals: Mapping[str, ParticipantPrincipal], *,
     sentiment: PublicSentiment, industries: Mapping[str, str], listed_shares: Mapping[str, int],
-    check_budget: Callable[[], None],
+    check_budget: Callable[[], None], endogenous: EndogenousPolicy | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Actual 120-day bound carry + seeded actor history, no generic legacy fallback.
 
@@ -148,7 +176,17 @@ def execute_fee_bound_continuous_history(
     """
     history, roster = tuple(history), tuple(roster)
     industries, listed_shares, principals = dict(industries), dict(listed_shares), dict(principals)
-    manifest, input_sha = _validate_inputs(context, entrant_id, history, roster, industries, listed_shares)
+    if endogenous is not None and (
+        type(endogenous) is not EndogenousPolicy
+        or endogenous._reports_only
+        or endogenous._shares != listed_shares
+        or endogenous.audit_record() != EndogenousPolicy(listed_shares).audit_record()
+    ):
+        raise ValueError("historical endogenous policy must start from exact empty public cache")
+    manifest, input_sha = _validate_inputs(
+        context, entrant_id, history, roster, industries, listed_shares,
+        endogenous_profile=endogenous is not None,
+    )
     run_id = manifest.run_id
     run = manager.get_run(run_id)
     store = manager._store
@@ -181,16 +219,20 @@ def execute_fee_bound_continuous_history(
         check_budget()
         if store._connection.in_transaction:
             raise RuntimeError("bound historical tick begins in a held transaction")
+        if endogenous is not None:
+            endogenous.advance_public(public)
         manager.advance_run(run_id, tick)
         published = dict(sentiment.update(public))
         signals = {symbol: published[industry] for symbol, industry in industries.items()}
         receipt = actor.execute_background_window(
-            manager, run_id, roster, principals, dict(public.reference_ticks),
+            manager, run_id, roster, principals,
+            {} if endogenous is not None else dict(public.reference_ticks),
             context.config.seed, tick, group_traders=GROUP_TRADERS, sentiments=signals,
             maker_policy="inventory-v1", maker_quote_anchor_policy="reference-on-untraded-v1",
             willingness_policy="bounded-willingness-v1", role_sizing_policy="fixed-lots-v1",
             momentum_anchor_policy="genesis-open-v1", actor_refresh_policy=ACTOR_POLICY,
             formal_tick_offset=HISTORY_TICKS, windows_per_day=24,
+            endogenous=endogenous,
         )
         for key, value in asdict(receipt).items():
             counts[key] += value
@@ -214,8 +256,17 @@ def execute_fee_bound_continuous_history(
         raise ValueError("bound historical actor submission evidence differs")
     check_budget()
     # No extra marker at tick120 after the exact recorded boundary head.
+    as_of_digest = None
+    live_audit: dict[str, Any] = {}
+    if endogenous is not None:
+        as_of_digest = replay_endogenous_reports(history, listed_shares).report_digest
+        if as_of_digest != endogenous.report_digest:
+            raise ValueError("actual historical as-of public report digest differs")
+        live_audit["endogenous_actor_audit"] = endogenous.audit_record()
     return prefix.bars, {
-        **_report_core(manifest, entrant_id, bound, actor_evidence, input_sha),
+        **_report_core(manifest, entrant_id, bound, actor_evidence, input_sha,
+                       endogenous_report_digest=as_of_digest),
+        **live_audit,
         "wall_seconds": perf_counter() - started,
         "recovery_verified": False,
     }
@@ -225,6 +276,7 @@ def verify_fee_bound_continuous_history(
     store: SQLiteStore, context: PreparedFeeExecution, entrant_id: str,
     history: Sequence[PublicWindow], roster: Sequence[actor.BackgroundTrader],
     expected: Mapping[str, Any], *, industries: Mapping[str, str], listed_shares: Mapping[str, int],
+    endogenous_profile: bool = False,
 ) -> BoundPrefixAudit:
     """Verify bound history and actual schedule prefix after independent seal/recovery.
 
@@ -233,7 +285,8 @@ def verify_fee_bound_continuous_history(
     """
     history, roster = tuple(history), tuple(roster)
     manifest, input_sha = _validate_inputs(
-        context, entrant_id, history, roster, dict(industries), dict(listed_shares)
+        context, entrant_id, history, roster, dict(industries), dict(listed_shares),
+        endogenous_profile=endogenous_profile,
     )
     bound = audit_fee_bound_continuous_prefix(store, context, entrant_id)
     actor_evidence = verify_carry_actor_refresh_order(
@@ -241,7 +294,14 @@ def verify_fee_bound_continuous_history(
     )
     if actor_evidence["durable_background_submissions"] != bound.prefix.counts["submitted"]:
         raise ValueError("replayed bound historical actor submission evidence differs")
-    actual = _report_core(manifest, entrant_id, bound, actor_evidence, input_sha)
+    as_of_digest = (
+        replay_endogenous_reports(history, listed_shares).report_digest
+        if endogenous_profile else None
+    )
+    if ("endogenous_actor_audit" in expected) != endogenous_profile:
+        raise ValueError("historical actor audit does not match selected profile")
+    actual = _report_core(manifest, entrant_id, bound, actor_evidence, input_sha,
+                          endogenous_report_digest=as_of_digest)
     if any(expected.get(key) != value for key, value in actual.items()):
         raise ValueError("independently replayed bound history report differs")
     return bound

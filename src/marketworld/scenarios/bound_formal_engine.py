@@ -27,6 +27,7 @@ from marketworld.scenarios.bound_fee_history_writer import (
 from marketworld.scenarios.carry_actor_refresh_evidence import verify_carry_actor_refresh_order
 from marketworld.scenarios.economic_trial import EconomicDecision, _specs
 from marketworld.scenarios.economic_world import PublicSentiment
+from marketworld.scenarios.endogenous_policy import EndogenousPolicy
 from marketworld.scenarios.nominal_physical_adapter import (
     AcceptedPhysicalBoundary, NominalPhysicalAdapterV1, NominalPhysicalBranchV1,
 )
@@ -100,6 +101,10 @@ class BoundFormalEngine:
     layer is intentionally absent; this does not enable any legacy Plan.
     """
 
+    # Frozen public-known H/H0 subclasses manually initialize the legacy base.
+    # They intentionally inherit the absent/default profile, without any new state.
+    _endogenous: EndogenousPolicy | None = None
+
     def __init__(
         self, manager: RunManager, context: PreparedFeeExecution,
         adapter: NominalPhysicalAdapterV1, roster: Sequence[actor.BackgroundTrader],
@@ -107,6 +112,7 @@ class BoundFormalEngine:
         sentiment: PublicSentiment, history_report: Mapping[str, Any],
         private_physical_path: Path, *, stimulus: StimulusProjectionV1,
         expected_stimulus_sha256: str, check_budget: Callable[[], None],
+        endogenous: EndogenousPolicy | None = None,
     ) -> None:
         if (type(context) is not PreparedFeeExecution
                 or type(adapter) is not NominalPhysicalAdapterV1
@@ -142,6 +148,14 @@ class BoundFormalEngine:
         roster, principals = tuple(roster), dict(principals)
         industries = {f.symbol: f.industry for f in world.firms}
         listed_shares = {f.symbol: f.shares for f in world.firms}
+        if endogenous is not None and (
+            type(endogenous) is not EndogenousPolicy or endogenous._reports_only
+            or endogenous._shares != listed_shares
+            or endogenous.audit_record() != history_report.get("endogenous_actor_audit")
+            or endogenous.report_digest
+            != history_report.get("actor_history", {}).get("as_of_report_digest")
+        ):
+            raise ValueError("endogenous formal continuation requires exact live historical audit")
         if (set(principals) != {a.participant_id for a in roster}
                 or any(type(p) is not ParticipantPrincipal or p.run_id != run_id
                        or p.participant_id != pid or p.scopes != frozenset(declared[pid].scopes)
@@ -151,6 +165,7 @@ class BoundFormalEngine:
         verified = verify_fee_bound_continuous_history(
             store, context, ENTRANT, world.history, roster, history_report,
             industries=industries, listed_shares=listed_shares,
+            endogenous_profile=endogenous is not None,
         )
         if (verified.prefix.head_sequence != store.timeline_head_sequence(run_id)
                 or verified.prefix.state_fingerprint != stream_state_fingerprint(run)):
@@ -171,6 +186,7 @@ class BoundFormalEngine:
         self._run_id = run_id
         self._roster, self._principals = roster, principals
         self._entrant, self._sentiment = entrant, sentiment
+        self._endogenous = endogenous
         self._industries = industries
         self._private_physical_path = private_physical_path
         self._check_budget = check_budget
@@ -240,13 +256,19 @@ class BoundFormalEngine:
         public = self._stimulus.next_public(w, tick)
         if (public.day, public.window) != ((w - 1) // 24, (w - 1) % 24):
             raise RuntimeError("actual committed public row chronology differs")
-        shadow = self._maker_center_references(w, tick, dict(public.reference_ticks))
+        if self._endogenous is None:
+            shadow = self._maker_center_references(w, tick, dict(public.reference_ticks))
+        else:
+            # This profile never uses the diagnostic counterfactual maker-center input.
+            self._endogenous.advance_public(public)
+            shadow = None
         maker_audit: list[dict[str, Any]] | None = [] if shadow is not None else None
         self._manager.advance_run(self._run_id, tick)
         sent = dict(self._sentiment.update(public))
         bg = actor.execute_background_window(
             self._manager, self._run_id, self._roster, self._principals,
-            dict(public.reference_ticks), self._context.config.seed, tick,
+            {} if self._endogenous is not None else dict(public.reference_ticks),
+            self._context.config.seed, tick,
             group_traders=GROUP_TRADERS,
             sentiments={symbol: sent[industry] for symbol, industry in self._industries.items()},
             maker_policy="inventory-v1", maker_quote_anchor_policy="reference-on-untraded-v1",
@@ -255,6 +277,7 @@ class BoundFormalEngine:
             momentum_anchors=self._prior_closes, formal_tick_offset=OFFSET,
             windows_per_day=24, actor_refresh_policy=ACTOR_POLICY,
             maker_center_references=shadow, maker_center_audit=maker_audit,
+            endogenous=self._endogenous,
         )
         cut = self._cut()
         run = self._manager.get_run(self._run_id)

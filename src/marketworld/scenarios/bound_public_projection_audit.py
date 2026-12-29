@@ -12,7 +12,10 @@ from marketworld.participants.service import ParticipantPrincipal
 from marketworld.runs.experiment import ExperimentRun
 from marketworld.runs.state_stream import stream_state_fingerprint
 from marketworld.scenarios.background_market_carry_actor_research import PriorTradedClose
-from marketworld.scenarios.bound_policy_core import PreparedPolicyGenesis, canonical, digest
+from marketworld.scenarios.bound_fee_history_writer import replay_endogenous_reports
+from marketworld.scenarios.bound_policy_core import (
+    ENDOGENOUS_PROFILE, PreparedPolicyGenesis, canonical, digest,
+)
 from marketworld.scenarios.intraday_audit import (
     BoundTapeAudit, _audit_bound_market_tape_with_callbacks,
 )
@@ -39,7 +42,7 @@ def audit_bound_full_projection_tape(
     store: SQLiteStore, prepared: PreparedPolicyGenesis, *, quote_path: Path,
     expected_quote_sha256: str, frame_path: Path, expected_frame_sha256: str,
     physical_ledger_path: Path, actual_branch: NominalPhysicalBranchV1,
-    expected_own_fact_sha256: str,
+    expected_own_fact_sha256: str, expected_endogenous_report_digest: str | None = None,
 ) -> BoundFullProjectionAudit:
     """Replay actual frozen pre-entrant quotes, depth and public stimulus in one scan.
 
@@ -53,6 +56,13 @@ def audit_bound_full_projection_tape(
     stimulus = prepared.stimulus()
     world = adapter.baseline()
     issuers = [{"symbol": f.symbol, "industry": f.industry, "shares": f.shares} for f in world.firms]
+    endogenous_profile = prepared.core.record()["profile"] == ENDOGENOUS_PROFILE
+    if endogenous_profile != (expected_endogenous_report_digest is not None):
+        raise ValueError("endogenous public report replay requires exact selected-profile digest")
+    endogenous = (
+        replay_endogenous_reports(world.history, {f.symbol: f.shares for f in world.firms})
+        if endogenous_profile else None
+    )
     count, anchor_days = 0, 0
     frame_digest = sha256()
     anchor: dict[str, Any] | None = None
@@ -85,7 +95,10 @@ def audit_bound_full_projection_tape(
             if w != count + 1 or run.current_tick != 120 + w or len(head_hash) != 32 or anchor is None:
                 raise ValueError("independent public cut missing or unordered")
             count = w
-            public = asdict(stimulus.next_public(w, run.current_tick))
+            public_window = stimulus.next_public(w, run.current_tick)
+            if endogenous is not None:
+                endogenous.advance_public(public_window)
+            public = asdict(public_window)
             quotes, depth = [], []
             for spec in run.config.instruments:
                 q = run.snapshot(spec.instrument_id)
@@ -149,4 +162,6 @@ def audit_bound_full_projection_tape(
         if (count != 720 or anchor_days != 30 or branch_sha is None
                 or fact_sha is None or frames.read(1) or frame_digest.hexdigest() != expected_frame_sha256):
             raise ValueError("independent public/depth/anchor/physical replay incomplete")
+    if endogenous is not None and endogenous.report_digest != expected_endogenous_report_digest:
+        raise ValueError("independent actual as-of accounting report digest differs")
     return BoundFullProjectionAudit(result, expected_frame_sha256, count, anchor_days, branch_sha, fact_sha)
