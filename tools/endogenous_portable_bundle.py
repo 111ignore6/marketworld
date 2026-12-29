@@ -202,3 +202,70 @@ def add_runtime_members(archive: ZipFile, runtime: Path, artifacts: Path,
         **static, "embedded_runtime_verification": report,
         "trusted_owner_local_only": True, "ranking_eligible": False, "score_eligible": False,
     }) + b"\n")
+
+# Only explicit audited code files are distributable (never recursive arbitrary
+# project files). New owner-local runner and gateway remain outside host wheel.
+OPERATOR_CODE_FILES = (
+    "operator_local_product.py", "owner_agent_gateway.py",
+    "local_launch.py", "participant_client.py", "prior_preview_session.py.txt",
+    "prior_native_driver.py", "endogenous_local_participant_sdk_v1.py",
+    "base_bound_admission_sdk.py.txt", "verify_local_selector_parity_v1.py",
+    "template-stimulus.json", "policy-HOLD.py", "policy-A.py", "policy-B.py",
+    "policy-RANDOM.py", "external-verifier/verify_endogenous_local_external_v1.py",
+    "external-verifier/endogenous_participant_actor_replay_v1.py",
+    "external-verifier/endogenous_actor_replay_v1.py",
+    "external-verifier/verify_bound_external_v3.py",
+)
+
+
+def endogenous_launcher(command: str = "") -> bytes:
+    need(command in ("", "prepare", "run"), "unknown owner-local launcher command")
+    suffix = f" {command}" if command else ""
+    return (
+        '@echo off\r\nsetlocal DisableDelayedExpansion\r\n'
+        '"%~dp0endogenous-runtime\\python.exe" -I -B -X utf8 '
+        '"%~dp0endogenous\\operator_local_product.py"' + suffix + ' %*\r\n'
+        'exit /b %errorlevel%\r\n'
+    ).encode("ascii")
+
+
+def add_operator_members(archive: ZipFile, root: Path) -> None:
+    """Hash exact packaging checkout code and expose separate Windows commands."""
+    code = root / "tools" / "endogenous_product"
+    entries = {}
+    for name in OPERATOR_CODE_FILES:
+        path = code / name
+        need(path.is_file() and not path.is_symlink(), "required owner-local code missing")
+        raw = path.read_bytes()
+        exact = subprocess.check_output(
+            ["git", "show", "HEAD:tools/endogenous_product/" + name], cwd=root,
+        )
+        need(raw == exact, "owner-local code differs from committed bytes")
+        entries[name] = sha(raw)
+        archive.writestr("endogenous/" + name, raw)
+    need(entries["endogenous_local_participant_sdk_v1.py"] ==
+         "f01cb96dc85588888260f3b7820bf23480ec46870e0f362e19b483f94bb1a9c8",
+         "validated participant SDK differs")
+    primary = {name.split("/", 1)[1]: value for name, value in entries.items()
+               if name.startswith("external-verifier/")}
+    need(sha(canonical(primary)) ==
+         "6765c364ebae6dfe4c8155383431f174394b9c5d32590522fa2bedced118c19e",
+         "validated primary verifier bundle differs")
+    need(entries["verify_local_selector_parity_v1.py"] ==
+         "40dfbd75577737485e908927992a467eadee6b1b2ca14378decf7d5d3d674296",
+         "validated selector verifier differs")
+    archive.writestr("ENDOGENOUS-CODE.json", canonical({
+        "schema": "marketworld-windows-endogenous-operator-code-v1",
+        "files": entries,
+        "source_commit": subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=root, text=True,
+        ).strip(),
+        "trusted_owner_local_only": True, "ranking_eligible": False,
+        "score_eligible": False,
+    }) + b"\n")
+    archive.writestr("ProductEndogenous.cmd", endogenous_launcher())
+    archive.writestr("ProductEndogenousPrepare.cmd", endogenous_launcher("prepare"))
+    archive.writestr("ProductEndogenousSession.cmd", endogenous_launcher("run"))
+    doc = root / "docs" / "windows-endogenous-product.md"
+    need(doc.is_file(), "owner-local product instructions missing")
+    archive.write(doc, "ENDOGENOUS-PRODUCT.md")

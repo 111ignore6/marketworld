@@ -595,11 +595,12 @@ def build(
             if product_manifest is not None:
                 write_product_bundle(archive, ROOT, vendor, product_manifest, current_board)
             if exact_runtime is not None:
-                from endogenous_portable_bundle import add_runtime_members
+                from endogenous_portable_bundle import add_runtime_members, add_operator_members
                 assert exact_artifacts is not None and exact_static is not None and exact_report is not None
                 add_runtime_members(
                     archive, exact_runtime, exact_artifacts, exact_static, exact_report,
                 )
+                add_operator_members(archive, ROOT)
             if native_input is not None:
                 archive.write(native_input, f"native-wheel/{native_input.name}")
                 archive.writestr("NATIVE-WHEEL.json", json.dumps(native_manifest, indent=2))
