@@ -248,7 +248,10 @@ class RunManager:
         scenario_registry: ScenarioEventRegistry | None = None,
         checkpoint_interval_events: int | None = DEFAULT_CHECKPOINT_INTERVAL_EVENTS,
         checkpoint_layout: str = DEFAULT_CHECKPOINT_LAYOUT,
+        checkpoint_zstd_buffered: bool = False,
     ) -> None:
+        if type(checkpoint_zstd_buffered) is not bool:
+            raise ValueError("checkpoint_zstd_buffered must be bool")
         if (
             not isinstance(checkpoint_layout, str)
             or checkpoint_layout not in SUPPORTED_CHECKPOINT_LAYOUTS
@@ -267,6 +270,7 @@ class RunManager:
         self._store = store
         self._checkpoint_interval_events = checkpoint_interval_events
         self._checkpoint_layout = checkpoint_layout
+        self._checkpoint_zstd_buffered = checkpoint_zstd_buffered
         self._scenario_registry = (
             default_scenario_event_registry()
             if scenario_registry is None
@@ -545,7 +549,10 @@ class RunManager:
                 "base_hash": base_hash,
                 "run_state": state,
             }
-            state_blob = encode_checkpoint(envelope, compression)
+            state_blob = (
+                encode_checkpoint(envelope, compression, zstd_buffered=True)
+                if self._checkpoint_zstd_buffered else encode_checkpoint(envelope, compression)
+            )
             try:
                 if delta is None:
                     sequence = self._store.record_checkpoint(

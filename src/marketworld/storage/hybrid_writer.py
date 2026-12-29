@@ -611,13 +611,15 @@ def _operator_store(path: Path) -> Iterator[_HybridWriteStore]:
 def open_hybrid_manager(
     path: Path, *, checkpoint_layout: str = DEFAULT_CHECKPOINT_LAYOUT,
     checkpoint_interval_events: int | None = DEFAULT_CHECKPOINT_INTERVAL_EVENTS,
+    checkpoint_zstd_buffered: bool = False,
 ) -> Iterator[RunManager]:
     """Recover once, then accept writes without a V8 source or replica sync.
 
     The checkpoint_layout option selects only the format used for new
     checkpoints. Existing checkpoint blobs remain self-describing and readable
     regardless of the selected writer layout. The opt-in equity-history layout
-    cannot be mixed with other checkpoint layouts within a run.
+    cannot be mixed with other checkpoint layouts within a run. The opt-in
+    buffered Zstd encoder preserves exact checkpoint bytes and format.
     Caller must exclude ALL other writers including offline seal/sync and raw
     SQLite tools. The lock prevents other cooperative sessions only.
     """
@@ -626,6 +628,7 @@ def open_hybrid_manager(
             manager = RunManager(
                 store, checkpoint_layout=checkpoint_layout,
                 checkpoint_interval_events=checkpoint_interval_events,
+                checkpoint_zstd_buffered=checkpoint_zstd_buffered,
             )
         yield manager
 
