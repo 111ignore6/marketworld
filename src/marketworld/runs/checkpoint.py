@@ -1456,16 +1456,65 @@ def checkpoint_uncompressed_size(
     return _checkpoint_json_size(decode_checkpoint(blob, compression))
 
 
+# Opt-in local host buffer: fixed-size segments allocate lazily, with a
+# hard upper bound on raw payload capacity and no geometric bytearray growth.
+ZSTD_BUFFERED_CHECKPOINT_MAX_BYTES = 16 * 1024 * 1024
+_ZSTD_BUFFER_SEGMENT_BYTES = 1024 * 1024
+
+
+def _try_checkpoint_buffers(
+    state: dict[str, object], encoder: json.JSONEncoder,
+) -> tuple[tuple[bytearray, ...], int] | None:
+    """Serialize once into at most sixteen MiB of fixed-size raw segments.
+
+    None selects the normal two-pass streaming path. No partial buffer is
+    published, and crossing the buffer threshold never weakens the full
+    checkpoint admission budget. Allocate only the segments actually used.
+    """
+    limit = min(ZSTD_BUFFERED_CHECKPOINT_MAX_BYTES, MAX_CHECKPOINT_BYTES)
+    segments: list[bytearray] = []
+    used = 0
+    try:
+        for chunk in _checkpoint_json_chunks(state, encoder):
+            end = used + len(chunk)
+            if end > MAX_CHECKPOINT_BYTES:
+                raise CheckpointSizeBudgetError("checkpoint exceeds the uncompressed size budget")
+            if end > limit:
+                return None
+            offset = 0
+            source = memoryview(chunk)
+            while offset < len(chunk):
+                position = used % _ZSTD_BUFFER_SEGMENT_BYTES
+                if position == 0:
+                    try:
+                        segments.append(bytearray(min(_ZSTD_BUFFER_SEGMENT_BYTES, limit - used)))
+                    except MemoryError:
+                        return None
+                segment = segments[-1]
+                count = min(len(segment) - position, len(chunk) - offset)
+                segment[position:position + count] = source[offset:offset + count]
+                used += count
+                offset += count
+    except (TypeError, ValueError) as exc:
+        if isinstance(exc, CheckpointError):
+            raise
+        raise CheckpointError("checkpoint state is not finite JSON") from exc
+    return tuple(segments), used
+
+
 def encode_checkpoint(
     state: dict[str, object], compression: str = CHECKPOINT_COMPRESSION, *,
     zstd_level: int = DEFAULT_ZSTD_CHECKPOINT_LEVEL,
+    zstd_buffered: bool = False,
 ) -> bytes:
-    """Encode bounded canonical JSON incrementally using a versioned codec."""
+    """Encode bounded canonical JSON; optional local buffer preserves exact Zstd bytes."""
     if (not isinstance(compression, str)
             or compression not in SUPPORTED_CHECKPOINT_COMPRESSIONS):
         raise CheckpointError("unsupported checkpoint compression")
     if type(zstd_level) is not int or not 1 <= zstd_level <= 22:
         raise CheckpointError("invalid Zstandard checkpoint level")
+    if type(zstd_buffered) is not bool:
+        raise CheckpointError("invalid Zstandard checkpoint buffering policy")
     if compression == EQUITY_HISTORY_CHECKPOINT_COMPRESSION:
         _check_equity_envelope(state)
         inner = encode_checkpoint(state, RESERVATION_HISTORY_CHECKPOINT_COMPRESSION,
@@ -1483,6 +1532,7 @@ def encode_checkpoint(
         )
     encoder = _checkpoint_json_encoder()
     output = BytesIO()
+    buffered: tuple[tuple[bytearray, ...], int] | None = None
     if compression == CHECKPOINT_COMPRESSION:
         compressor: Any = zlib.compressobj(level=6)
         zstd_module: Any = None
@@ -1493,7 +1543,9 @@ def encode_checkpoint(
         except ImportError as exc:
             raise CheckpointError("Zstandard support is unavailable") from exc
         compressor = None
-        expected_size = _checkpoint_json_size(state)
+        if zstd_buffered:
+            buffered = _try_checkpoint_buffers(state, encoder)
+        expected_size = _checkpoint_json_size(state) if buffered is None else buffered[1]
         output.write(_ZSTD_CHECKPOINT_HEADER.pack(_ZSTD_CHECKPOINT_MAGIC, 0))
     uncompressed_size = 0
     try:
@@ -1513,16 +1565,22 @@ def encode_checkpoint(
             ).stream_writer(
                 output, size=expected_size, closefd=False,
             ) as writer:
-                # Reuse the same bounded canonical fragments as the size
-                # prepass. Zstd writer receives identical ordered bytes without
-                # millions of tiny Python calls for long equity histories.
-                for raw_chunk in _checkpoint_json_chunks(state, encoder):
-                    uncompressed_size += len(raw_chunk)
-                    if uncompressed_size > MAX_CHECKPOINT_BYTES:
-                        raise CheckpointSizeBudgetError(
-                        "checkpoint exceeds the uncompressed size budget"
-                    )
-                    writer.write(raw_chunk)
+                if buffered is not None:
+                    segments, size = buffered
+                    for segment in segments:
+                        count = min(len(segment), size - uncompressed_size)
+                        writer.write(memoryview(segment)[:count])
+                        uncompressed_size += count
+                else:
+                    # Reuse the same bounded canonical fragments as the size
+                    # prepass. Exact ordered bytes without tiny Python calls.
+                    for raw_chunk in _checkpoint_json_chunks(state, encoder):
+                        uncompressed_size += len(raw_chunk)
+                        if uncompressed_size > MAX_CHECKPOINT_BYTES:
+                            raise CheckpointSizeBudgetError(
+                                "checkpoint exceeds the uncompressed size budget"
+                            )
+                        writer.write(raw_chunk)
             if uncompressed_size != expected_size:
                 raise CheckpointError("checkpoint state changed while encoding")
             end = output.tell()
