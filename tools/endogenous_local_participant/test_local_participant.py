@@ -9,12 +9,15 @@ from __future__ import annotations
 import copy
 import json
 import unittest
+from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
+from marketworld.market.models import Side
+from marketworld.participants.service import AccountObservation, OwnOrderObservation, PositionObservation
 from marketworld.runs.experiment import FeeExecutionBinding
 from marketworld.scenarios import bound_admission_bridge as bridge_mod
 from marketworld.scenarios import endogenous_local_participant as local
@@ -152,6 +155,8 @@ def wrapped_terminal(p: local.PreparedEndogenousLocalAdmission, f: dict, outcome
          "fee_remainder": outcome["actual_own_fee_remainder"]}
     body = {"participant_profile": local.PROFILE, "terminal_completion_profile": local.COMPLETION_PROFILE,
         "execution_outcome": outcome, "status": "bound-local-preview-independently-replayed",
+        **({"terminal_record_binding": local.TERMINAL_RECORD_BINDING}
+           if hasattr(local, "TERMINAL_RECORD_BINDING") else {}),
         "completed_rounds": 180, "market_windows": 720, "actual_final_tick": 841,
         "recovery_verified": True, "full_logical_session_completed": True,
         "full_hour_completed": False, "ranking_eligible": False, "score_eligible": False,
@@ -353,6 +358,140 @@ class LocalParticipantContractTests(unittest.TestCase):
             assert sdk._receipt_count == 2 and sdk._paid == 2 and sdk._positions["F01"] == 0
         finally:
             sdk.close()
+
+    def test_actual_account_dataclass_tuple_and_order_enum_detach_exact_wire(self) -> None:
+        p = fixture_local()
+        # Real AccountObservation uses tuple positions; the actual bridge
+        # canonicalizes them to an exact JSON list. The original raw asdict
+        # must not be rejected merely because it is not already wire JSON.
+        f = receipt_fixture([],open_buy=True)
+        f["account"] = asdict(AccountObservation(INITIAL,1001,INITIAL-1001,()))
+        f["own_orders"] = [asdict(OwnOrderObservation(
+            "open","F01",Side.BUY,1000,1,1001,841,10))]
+        assert type(f["account"]["positions"]) is tuple
+        outcome = local.derive_actual_local_outcome(p, **f)
+        terminal = wrapped_terminal(p,f,outcome)
+        assert terminal["actual_account"]["positions"] == []
+        assert terminal["own_orders"][0]["side"] == "buy"
+        assert outcome["category"] == "no-own-fills"
+        expected = object_digest({"version":local.TERMINAL_RECORD_BINDING,
+            "account":terminal["actual_account"],"own_orders":terminal["own_orders"],
+            "terminal_fee_state":terminal["execution_fee_state"]})
+        assert outcome["actual_terminal_records_sha256"] == expected
+        local.validate_prepared_local_terminal(p,terminal,outcome)
+        carry = receipt_fixture([receipt(1,100,1,0)])
+        carry["account"] = asdict(AccountObservation(
+            INITIAL-100,0,INITIAL-100,(PositionObservation("F01",1,0,1),)))
+        outcome = local.derive_actual_local_outcome(p, **carry)
+        terminal = wrapped_terminal(p,carry,outcome)
+        assert terminal["actual_account"]["positions"] == [
+            {"instrument_id":"F01","quantity":1,"reserved_quantity":0,"available_quantity":1}]
+        assert outcome["category"] == "own-fills-zero-paid-fee"
+        local.validate_prepared_local_terminal(p,terminal,outcome)
+
+    def test_rehashed_terminal_remaining_quantity_contradiction_rejected(self) -> None:
+        p = fixture_local()
+        f = receipt_fixture([], open_buy=True)
+        outcome = local.derive_actual_local_outcome(p, **f)
+        original = wrapped_terminal(p, f, outcome)
+        td = local.validate_prepared_local_terminal(p, original, outcome)
+        local.verify_local_actual_ack(p, original, outcome, td, ack_fixture(original,td))
+        # Same aggregate/paid activity, same open order count, but 2 shares at
+        # 1000 require reserve 2002, not 1001. Rehash the outer receipt exactly.
+        inner = {k:copy.deepcopy(v) for k,v in original.items()
+                 if k not in bridge_mod.RECEIPT_FIELDS}
+        inner["own_orders"][0]["remaining_quantity"] = 2
+        poison = bridge_mod.wrap_payload(inner, p.frozen.admission_commitment,
+                                         p.frozen.public_contract_core_sha256)
+        poison_td = object_digest({"version": "terminal-receipt-v2",
+                                   "plan_commitment": PLAN, "terminal": poison})
+        with self.assertRaises(ValueError):
+            local.validate_prepared_local_terminal(p, poison, outcome)
+        with self.assertRaises(ValueError):
+            local.verify_local_actual_ack(p, poison, outcome, poison_td,
+                                          ack_fixture(poison,poison_td))
+
+    def test_sdk_rejects_rehashed_order_reserve_terminal(self) -> None:
+        p = fixture_local()
+        f = receipt_fixture([],open_buy=True)
+        state = f["terminal_fee_state"]
+        pages = [{"fills": [], "has_more": False, "next_sequence": 501, "next_trade_index": 0}]
+        state["pages_sha256"] = object_digest(pages)
+        state["fee_state_sha256"] = object_digest(
+            {k:v for k,v in state.items() if k!="fee_state_sha256"})
+        outcome = local.derive_actual_local_outcome(p, **f)
+        w = wrapped_terminal(p,f,outcome)
+        w["actual_mark_valuation"] = {"equity_minor": INITIAL}
+        w["actual_terminal_valuation"] = {
+            "last_trade_mark_equity_minor": INITIAL, "last_trade_mark_pnl_minor": 0,
+            "last_trade_mark_return": 0.0, "fully_immediately_executable": True,
+            "hypothetical_projection_not_actual": True, "quote_mark_equity_minor_x2": INITIAL*2,
+            "quote_supported": True, "counterfactual_full_equity_minor": INITIAL,
+            "counterfactual_partial_cash_minor_not_bound": INITIAL,
+            "counterfactual_exit_fee_minor": 0, "residual_unsold_by_instrument": {},
+        }
+        sdk_type = load_sdk_bytes(BASE_SDK.read_bytes())
+        for poison in (False,True):
+            sdk = sdk_type("http://127.0.0.1:1", "synthetic-token-not-used",
+                           p.base.transport_commitment, p.frozen.admission_commitment,
+                           p.frozen.public_contract_core_sha256)
+            sdk.plan,sdk.binding,sdk.rate = PLAN,BINDING.record(),5
+            try:
+                terminal = copy.deepcopy(w)
+                if poison:
+                    terminal["own_orders"][0]["remaining_quantity"] = 2
+                sdk._terminal_financials(terminal,state)
+                if poison:
+                    with self.assertRaises(ValueError):
+                        sdk._pages(state,pages)
+                else:
+                    assert sdk._pages(state,pages) == []
+            finally:
+                sdk.close()
+    def test_sdk_rejects_contradictory_current_cut_before_policy(self) -> None:
+        p = fixture_local()
+        f = receipt_fixture([],open_buy=True)
+        state = f["terminal_fee_state"]
+        sdk_type = load_sdk_bytes(BASE_SDK.read_bytes())
+        # Strategy never sees a contradictory *current* verified transport
+        # account. Stub only the inherited transport handoff, not local checks.
+        current_state = {**state,"current_tick":121}
+        current_state["fee_state_sha256"] = object_digest(
+            {k:v for k,v in current_state.items() if k!="fee_state_sha256"})
+        current_orders = copy.deepcopy(f["own_orders"])
+        current_orders[0]["current_tick"] = 121
+        valid = {"window":{"observation":{"account":f["account"]},"own_orders":current_orders},
+                 "execution_fee_state":current_state,"actual_fee_receipts":[]}
+        for kind in ("valid","reserve","cash","position"):
+            sdk = sdk_type("http://127.0.0.1:1", "synthetic-token-not-used",
+                           p.base.transport_commitment, p.frozen.admission_commitment,
+                           p.frozen.public_contract_core_sha256)
+            sdk.plan,sdk.binding,sdk.rate = PLAN,BINDING.record(),5
+            try:
+                supplied = copy.deepcopy(valid)
+                if kind == "reserve":
+                    supplied["window"]["own_orders"][0]["remaining_quantity"] = 2
+                elif kind == "cash":
+                    account = supplied["window"]["observation"]["account"]
+                    account["cash_minor"] += 1
+                    account["available_cash_minor"] += 1
+                    fee = supplied["execution_fee_state"]
+                    fee["own_cash_minor"] += 1
+                    fee["available_cash_minor"] += 1
+                    fee["fee_state_sha256"] = object_digest(
+                        {k:v for k,v in fee.items() if k!="fee_state_sha256"})
+                elif kind == "position":
+                    supplied["window"]["observation"]["account"]["positions"] = [{
+                        "instrument_id":"F01","quantity":1,"reserved_quantity":0,"available_quantity":1}]
+                with patch.object(sdk_type.__bases__[0],"next_window",return_value=supplied):
+                    if kind == "valid":
+                        assert sdk.next_window() == supplied
+                    else:
+                        with self.assertRaises(ValueError):
+                            sdk.next_window()
+                        assert sdk.state == "failed"
+            finally:
+                sdk.close()
 
     def test_fake_zero_fill_cash_and_missing_181_cut_not_legal_completion(self) -> None:
         p = fixture_local()

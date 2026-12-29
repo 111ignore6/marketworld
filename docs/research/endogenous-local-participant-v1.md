@@ -1,6 +1,7 @@
 # Endogenous trusted-local participant v1 — source-only seam
 
 **Scope:** additive branch based on exact dccb8dfc17b860cadd3e2b92392ca4e15ce67e3e.
+Supersedes source-only cb5591e2 after independent audit; do not activate that older candidate.
 No seed, nominal world, market, DB, native workflow, participant competition,
 or user computer has been started by this source change. No new portable
 package has been built or delivered. The earlier Windows portable preview,
@@ -62,7 +63,8 @@ New contract core version
 They bind exact endogenous actor-policy SHA256 and the same private economic
 core, fee execution, source-lock, transport, risk policy and risk execution.
 The local core additionally commits the internal base core/admission hashes and
-the exact terminal completion policy; local envelope commits that policy digest
+the exact terminal completion policy and `terminal_record_binding=canonical-account-orders-fee-cut-v1`;
+local envelope commits the same record binding, policy digest
 and local core digest. The outer payload hash/ready/terminal/ACK use **new
 local** digests; old identifiers are not accepted. The top-level fee wire
 version and mode remain original bound-carry accelerated transport; callers
@@ -94,7 +96,17 @@ Terminal status `bound-local-preview-independently-replayed` includes
 `terminal_completion_profile=trusted-owner-bound-preview-completion-v1`,
 and `execution_outcome` exact receipt-backed category/aggregate. The server
 verifies the actual wrapped terminal against the actual account/order/carry
-state and receipt-derived outcome before opening terminal readiness; only
+state and receipt-derived outcome before opening terminal readiness. A new
+`execution_outcome.actual_terminal_records_sha256` binds the canonical exact
+recovered account, scoped own order list and terminal fee state, with domain
+`{version:"canonical-account-orders-fee-cut-v1",account,own_orders,terminal_fee_state}`.
+The actual recovered AccountObservation DTO's tuple positions and order-side
+enum are detached through the SAME canonical JSON wire transformation as the
+HTTP bridge, before strict field validation. The served terminal recomputes
+its binding, exact remaining order reserve, per-symbol reserved shares,
+position available quantity, cash and fee remainder. The independent verifier
+must derive this binding from actual recovered records, not accept a host summary.
+Only
 successful authenticated final HTTP ACK of that exact terminal digest can
 complete the new profile. No ACK, wrong digest, incomplete replay, fraudulent
 zero fills, or bad source fails before public completion. Safe public-result
@@ -111,6 +123,25 @@ Current operator still reports independent actor intention replay false;
 a separate actual participant-aware external verifier must reconcile all-party
 paid/actor tape before broader scientific acceptance.
 
+For that verifier, the NEW local profile alone retains protected raw files:
+- `private-local-background-windows.jsonl`: 720 canonical+LF records in actual
+  order, each {market_window,logical_tick,actual_background} with exact decoded
+  frame.background_bytes (canonical roundtrip proven), flushed and fsynced.
+- `private-local-role-sizing-audit.json`: exact final.role_sizing_audit_bytes,
+  **no trailing LF**, fsynced. Existing `private-endogenous-actor-audit.json`
+  retains the full actual policy audit canonical+LF; all three raw hashes and
+  sizes are checked and recorded in the safe evidence.
+- After actual ACK, `private-local-protected-inventory.json` lists hashes/sizes
+  of fixed required raw replay inputs including sealed DB, source/fee/admission,
+  history, actual frames/decisions/own pages, role/actor audit, terminal/ACK and
+  full local evidence. It is canonical+LF, fsynced; safe public-result carries
+  inventory digest, size/count and the three actor-file digests. It excludes the
+  inventory itself and later public result; a separate native supervisor
+  independently verifies additional process outputs. No recursive private scan
+  or raw public upload. Owner-controlled local retention is not a hosted archive;
+  replay before hosted runner cleanup and publish only scoped safe evidence.
+  No automatic expiry duration or durable raw hosted retention is claimed.
+
 ## Trusted external SDK (stdlib)
 
 The exact earlier approved SDK bytes are copied unchanged to
@@ -120,7 +151,12 @@ The versioned `endogenous_local_participant_sdk_v1.py` adapter verifies those
 bytes before loading them. Old SDK rejects the new profile; the adapter rejects
 old contract and independently validates exact new local and internal base
 identities. It inherits existing page/deadline/decision/terminal hash and ACK
-logic and reconciles the actual complete own receipt category before ACK.
+logic and reconciles the actual complete own receipt category before ACK,
+including exact served account/order/fee-cut binding and reserve arithmetic.
+At EVERY current cut before strategy receives it, independently accumulated own
+receipts must equal current account cash and nonzero holdings, and exact active
+orders, available/reserved quantities, cash and fee carry must reconcile.
+Contradictory rehashed records fail closed before policy or ACK.
 Receipt list SHA is streamed; full receipt rows are not retained in memory.
 
 ```python
@@ -146,7 +182,7 @@ wheel, source lock, or native qualification provided here.
 
 ## Verification at this source step
 
-Eight pure/synthetic tests pass on Linux Python 3.12.16, imported against the
+Thirteen pure/synthetic tests pass on Linux Python 3.12.16, imported against the
 coordinated endogenous source, with actual ASGI route assembly/TestClient but
 no listener or market. Base preparation authority is explicitly stubbed in
 the ASGI fixture. The real old bridge wire and new local route identities were
@@ -157,7 +193,17 @@ reserve/nonflat, actual fee carry, positive buy/sell, false cash, bad available
 quantity, incomplete 181 cuts, wrong ACK, fabricated category, and streaming
 whole receipt digest from more than one committed cut. Entrypoint probes show
 old signature selects local=None and bad external local commitment fails before
-output/bearer. These are not actual market or native/source-attestation proofs.
+output/bearer, and fixed local protected inventory rejects missing or mismatched
+actor audit entries. Independent RED replay on the older exact cb5591e2 candidate:
+1) false server acceptance of 2-share remaining buy with only 1001 (one-share)
+   reserved cash even when outer terminal digest recomputed;
+2) false SDK acceptance of the same contradictory terminal;
+3) false SDK acceptance of contradictory current reserve/cash/positions before
+   strategy receives the cut; and
+4) false rejection of a real AccountObservation tuple even for legitimate hold.
+The four targeted new tests RED on that exact earlier source (three failures and
+one genuine error), corrected tests GREEN. These are not actual market or
+native/source-attestation proofs.
 
 Next only after separately reviewed exact composed source and fresh external
 source lock: Windows trusted local participant rehearsal with distinct frozen

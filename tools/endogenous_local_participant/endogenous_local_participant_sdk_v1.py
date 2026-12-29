@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ PROFILE = "endogenous-local-participant-v1"
 CORE_VERSION = "marketworld-endogenous-local-participant-public-contract-core-v1"
 ADMISSION_VERSION = "marketworld-endogenous-local-participant-admission-envelope-v1"
 COMPLETION_PROFILE = "trusted-owner-bound-preview-completion-v1"
+TERMINAL_RECORD_BINDING = "canonical-account-orders-fee-cut-v1"
 COMPLETION_POLICY = {
     "version": COMPLETION_PROFILE, "qualification_only": False,
     "trusted_owner_local": True, "ranking_eligible": False, "score_eligible": False,
@@ -116,9 +118,10 @@ def load_sdk_bytes(raw: bytes) -> Any:
                 "public_payload_scope": "released-market-depth-history-only; private-own-fact-and-fees-in-decision",
                 "ranking_eligible": False, "score_eligible": False,
                 "participant_profile": PROFILE, "trusted_owner_local": True, "qualification_only": False,
-                "terminal_completion_profile": COMPLETION_POLICY}
+                "terminal_completion_profile": COMPLETION_POLICY,
+                "terminal_record_binding": TERMINAL_RECORD_BINDING}
             local_co = {"participant_profile", "trusted_owner_local", "qualification_only",
-                "endogenous_actor_policy_sha256", "terminal_completion_profile",
+                "endogenous_actor_policy_sha256", "terminal_completion_profile", "terminal_record_binding",
                 "internal_base_contract_core_sha256", "internal_base_admission_commitment"}
             keys(co, set(e)|{"private_core_commitment", "risk_policy_sha256"}|local_co)
             match(co, e)
@@ -144,6 +147,7 @@ def load_sdk_bytes(raw: bytes) -> Any:
                 "trusted_owner_local": True,
                 "endogenous_actor_policy_sha256": co["endogenous_actor_policy_sha256"],
                 "terminal_completion_profile_sha256": digest(COMPLETION_POLICY),
+                "terminal_record_binding": TERMINAL_RECORD_BINDING,
                 "internal_base_admission_commitment": co["internal_base_admission_commitment"]}
             keys(a, set(expected_a)|{"source_lock_sha256", "bound_config_fingerprint",
                                      "risk_execution_sha256"})
@@ -159,7 +163,7 @@ def load_sdk_bytes(raw: bytes) -> Any:
             check(digest(base_co) == co["internal_base_contract_core_sha256"],
                   "internal base contract digest differs")
             local_a = {"participant_profile", "trusted_owner_local", "endogenous_actor_policy_sha256",
-                       "terminal_completion_profile_sha256", "internal_base_admission_commitment"}
+                       "terminal_completion_profile_sha256", "terminal_record_binding", "internal_base_admission_commitment"}
             base_a = {k: v for k, v in a.items() if k not in local_a}
             base_a.update(version=ns["ADMISSION"], qualification_only=True,
                           public_contract_core_sha256=co["internal_base_contract_core_sha256"])
@@ -169,9 +173,97 @@ def load_sdk_bytes(raw: bytes) -> Any:
             self.preterminal_wait = co["preterminal_readiness_wait_seconds"]
             self.terminal_ack_budget = co["terminal_ack_budget_seconds"]
 
+        def _check_actual_record_state(
+            self, account: dict[str, Any], orders: list[dict[str, Any]], s: dict[str, Any],
+        ) -> str:
+            """Independent exact current/terminal own-state check, before strategy/ACK."""
+            check(type(account) is dict and type(orders) is list and type(s) is dict,
+                  "current own account/order/fee records missing")
+            cash, reserved, available = (account.get(k) for k in (
+                "cash_minor", "reserved_cash_minor", "available_cash_minor"))
+            check(all(integer(x) for x in (cash,reserved,available))
+                  and cash == reserved + available == self._cash
+                  and s.get("own_cash_minor") == cash
+                  and s.get("reserved_cash_minor") == reserved
+                  and s.get("available_cash_minor") == available
+                  and integer(s.get("own_cumulative_paid_fee_minor"))
+                  and s["own_cumulative_paid_fee_minor"] == self._paid
+                  and integer(s.get("own_fee_remainder")) and s["own_fee_remainder"] < DEN
+                  and s["own_fee_remainder"] == self._carry
+                  and s.get("version") == FEE_VERSION and s.get("fee_policy") == POLICY
+                  and type(s.get("fee_bps")) is int and s["fee_bps"] == self.rate == 5
+                  and type(s.get("fee_denominator")) is int and s["fee_denominator"] == DEN
+                  and s.get("reserve_rule") == RULE and s.get("settlement_provenance") == SOURCE
+                  and s.get("plan_commitment") == self.plan
+                  and s.get("transport_commitment") == self.transport
+                  and s.get("fee_execution_binding") == self.binding
+                  and integer(s.get("current_tick"),121) and integer(s.get("market_revision"))
+                  and s.get("fee_state_sha256") == digest(
+                      {k:v for k,v in s.items() if k != "fee_state_sha256"}),
+                  "current receipt-derived cash/fee/availability differs")
+            positions = account.get("positions")
+            check(type(positions) is list, "current own positions missing")
+            seen_pos: dict[str, int] = {}
+            reserved_shares: dict[str, int] = {}
+            for p in positions:
+                keys(p, {"instrument_id","quantity","reserved_quantity","available_quantity"})
+                symbol = p["instrument_id"]
+                check(type(symbol) is str and 1 <= len(symbol) <= 128 and symbol not in seen_pos
+                      and all(integer(p[k]) for k in ("quantity","reserved_quantity","available_quantity"))
+                      and p["quantity"] == p["reserved_quantity"] + p["available_quantity"],
+                      "current receipt-derived position availability differs")
+                seen_pos[symbol] = p["quantity"]
+                if p["reserved_quantity"]:
+                    reserved_shares[symbol] = p["reserved_quantity"]
+            check({k:q for k,q in seen_pos.items() if q}
+                  == {k:q for k,q in self._positions.items() if q},
+                  "current receipt-derived holdings differ")
+            order_ids: set[str] = set()
+            order_cash = 0
+            order_shares: dict[str, int] = {}
+            for o in orders:
+                keys(o, {"order_id","instrument_id","side","limit_price_ticks",
+                         "remaining_quantity","reserved_cash_minor","current_tick","market_revision"})
+                oid,symbol = o["order_id"],o["instrument_id"]
+                check(type(oid) is str and 1 <= len(oid) <= 96 and re.fullmatch(r"\S+",oid)
+                      and oid not in order_ids and type(symbol) is str and 1 <= len(symbol) <= 128
+                      and o["side"] in ("buy","sell") and integer(o["limit_price_ticks"],1)
+                      and o["limit_price_ticks"] <= 2**31-1 and integer(o["remaining_quantity"],1)
+                      and o["remaining_quantity"] <= 2**31-1 and integer(o["reserved_cash_minor"])
+                      and type(o["current_tick"]) is int and o["current_tick"] == s["current_tick"]
+                      and type(o["market_revision"]) is int and o["market_revision"] == s["market_revision"],
+                      "current own order identity/reservation cut differs")
+                order_ids.add(oid)
+                price,qty = o["limit_price_ticks"],o["remaining_quantity"]
+                reserve = qty*(price+(price*5+DEN-1)//DEN) if o["side"] == "buy" else 0
+                check(o["reserved_cash_minor"] == reserve, "current exact order reserve differs")
+                order_cash += reserve
+                if o["side"] == "sell":
+                    order_shares[symbol] = order_shares.get(symbol,0) + qty
+            check(order_cash == reserved and order_shares == reserved_shares,
+                  "current order/account reservations differ")
+            return digest({"version": TERMINAL_RECORD_BINDING, "account": account,
+                           "own_orders": orders, "terminal_fee_state": s})
+
+        def next_window(self) -> dict[str, Any]:
+            result = super().next_window()
+            try:
+                window = result["window"]
+                self._check_actual_record_state(
+                    window["observation"]["account"], window["own_orders"],
+                    result["execution_fee_state"],
+                )
+                return result
+            except BaseException:
+                # An accepted transport hash is insufficient: never hand an
+                # internally contradictory current own account to policy code.
+                self._failure()
+                raise
+
         def _terminal_financials(self, v: dict[str, Any], s: dict[str, Any]) -> None:
             match(v, {"participant_profile": PROFILE,
                       "terminal_completion_profile": COMPLETION_PROFILE,
+                      "terminal_record_binding": TERMINAL_RECORD_BINDING,
                       "status": "bound-local-preview-independently-replayed"})
             # Reuse the exact old financial/coverage checks, not its old status
             # label. The inherited finish hashes the *unmodified* local payload.
@@ -215,6 +307,7 @@ def load_sdk_bytes(raw: bytes) -> Any:
             finalized.update(b"]")
             category = ("no-own-fills" if not count else "own-fills-positive-fee" if paid
                         else "own-fills-zero-paid-fee")
+            records_sha = self._check_actual_record_state(v["actual_account"], v["own_orders"], s)
             expected = {"version": "marketworld-bound-local-preview-actual-outcome-v1",
                 "terminal_completion_profile": COMPLETION_PROFILE, "category": category,
                 "plan_commitment": self.plan, "transport_commitment": self.transport,
@@ -225,6 +318,7 @@ def load_sdk_bytes(raw: bytes) -> Any:
                 "actual_positions": {k: q for k, q in self._positions.items() if q},
                 "actual_open_order_count": len(v["own_orders"]),
                 "independent_own_receipts_sha256": finalized.hexdigest(),
+                "actual_terminal_records_sha256": records_sha,
                 "ranking_eligible": False, "score_eligible": False}
             outcome = v["execution_outcome"]
             keys(outcome, set(expected)|{"independent_terminal_fee_state_sha256"})

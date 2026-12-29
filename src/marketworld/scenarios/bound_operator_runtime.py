@@ -12,7 +12,7 @@ import json
 import os
 import time
 from collections.abc import Callable, Sequence
-from contextlib import closing
+from contextlib import closing, nullcontext
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -46,6 +46,7 @@ from marketworld.scenarios.endogenous_local_participant import (
     COMPLETION_PROFILE as LOCAL_COMPLETION_PROFILE,
     PROFILE as LOCAL_PROFILE,
     RESULT_VERSION as LOCAL_RESULT_VERSION,
+    TERMINAL_RECORD_BINDING as LOCAL_TERMINAL_RECORD_BINDING,
     EndogenousLocalParticipantBridge,
     FrozenEndogenousLocalAdmission,
     derive_actual_local_outcome,
@@ -117,6 +118,73 @@ def _publish_record(path: Path, record: object) -> None:
     temporary = path.with_name(path.name + ".tmp")
     _write_record(temporary, record)
     os.replace(temporary, path)
+
+
+LOCAL_ACTOR_AUDIT_FILES = (
+    "private-local-background-windows.jsonl",
+    "private-local-role-sizing-audit.json",
+    "private-endogenous-actor-audit.json",
+)
+LOCAL_PROTECTED_FILES = (
+    "private-policy-core.json", "private-source-lock.json", "private-stimulus.json",
+    "private-market-manifest.json", "private-fee-edition.json", "private-transport-identity.json",
+    "private-public-contract-core.json", "private-admission-envelope.json",
+    "private-endogenous-local-contract-core.json", "private-endogenous-local-admission-envelope.json",
+    "private-nominal-baseline-ledger.jsonl", "private-nominal-physical-ledger.jsonl",
+    "private-nominal-physical-receipt.json", "history-bars.json", "private-bound-history-report.json",
+    "public-market-tape.jsonl", "private-frozen-public-frames.jsonl",
+    "private-actual-decision-applications.jsonl", "private-actual-own-fee-pages.jsonl",
+    "private-actual-readiness-evidence.json", "private-bound-risk-evidence.json",
+    "private-actual-transport-evidence.json", "private-actual-fill-coverage-evidence.json",
+    "private-bound-projection-audit.json", "private-actual-live-paid-audit.json",
+    "private-actual-wrapped-terminal.json", "private-replayed-before-terminal-ack.json",
+    "private-terminal-receipt-evidence.json", "private-full-local-participant-evidence.json",
+    "full.sqlite3", *LOCAL_ACTOR_AUDIT_FILES,
+)
+LOCAL_RETENTION_SCOPE = (
+    "owner-protected-local-files-owner-managed; hosted-ephemeral-until-runner-cleanup;"
+    "no-raw-public-upload-or-durable-hosted-retention-claim"
+)
+
+
+def _protected_file_record(root: Path, name: str) -> dict[str, Any]:
+    p = root / name
+    _require(p.is_file() and not p.is_symlink(), "required protected local evidence file missing")
+    with p.open("rb") as source:
+        sha = hashlib.file_digest(source, "sha256").hexdigest()
+    size = p.stat().st_size
+    _require(size > 0, "empty required protected local evidence file")
+    return {"name": name, "bytes": size, "sha256": sha}
+
+
+def _local_final_inventory(root: Path, audit_files: list[dict[str, Any]]) -> dict[str, Any]:
+    """Complete fixed local replay input inventory, after actual terminal ACK.
+
+    The surrounding launcher is responsible for protected output DACL and
+    verification before host expiry. No recursive scan or private raw upload.
+    This fixed replay input set excludes its own record and later public result;
+    a separate native supervisor checks any additional process files.
+    """
+    files = [_protected_file_record(root, name) for name in LOCAL_PROTECTED_FILES]
+    by_name = {row["name"]: row for row in files}
+    _require(len(by_name) == len(files)
+             and tuple(row["name"] for row in audit_files) == LOCAL_ACTOR_AUDIT_FILES
+             and all(by_name.get(row["name"]) == row for row in audit_files),
+             "protected final actor evidence differs from recorded actual bytes")
+    inventory = {
+        "version": "marketworld-endogenous-local-protected-inventory-v1",
+        "scope": LOCAL_RETENTION_SCOPE,
+        "actual_market_windows": WINDOWS,
+        "actual_terminal_ack": True,
+        "files": files,
+        "excluded_generated": ["private-local-protected-inventory.json", "public-result.json"],
+        "raw_public_upload": False,
+    }
+    _write_record(root / "private-local-protected-inventory.json", inventory)
+    item = _protected_file_record(root, "private-local-protected-inventory.json")
+    return {"inventory_sha256": item["sha256"], "inventory_bytes": item["bytes"],
+            "protected_file_count": len(files), "retention_scope": LOCAL_RETENTION_SCOPE,
+            "raw_public_upload": False}
 
 
 def _pages(
@@ -418,6 +486,10 @@ def _run_bound_operator(
                  if local is not None else admission.public_contract_core_sha256)
     local_outcome: dict[str, Any] | None = None
     local_terminal_sha: str | None = None
+    local_background_count = 0
+    local_background_sha = hashlib.sha256()
+    local_audit_files: list[dict[str, Any]] = []
+    local_inventory: dict[str, Any] | None = None
     prepared = admission.genesis
     fee = prepared.fee
     run_id = fee.config.run_id
@@ -549,11 +621,23 @@ def _run_bound_operator(
                     (root / "private-frozen-public-frames.jsonl").open("xb") as frame_file,
                     (root / "private-actual-decision-applications.jsonl").open("xb") as decision_file,
                     (root / "private-actual-own-fee-pages.jsonl").open("xb") as fee_file,
+                    ((root / "private-local-background-windows.jsonl").open("xb")
+                     if local is not None else nullcontext()) as local_bg,
                 ):
                     for w in range(1, WINDOWS + 1):
                         check_budget()
                         frame = engine.advance_background()
                         _require(frame.market_window == w, "actual formal market cursor differs")
+                        if local_bg is not None:
+                            background = json.loads(frame.background_bytes)
+                            _require(canonical(background) == frame.background_bytes,
+                                     "actual local background frame canonical bytes differ")
+                            raw_bg = canonical({"market_window": w, "logical_tick": frame.cut.logical_tick,
+                                                "actual_background": background}) + b"\n"
+                            local_bg.write(raw_bg)
+                            local_bg.flush()
+                            local_background_sha.update(raw_bg)
+                            local_background_count += 1
                         public = json.loads(frame.public_bytes)
                         _require(digest(frame.public_bytes) == frame.public_sha256,
                                  "actual frozen public frame hash differs")
@@ -662,6 +746,13 @@ def _run_bound_operator(
                              "actual complete decision/fact coverage differs")
                     phase = "actual-terminal-cut"
                     final = engine.finalize_exchange()
+                    if local_bg is not None:
+                        _require(local_background_count == WINDOWS,
+                                 "actual local full background frame coverage differs")
+                        local_bg.flush()
+                        os.fsync(local_bg.fileno())
+                        _write(root / "private-local-role-sizing-audit.json",
+                               final.role_sizing_audit_bytes)
                     final_pages = _pages(live_fee, entrant, final.cut, fee_cursor)
                     bridge.prepare_bound_terminal(final_pages)
                     live_page_groups.append(final_pages)
@@ -778,6 +869,7 @@ def _run_bound_operator(
                            else "bound-full-accelerated-independently-replayed"),
                 **({"participant_profile": LOCAL_PROFILE,
                     "terminal_completion_profile": LOCAL_COMPLETION_PROFILE,
+                    "terminal_record_binding": LOCAL_TERMINAL_RECORD_BINDING,
                     "execution_outcome": local_outcome}
                    if local is not None else {}),
                 "completed_rounds": DECISIONS, "market_windows": WINDOWS,
@@ -804,6 +896,7 @@ def _run_bound_operator(
                 "public_contract_core_sha256": wire_core,
                 **({"participant_profile": LOCAL_PROFILE, "qualification_only": False,
                     "terminal_completion_profile": LOCAL_COMPLETION_PROFILE,
+                    "terminal_record_binding": LOCAL_TERMINAL_RECORD_BINDING,
                     "execution_outcome": local_outcome,
                     "internal_base_admission_commitment": admission.admission_commitment,
                     "internal_base_contract_core_sha256": admission.public_contract_core_sha256}
@@ -830,6 +923,7 @@ def _run_bound_operator(
                 "ranking_eligible": False, "score_eligible": False,
                 "wall_seconds": time.perf_counter() - started,
             }
+            actor_audit: dict[str, Any] | None = None
             if endogenous is not None:
                 actor_audit = endogenous.audit_record()
                 _require(actor_audit["logical_tick"] == actor_audit["market_tick"] == 840,
@@ -838,6 +932,19 @@ def _run_bound_operator(
                 evidence["endogenous_public_report_replay_verified"] = True
                 evidence["endogenous_actor_audit"] = actor_audit
                 evidence["endogenous_actor_intent_independently_replayed"] = False
+            if local is not None:
+                _require(endogenous is not None and actor_audit is not None
+                         and local_background_count == WINDOWS,
+                         "local actual endogenous audit incomplete")
+                assert actor_audit is not None
+                local_audit_files = [_protected_file_record(root, n) for n in LOCAL_ACTOR_AUDIT_FILES]
+                _require(local_audit_files[0]["sha256"] == local_background_sha.hexdigest()
+                         and local_audit_files[1]["sha256"] == digest(final.role_sizing_audit_bytes)
+                         and local_audit_files[2]["sha256"] == digest(canonical(actor_audit) + b"\n"),
+                         "actual persisted local actor audit identities differ")
+                evidence["local_actor_audit_artifacts"] = local_audit_files
+                evidence["local_actor_audit_market_windows"] = local_background_count
+                evidence["local_raw_artifact_retention_scope"] = LOCAL_RETENTION_SCOPE
             _write_record(root / "private-replayed-before-terminal-ack.json", evidence)
             try:
                 ack = finish_with_retention(
@@ -878,11 +985,16 @@ def _run_bound_operator(
         phase = "complete-unranked-evidence"
         _write_record(root / ("private-full-local-participant-evidence.json" if local is not None
                               else "private-full-qualified-research-evidence.json"), evidence)
+        if local is not None:
+            local_inventory = _local_final_inventory(root, local_audit_files)
+            check_budget()
         _publish_record(root / "public-result.json", {
             "version": LOCAL_RESULT_VERSION if local is not None else VERSION,
             "status": LOCAL_COMPLETED if local is not None else "qualified-accelerated-research-unranked",
             **({"participant_profile": LOCAL_PROFILE, "qualification_only": False,
-                "execution_category": local_outcome["category"]}
+                "execution_category": local_outcome["category"],
+                "local_actor_audit_artifacts": local_audit_files,
+                "local_protected_inventory": local_inventory}
                if local is not None and local_outcome is not None else {}),
             "admission_commitment": evidence["admission_commitment"],
             "public_contract_core_sha256": evidence["public_contract_core_sha256"],

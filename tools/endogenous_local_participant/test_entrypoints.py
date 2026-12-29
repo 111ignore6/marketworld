@@ -22,6 +22,31 @@ class EntrypointTests(unittest.TestCase):
             run.assert_called_once_with(Path("not-opened"), supplied,
                                         trusted_announce=callback, local_inputs=None)
 
+    def test_protected_inventory_requires_exact_actor_files_and_rejects_mismatch(self) -> None:
+        # No disk path is opened. The fixed final inventory must include all
+        # actual replay inputs and refuse a mismatched actor audit digest.
+        root = Path("must-not-open")
+        def record(_: Path, name: str) -> dict:
+            return {"name":name,"bytes":123,"sha256":digest(name.encode())}
+        rows = [record(root,n) for n in runtime.LOCAL_ACTOR_AUDIT_FILES]
+        with patch.object(runtime,"_protected_file_record",side_effect=record), \
+             patch.object(runtime,"_write_record") as writer:
+            safe = runtime._local_final_inventory(root,rows)
+            assert safe["raw_public_upload"] is False
+            assert safe["protected_file_count"] == len(runtime.LOCAL_PROTECTED_FILES)
+            inventory = writer.call_args.args[1]
+            assert set(r["name"] for r in inventory["files"]) == set(runtime.LOCAL_PROTECTED_FILES)
+            assert "full.sqlite3" in runtime.LOCAL_PROTECTED_FILES
+            assert "private-full-local-participant-evidence.json" in runtime.LOCAL_PROTECTED_FILES
+            writer.reset_mock()
+            poison = [{**rows[0],"sha256":"0"*64},*rows[1:]]
+            with self.assertRaises(RuntimeError):
+                runtime._local_final_inventory(root,poison)
+            writer.assert_not_called()
+            with self.assertRaises(RuntimeError):
+                runtime._local_final_inventory(root,rows[1:])
+            writer.assert_not_called()
+
     def test_bad_local_admission_fails_before_output_or_bearer(self) -> None:
         raw = b"{}"
         frozen = FrozenEndogenousLocalAdmission(raw, digest(raw), raw, digest(raw))

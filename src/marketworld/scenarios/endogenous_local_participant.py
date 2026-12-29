@@ -25,6 +25,10 @@ from marketworld.scenarios.bound_local_preview_completion_v1 import (
     digest as object_digest,
     fee_binding_ok,
     hash_ok,
+    integer,
+    entrant_order_id,
+    instrument_id,
+    ORDER_FIELDS,
     need,
     raw_sha,
     strict_record,
@@ -42,6 +46,7 @@ CORE_VERSION = "marketworld-endogenous-local-participant-public-contract-core-v1
 ADMISSION_VERSION = "marketworld-endogenous-local-participant-admission-envelope-v1"
 RESULT_VERSION = "marketworld-endogenous-local-participant-result-v1"
 COMPLETED = "completed-endogenous-local-participant-unranked"
+TERMINAL_RECORD_BINDING = "canonical-account-orders-fee-cut-v1"
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,6 +117,7 @@ def derive_endogenous_local_records(
         "trusted_owner_local": True, "qualification_only": False,
         "endogenous_actor_policy_sha256": actor_sha,
         "terminal_completion_profile": policy,
+        "terminal_record_binding": TERMINAL_RECORD_BINDING,
         "internal_base_contract_core_sha256": base_contract_sha256,
         "internal_base_admission_commitment": base_admission_sha256,
     })
@@ -120,6 +126,7 @@ def derive_endogenous_local_records(
         "qualification_only": False, "trusted_owner_local": True,
         "endogenous_actor_policy_sha256": actor_sha,
         "terminal_completion_profile_sha256": object_digest(policy),
+        "terminal_record_binding": TERMINAL_RECORD_BINDING,
         "public_contract_core_sha256": raw_sha(local_core),
         "internal_base_admission_commitment": base_admission_sha256,
         "ranking_eligible": False, "score_eligible": False,
@@ -204,6 +211,97 @@ class EndogenousLocalParticipantBridge(BoundAdmissionSessionBridge):
         return self._local.admission_envelope()
 
 
+def terminal_record_commitment(
+    account: Mapping[str, Any], own_orders: Sequence[object],
+    terminal_fee_state: Mapping[str, Any], outcome: Mapping[str, Any],
+) -> str:
+    """Cross-check actual terminal wire against the receipt-derived outcome.
+
+    Old pure completion helper already checks the independently recovered
+    account/orders. Repeat reservation/availability validation on the served
+    record itself, and bind its complete canonical identity (including fields
+    beyond the aggregates used for outcome classification). No caller can
+    rehash a contradictory remaining order into a valid terminal receipt.
+    """
+    need(type(account) is dict and type(own_orders) is list
+         and type(terminal_fee_state) is dict and type(outcome) is dict,
+         "exact actual local terminal records required")
+    cash = account.get("cash_minor")
+    reserved, available = account.get("reserved_cash_minor"), account.get("available_cash_minor")
+    state = terminal_fee_state
+    need(integer(cash) and integer(reserved) and integer(available)
+         and cash == available + reserved == outcome.get("actual_cash_minor")
+         and state.get("own_cash_minor") == cash
+         and state.get("reserved_cash_minor") == reserved
+         and state.get("available_cash_minor") == available
+         and integer(state.get("own_cumulative_paid_fee_minor"))
+         and state["own_cumulative_paid_fee_minor"] == outcome.get("actual_own_paid_fee_minor")
+         and integer(state.get("own_fee_remainder")) and state["own_fee_remainder"] < 10_000
+         and state["own_fee_remainder"] == outcome.get("actual_own_fee_remainder")
+         and state.get("version") == "own-actual-bound-fee-cut-v2"
+         and state.get("fee_policy") == "account-carry-fee-v1"
+         and type(state.get("fee_bps")) is int and state["fee_bps"] == 5
+         and type(state.get("fee_denominator")) is int and state["fee_denominator"] == 10_000
+         and state.get("reserve_rule") == "unit-share-ceil-v1"
+         and state.get("settlement_provenance") == "authoritative-committed-journal-projection-v2"
+         and state.get("plan_commitment") == outcome.get("plan_commitment")
+         and state.get("transport_commitment") == outcome.get("transport_commitment")
+         and fee_binding_ok(state.get("fee_execution_binding"))
+         and object_digest(state["fee_execution_binding"]) == outcome.get("fee_execution_binding_sha256")
+         and type(state.get("current_tick")) is int and state["current_tick"] == 841
+         and integer(state.get("market_revision"))
+         and state.get("fee_state_sha256") == object_digest(
+             {k:v for k,v in state.items() if k != "fee_state_sha256"}),
+         "actual terminal cash/fee/revision differs from receipt outcome")
+    positions = account.get("positions")
+    need(type(positions) is list, "actual terminal position records missing")
+    quantities: dict[str, int] = {}
+    held_reserve: dict[str, int] = {}
+    for p in positions:
+        need(type(p) is dict
+             and set(p) == {"instrument_id", "quantity", "reserved_quantity", "available_quantity"}
+             and instrument_id(p.get("instrument_id")) and p["instrument_id"] not in quantities
+             and integer(p.get("quantity")) and integer(p.get("reserved_quantity"))
+             and integer(p.get("available_quantity"))
+             and p["quantity"] == p["reserved_quantity"] + p["available_quantity"],
+             "actual terminal position availability differs")
+        symbol = p["instrument_id"]
+        quantities[symbol] = p["quantity"]
+        if p["reserved_quantity"]:
+            held_reserve[symbol] = p["reserved_quantity"]
+    need({k:q for k,q in quantities.items() if q} == outcome.get("actual_positions"),
+         "actual terminal positions differ from receipt outcome")
+    order_ids: set[str] = set()
+    order_cash = 0
+    order_shares: dict[str, int] = {}
+    for o in own_orders:
+        if type(o) is not dict:
+            raise ValueError("actual terminal scoped order record missing")
+        need(set(o) == ORDER_FIELDS
+             and entrant_order_id(o["order_id"], durable=False) and o["order_id"] not in order_ids
+             and instrument_id(o["instrument_id"]) and o["side"] in ("buy", "sell")
+             and integer(o["limit_price_ticks"],1) and o["limit_price_ticks"] <= 2**31-1
+             and integer(o["remaining_quantity"],1) and o["remaining_quantity"] <= 2**31-1
+             and integer(o["reserved_cash_minor"]) and type(o["current_tick"]) is int
+             and o["current_tick"] == state["current_tick"]
+             and type(o["market_revision"]) is int and o["market_revision"] == state["market_revision"],
+             "actual terminal scoped order identity/cut differs")
+        order_ids.add(o["order_id"])
+        price, qty = o["limit_price_ticks"], o["remaining_quantity"]
+        reserve = qty*(price+(price*5+9_999)//10_000) if o["side"] == "buy" else 0
+        need(o["reserved_cash_minor"] == reserve, "actual terminal order cash reserve differs")
+        order_cash += reserve
+        if o["side"] == "sell":
+            symbol = o["instrument_id"]
+            order_shares[symbol] = order_shares.get(symbol, 0) + qty
+    need(order_cash == reserved and order_shares == held_reserve
+         and type(outcome.get("actual_open_order_count")) is int
+         and outcome["actual_open_order_count"] == len(own_orders),
+         "actual terminal order and account reservations differ")
+    return object_digest({"version": TERMINAL_RECORD_BINDING, "account": account,
+                          "own_orders": own_orders, "terminal_fee_state": state})
+
+
 def derive_actual_local_outcome(
     local: PreparedEndogenousLocalAdmission, *, verified_receipts: Iterable[object],
     paid_audit: Mapping[str, Any], account: Mapping[str, Any],
@@ -214,13 +312,26 @@ def derive_actual_local_outcome(
         raise ValueError("exact prepared endogenous local participant identity required")
     base = local.base
     fee = base.genesis.fee
-    return derive_execution_outcome(
-        receipts=verified_receipts, paid_audit=paid_audit, account=account,
-        own_orders=own_orders, terminal_fee_state=terminal_fee_state,
+    # AccountObservation.asdict preserves its tuple of PositionObservation;
+    # the actual HTTP payload is canonical JSON and therefore contains a list.
+    # Detach the exact recovered DTOs using the same canonical wire transform
+    # as wrap_payload BEFORE invoking the strict list/field receipt verifier.
+    need(type(account) is dict and type(own_orders) is list and type(terminal_fee_state) is dict,
+         "exact recovered local account/order/fee records required")
+    wire_account = json.loads(canonical(account))
+    wire_orders = json.loads(canonical(own_orders))
+    wire_fee = json.loads(canonical(terminal_fee_state))
+    outcome = derive_execution_outcome(
+        receipts=verified_receipts, paid_audit=paid_audit, account=wire_account,
+        own_orders=wire_orders, terminal_fee_state=wire_fee,
         expected_plan_commitment=base.genesis.core.expected_core_sha256,
         expected_transport_commitment=base.transport_commitment,
         expected_fee_execution_binding=fee.config.fee_execution_binding.record(),
     )
+    outcome["actual_terminal_records_sha256"] = terminal_record_commitment(
+        wire_account, wire_orders, wire_fee, outcome,
+    )
+    return outcome
 
 
 def validate_prepared_local_terminal(
@@ -231,8 +342,16 @@ def validate_prepared_local_terminal(
     if type(local) is not PreparedEndogenousLocalAdmission or type(wrapped) is not dict:
         raise ValueError("exact local wrapped terminal required")
     need(wrapped.get("participant_profile") == PROFILE
-         and wrapped.get("terminal_completion_profile") == COMPLETION_PROFILE,
+         and wrapped.get("terminal_completion_profile") == COMPLETION_PROFILE
+         and wrapped.get("terminal_record_binding") == TERMINAL_RECORD_BINDING,
          "local endogenous terminal participant profile differs")
+    actual = terminal_record_commitment(
+        wrapped.get("actual_account"), wrapped.get("own_orders"),
+        wrapped.get("execution_fee_state"), outcome,
+    )
+    need(hash_ok(outcome.get("actual_terminal_records_sha256"))
+         and outcome["actual_terminal_records_sha256"] == actual,
+         "served terminal records differ from independently recovered canonical records")
     return assert_local_terminal(
         wrapped, local_admission=local.frozen.admission_commitment,
         local_core=local.frozen.public_contract_core_sha256,
