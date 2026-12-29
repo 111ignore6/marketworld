@@ -10,7 +10,7 @@ from collections.abc import Iterator
 from contextlib import closing
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from marketworld.evaluation.fee_settlement_trace_v2 import (
     FEE_DENOMINATOR,
@@ -37,6 +37,9 @@ from marketworld.scenarios.fee_replay_context import replayed_fee_state_sha256
 from marketworld.storage.fee_execution_init import PreparedFeeExecution
 from marketworld.storage.hybrid_recovery import _HybridReadStore
 from marketworld.storage.sqlite import SQLiteStore
+
+if TYPE_CHECKING:
+    from marketworld.evaluation.standardized_book_liquidity_research import LiquidityDiagnostic
 
 VERSION = "intraday-independent-quote-risk-v2-bound-carry-research"
 EXECUTION_VERSION = "bound-quote-risk-execution-v2-research"
@@ -460,12 +463,17 @@ def _read_one(cuts: Iterator[FeeSettlementCutV2]) -> FeeSettlementCutV2:
 def replay_fee_bound_quote_risk_v2(
     database: Path, context: PreparedFeeExecution, entrant: str, policy: BoundQuoteRiskPolicyV2,
     *, expected_risk_policy_sha256: str, expected_risk_execution_sha256: str,
+    liquidity_diagnostic: LiquidityDiagnostic | None = None,
 ) -> dict[str,Any]:
     """Experimental operator-only offline replay; no positive bound-fill proof yet.
 
     Two private read-only transactions on same immutable chain and exact head.
     Independent fee provider is instantiated here, never caller-supplied.
     """
+    if liquidity_diagnostic is not None:
+        from marketworld.evaluation.standardized_book_liquidity_research import LiquidityDiagnostic
+        if type(liquidity_diagnostic) is not LiquidityDiagnostic:
+            raise ValueError("exact standalone liquidity observer required")
     execution = _require_risk_execution(context,entrant,policy,expected_risk_policy_sha256,
                                         expected_risk_execution_sha256)
     config = context.config
@@ -533,6 +541,12 @@ def replay_fee_bound_quote_risk_v2(
                                 or own.reserved_positions):
                             raise ValueError("bound risk entrant not idle cash-only through history")
                     rows.append(_capture(run,entrant,policy,latest,independent,cut))
+                    if liquidity_diagnostic is not None and liquidity_diagnostic.wants_tick(run.current_tick):
+                        liquidity_diagnostic.capture_verified_cut(
+                            run, cut, identity, sequence=sequence, event_hash_sha256=head,
+                            account_ids=account_ids, trade_count=trade_count,
+                            last_paid_cursor=last_paid_cursor,
+                        )
                     location_idx += 1
                 actual = run.advance(payload["until_tick"])
                 if RunManager._advance_response(actual) != row["response"]:
@@ -590,6 +604,10 @@ def replay_fee_bound_quote_risk_v2(
         _require_snapshot(store,context,identity)
         final = next(a for a in final_cut.accounts if a.account_id == entrant)
 
+    # Do not accept any partial observer grid, and publish no observer fields
+    # in the existing strict primary risk result schema.
+    if liquidity_diagnostic is not None:
+        liquidity_diagnostic.result()
     decision = rows[::policy.decision_stride]
     quote_market = _metrics(rows,"quote_mark_equity_minor_x2",2)
     quote_decision = _metrics(decision,"quote_mark_equity_minor_x2",2) if quote_market is not None else None

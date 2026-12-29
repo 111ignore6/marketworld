@@ -237,6 +237,8 @@ class LiquidityDiagnostic:
         self._policy = policy
         self._next_tick = policy.start_tick
         self._last_sequence = 0
+        self._first_observed_cut: dict[str, Any] | None = None
+        self._last_observed_cut: dict[str, Any] | None = None
         self._identity: FeeTraceIdentityV2 | None = None
         self._rows_hash = sha256()
         self._symbol_cells = 0
@@ -251,6 +253,10 @@ class LiquidityDiagnostic:
         }
         self._spread_ticks_sum = 0
         self._aggregates: dict[tuple[int, str], dict[str, int]] = {}
+
+    def wants_tick(self, tick: int) -> bool:
+        """True only for the next committed observation (not a missing-cut waiver)."""
+        return tick == self._next_tick and tick <= self._policy.end_tick
 
     def capture_verified_cut(
         self, run: ExperimentRun, cut: FeeSettlementCutV2, identity: FeeTraceIdentityV2,
@@ -352,6 +358,10 @@ class LiquidityDiagnostic:
                         if field == "midpoint":
                             agg["midpoint_slippage_cells"] += 1
         self._last_sequence = sequence
+        location = {"tick": run.current_tick, "sequence": sequence, "event_hash_sha256": event_hash_sha256}
+        if self._first_observed_cut is None:
+            self._first_observed_cut = location
+        self._last_observed_cut = location
         self._identity = identity
         self._next_tick += self._policy.stride
         return rows
@@ -365,6 +375,8 @@ class LiquidityDiagnostic:
             "bound_config_sha256": self._config_sha,
             "verified_trace_identity": asdict(self._identity),
             "last_observed_sequence": self._last_sequence,
+            "first_observed_cut": dict(self._first_observed_cut or {}),
+            "last_observed_cut": dict(self._last_observed_cut or {}),
             "rows_stream_sha256": self._rows_hash.hexdigest(),
             "symbol_cells": self._symbol_cells,
             "two_sided_quoted_cells": self._quote_cells,
