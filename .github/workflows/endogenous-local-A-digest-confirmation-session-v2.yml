@@ -1,0 +1,82 @@
+# INERT template. Root may activate exactly once after separate Stage B owner
+# activation and actual Stage A ZIP/manifest/precommit independent raw readback.
+name: Endogenous local A-only technical reproduction
+on:
+  push:
+    branches: [evidence/endogenous-local-A-technical-reproduction-session-approved-v2]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: endogenous-local-A-technical-reproduction-one-session-v2
+  cancel-in-progress: false
+jobs:
+  A-technical-reproduction:
+    if: ${{ github.run_attempt == 1 }} # exactly one separately approved A session
+    runs-on: windows-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.10'
+          architecture: x64
+      - name: One exact frozen session, external entrant and independent native replay
+        shell: pwsh
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+          FIXED_LABEL: A
+        run: |
+          $ErrorActionPreference="Stop"
+          $out="$env:RUNNER_TEMP\endogenous-local-A-diagnostic-session-$env:FIXED_LABEL"
+          $label=$env:FIXED_LABEL
+          try {
+            if ($env:GITHUB_RUN_ATTEMPT -ne "1") {throw "no rerun"}
+            $hc="b0760b88ea3deec6ac5ad24b0d53f438366adf3d";$ht="4e7a6e96118d43bb1ffb85a30b93e42fbc2028d1"
+            $ac="2b7bb9b7a7e198a1e419f925591e1b64b1eebde5";$at="fa9d517debc64958adf3b61464f29edf59500bb6"
+            $frozenId="18143957678";$frozenSha="aac167d471359be09ea311c256295916cb8be42b4e31925e6c7702ca73de1d3a"
+            $manifest="f4c24f5ee693b36d78e97cf1155b81fde112dd33df521496eddedb907e27a8fe";$block="1b9595c80d70ed4f73a9481d3aefe2ae4548eeab26a880a73b87b7549be14777"
+            $actSha="1cd08304ffd2a34b6b9ad548aeb8492c32b7ef8e08b2a56ce819381fde4ce2ed"
+            foreach ($pair in @(@($hc,$ht),@($ac,$at))) {
+              if ((git rev-parse "$($pair[0])^{tree}") -ne $pair[1]) {throw "exact reviewed external tree differs"}
+            }
+            $h="$env:RUNNER_TEMP\endogenous-native-harness"
+            git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$h.zip" $hc tools/endogenous_local_participant_launch/native_diagnostic_session.ps1
+            if ($LASTEXITCODE -ne 0) {throw "harness archive failed"}
+            Expand-Archive "$h.zip" $h
+            $actPath="docs/research/endogenous-local-A-digest-confirmation-v2/activation.json"
+            $ar="$env:RUNNER_TEMP\endogenous-stage-b-activation"
+            git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$ar.zip" $ac $actPath
+            if ($LASTEXITCODE -ne 0) {throw "activation archive failed"}
+            Expand-Archive "$ar.zip" $ar
+            $activation="$ar\$actPath"
+            if ((Get-FileHash $activation -Algorithm SHA256).Hash.ToLowerInvariant() -ne $actSha) {throw "separate exact Stage B activation differs"}
+            $frozen="$env:RUNNER_TEMP\exact-endogenous-frozen-source-plan.zip"
+            $headers=@{Authorization="Bearer $env:GH_READ_TOKEN";Accept="application/vnd.github+json"}
+            Invoke-WebRequest -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/$frozenId/zip" -OutFile $frozen
+            Remove-Item Env:GH_READ_TOKEN
+            & "$h\tools\endogenous_local_participant_launch\native_diagnostic_session.ps1" -FrozenZip $frozen -ExpectedZipSha $frozenSha -ExpectedBundleManifestSha $manifest -ExpectedBlockSha $block -Activation $activation -ExpectedActivationSha $actSha -Entrant $label -OutputRoot $out
+          } catch {
+            if (-not (Test-Path "$out\safe")) {New-Item -ItemType Directory -Force "$out\safe" | Out-Null}
+            @{version="endogenous-local-A-technical-reproduction-native-outer-red-v2";technical_reproduction_only=$true;new_independent_sample=$false;original_A_safe_status_sha256="305fe89ecab1bbb730f1792cc14a7f912da6845495832a4233fe41dd47528376";label=$label;failure_class=$_.Exception.GetType().Name;ranking_eligible=$false;score_eligible=$false;no_reroll=$true} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$out\safe\safe-outer-local-failure.json"
+            throw
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: endogenous-local-A-technical-reproduction-safe-only
+          path: |
+            ${{ runner.temp }}/endogenous-local-A-diagnostic-session-A/safe/safe-local-slot-status.json
+            ${{ runner.temp }}/endogenous-local-A-diagnostic-session-A/safe/safe-independent-local-result.json
+            ${{ runner.temp }}/endogenous-local-A-diagnostic-session-A/safe/safe-independent-selector-parity.json
+            ${{ runner.temp }}/endogenous-local-A-diagnostic-session-A/safe/safe-native-session-failure.json
+            ${{ runner.temp }}/endogenous-local-A-diagnostic-session-A/safe/safe-outer-local-failure.json
+            ${{ runner.temp }}/endogenous-local-A-diagnostic-session-A/safe-preimport.json
+          if-no-files-found: warn
+          retention-days: 90
+
+# One A only. No matrix, second wave, original cohort replacement or rerun.
+# Safe artifacts only, no actual raw DB, credentials or protected traces.
