@@ -106,6 +106,13 @@ def receipt(i: int, price: int, qty: int, carry: int, *, side: str = "buy") -> d
             "remainder_before": carry, "remainder_after": remainder, "passive": False}
 
 
+def wire_receipt(row: dict) -> dict:
+    # Match the actual _project_cuts public projection: remove only the
+    # engine namespace, not a user-supplied prefix. Keep durable fixture intact.
+    assert row["order_id"].startswith("entrant:")
+    return {**row, "order_id": row["order_id"][len("entrant:"):]}
+
+
 def receipt_fixture(rows: list[dict], *, open_buy: bool = False) -> dict:
     cash, qty = INITIAL, 0
     for r in rows:
@@ -282,7 +289,7 @@ class LocalParticipantContractTests(unittest.TestCase):
     def test_new_sdk_cross_checks_full_receipt_category_before_ack(self) -> None:
         p = fixture_local()
         f = receipt_fixture([receipt(1,100,1,0)])
-        rows = f["verified_receipts"]
+        rows = [wire_receipt(r) for r in f["verified_receipts"]]
         pages = [{"fills": rows, "has_more": False, "next_sequence": 501, "next_trade_index": 0}]
         state = f["terminal_fee_state"]
         state["pages_sha256"] = object_digest(pages)
@@ -303,17 +310,19 @@ class LocalParticipantContractTests(unittest.TestCase):
             "counterfactual_exit_fee_minor": 0, "residual_unsold_by_instrument": {"F01": 1},
         }
         sdk_type = load_sdk_bytes(BASE_SDK.read_bytes())
-        for poison in (False, True):
+        for poison in ("none", "category", "wire-digest"):
             sdk = sdk_type("http://127.0.0.1:1", "synthetic-token-not-used",
                            p.base.transport_commitment, p.frozen.admission_commitment,
                            p.frozen.public_contract_core_sha256)
             sdk.plan, sdk.binding, sdk.rate = PLAN, BINDING.record(), 5
             try:
                 terminal = copy.deepcopy(w)
-                if poison:
+                if poison == "category":
                     terminal["execution_outcome"]["category"] = "own-fills-positive-fee"
+                elif poison == "wire-digest":
+                    terminal["execution_outcome"]["independent_own_receipts_sha256"] = object_digest(rows)
                 sdk._terminal_financials(terminal, state)
-                if poison:
+                if poison != "none":
                     with self.assertRaises(ValueError):
                         sdk._pages(state, pages)
                 else:
@@ -326,9 +335,10 @@ class LocalParticipantContractTests(unittest.TestCase):
         a = receipt(1,2001,1,0)
         b = receipt(2,1999,1,a["remainder_after"],side="sell")
         b["sequence"], b["executed_at"] = 30, 125
+        b["order_id"] = "entrant:entrant:O2"  # valid user ID itself has prefix
         f = receipt_fixture([a,b])
         state = f["terminal_fee_state"]
-        final_pages = [{"fills": [b], "has_more": False, "next_sequence": 501,
+        final_pages = [{"fills": [wire_receipt(b)], "has_more": False, "next_sequence": 501,
                         "next_trade_index": 0}]
         state.update(request_cursor=[21,0], pages_sha256=object_digest(final_pages))
         state["fee_state_sha256"] = object_digest(
@@ -342,17 +352,18 @@ class LocalParticipantContractTests(unittest.TestCase):
                        p.base.transport_commitment, p.frozen.admission_commitment,
                        p.frozen.public_contract_core_sha256)
         sdk.plan, sdk.binding, sdk.rate = PLAN, BINDING.record(), 5
-        first_pages = [{"fills": [a], "has_more": False, "next_sequence": 21,
+        first_pages = [{"fills": [wire_receipt(a)], "has_more": False, "next_sequence": 21,
                         "next_trade_index": 0}]
         first = {"source_cut_sha256": [H], "pages_sha256": object_digest(first_pages),
                  "committed_head": 20, "next_cursor": [21,0], "current_tick": 125,
                  "market_revision": 9, "own_cumulative_paid_fee_minor": a["paid_fee_minor"],
                  "own_fee_remainder": a["remainder_after"]}
         try:
-            assert sdk._pages(first, first_pages) == [a]
+            assert sdk._pages(first, first_pages) == [wire_receipt(a)]
             sdk._advance(first)
             sdk._local_terminal = w
-            assert sdk._pages(state, final_pages) == [b]
+            assert sdk._pages(state, final_pages) == [wire_receipt(b)]
+            assert b["order_id"] == "entrant:entrant:O2"
             # Distinct rows, nonzero paid fee, zero terminal holdings; exact
             # digest is checked in _pages against the server's actual outcome.
             assert sdk._receipt_count == 2 and sdk._paid == 2 and sdk._positions["F01"] == 0

@@ -279,7 +279,12 @@ def load_sdk_bytes(raw: bytes) -> Any:
                       and r["remainder_before"] == self._carry,
                       "duplicate own receipt or carry continuity mismatch")
                 self._receipt_ids.add(r["trade_id"])
-                for_data = json.dumps(r, sort_keys=True, separators=(",", ":"),
+                # Public pages strip exactly one entrant: scope prefix; the
+                # terminal independent receipt digest binds durable engine rows.
+                # Restore only that scope for hashing, even for a user ID that
+                # itself begins with entrant:. Keep wire receipts unchanged.
+                durable_row = {**r, "order_id": "entrant:" + r["order_id"]}
+                for_data = json.dumps(durable_row, sort_keys=True, separators=(",", ":"),
                                       ensure_ascii=True, allow_nan=False).encode()
                 if self._receipt_count:
                     self._receipt_sha.update(b",")
