@@ -18,8 +18,10 @@ from pathlib import Path
 from typing import Any, cast
 
 from marketworld.control.resources import sample_process, workspace_size
-from marketworld.evaluation.endogenous_local_fee_pages import iter_local_final_fee_pages
-from marketworld.evaluation.fee_settlement_trace_v2 import FeeReceiptV2, FeeSettlementTraceV2
+from marketworld.evaluation.endogenous_local_fee_pages import iter_local_fee_cuts_with_receipts
+from marketworld.evaluation.fee_settlement_trace_v2 import (
+    FeeReceiptV2, FeeSettlementCutV2, FeeSettlementTraceV2,
+)
 from marketworld.evaluation.intraday_bound_quote_risk_v2 import replay_fee_bound_quote_risk_v2
 from marketworld.evaluation.intraday_research_scoring import _match_action
 from marketworld.participants.bound_fee_live_projection import BoundFeeLiveProjection, BoundFeeWindowCutV2
@@ -319,9 +321,7 @@ def _verify_live_fee_pages(
         _require(trace.identity.verified_head_sequence == final.cut.head_sequence
                  and trace.identity.verified_head_sha256 == final.cut.head_sha256,
                  "sealed independent trace head differs from actual terminal")
-        terminal = None
-        for pages, cut in zip(page_groups, trace.iter_cuts(heads), strict=True):
-            terminal = cut
+        def verify_cut(pages: tuple[BoundFeeWindowCutV2, ...], cut: FeeSettlementCutV2) -> None:
             page = pages[0]
             own = next(a for a in cut.accounts if a.account_id == ENTRANT)
             _require(cut.sequence == page.head_sequence and cut.event_hash_sha256 == page.head_sha256
@@ -332,26 +332,33 @@ def _verify_live_fee_pages(
                      and own.fee_remainder == page.own_fee_remainder
                      and own.cumulative_paid_fee_minor == page.own_cumulative_paid_fee_minor,
                      "independent ordered paid settlement differs from actual live fee cut")
+
+        terminal = None
         independent: list[FeeReceiptV2] = []
         request_cursor = (1, 0)
         if local_stream:
-            # The new local participant requests exactly the entire immutable
-            # terminal snapshot. Share one independent reducer across pages,
-            # but preserve the old inclusive cursor and exact receipt equality.
-            final_page_seen = False
-            for count, page in enumerate(iter_local_final_fee_pages(
-                trace, token, limit=256,
-                expected_snapshot_head_sha256=final.cut.head_sha256,
-            ), 1):
-                _require(not final_page_seen and count <= len(originals) // 256 + 2,
-                         "independent streamed own page count differs")
-                _require((page.next_sequence, page.next_trade_index) > request_cursor,
-                         "independent streamed own receipt cursor did not advance")
-                independent.extend(page.receipts)
-                request_cursor = (page.next_sequence, page.next_trade_index)
-                final_page_seen = not page.has_more
-            _require(final_page_seen, "independent streamed own receipt reconstruction incomplete")
+            # Reconstruct both ordered cuts and actual own receipts using ONE
+            # independent full scan of this already verified sealed snapshot.
+            # Exhaust the normal reducer (including its normalized row tail)
+            # and exact terminal check before relying on any returned result.
+            cut_index = 0
+            for cut, receipts in iter_local_fee_cuts_with_receipts(
+                trace, token, heads, expected_snapshot_head_sha256=final.cut.head_sha256,
+            ):
+                independent.extend(receipts)
+                if cut is not None:
+                    _require(cut_index < len(page_groups), "extra independent local paid cut")
+                    verify_cut(page_groups[cut_index], cut)
+                    terminal = cut
+                    cut_index += 1
+            _require(cut_index == len(page_groups), "independent local paid cut coverage incomplete")
+            # An exhausted exact terminal snapshot has no remaining receipt;
+            # the legacy final page's exclusive-next cursor is this same head.
+            request_cursor = (trace.head_sequence + 1, 0)
         else:
+            for pages, cut in zip(page_groups, trace.iter_cuts(heads), strict=True):
+                verify_cut(pages, cut)
+                terminal = cut
             for _ in range(len(originals) // 256 + 2):
                 page = trace.private_fee_receipts(
                     token, sequence=request_cursor[0], trade_index=request_cursor[1], limit=256,
