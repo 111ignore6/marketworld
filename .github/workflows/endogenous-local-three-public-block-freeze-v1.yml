@@ -1,0 +1,128 @@
+# INERT template outside .github/workflows. Root renders only after exact pre-seed
+# design publication and separate one-block, no-exchange Stage A approval.
+name: Endogenous three prospective public blocks native freeze v1
+on:
+  push:
+    branches: [evidence/endogenous-local-three-public-block-freeze-approved-v1]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: endogenous-three-prospective-blocks-freeze-v1
+  cancel-in-progress: false
+jobs:
+  freeze:
+    if: ${{ true }} # authorized one exact no-exchange Stage A
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - index: 1
+            approval_sha: 'b52fa3036039cec62d271f025cd44168aeff078679a3395a27d5fbf56169a9d2'
+          - index: 2
+            approval_sha: '5f4cd952d9d68c0ba8406baa30a62ae32e709fd3fbb325707edaa6d645691378'
+          - index: 3
+            approval_sha: 'e1ab156757c330755f750f214c526ec13a6a184981d49781ab76ce6592ea5dd3'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.10'
+          architecture: x64
+      - name: Exact published design, no-exchange approval and native runtime
+        shell: pwsh
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+          BLOCK_INDEX: ${{ matrix.index }}
+          APPROVAL_SHA: ${{ matrix.approval_sha }}
+        run: |
+          $ErrorActionPreference="Stop"
+          if ($env:GITHUB_RUN_ATTEMPT -ne "1") {throw "no rerun"}
+          $hc="75c7f5a4b52411822f79e60274152a212b743925";$ht="dd1535ec5c1de36491ae1f5813a71f9cb35074a5"
+          $dc="1be2784f612d7b67f304348c331303dda32b7493";$dt="d0ee5ad8fc4793ce90f9d33eae0d96940b0b7acb"
+          $ac="8d5acd1802171a732187afb29a9845ae514c52a6";$at="2829b6b99324dae29bdad0364047e394fc99afb9"
+          $vc="e5b003ca382d08dd2ac888b52a7cd677b7a98378";$vt="e20014151eb231eae12c3f03968aeb5da708a838"
+          $sc="2d1b98c4c33e10dd36eae12406fc0207dd77ea10";$st="45ca96ce07317fed2455ac56f73234b463af8368"
+          $bc="6f9b9641207cb543e5f12ef4c88cec7a3af5e9da";$bt="f8bca3ecff210aade9a81a52726048eb4242b9fd"
+          $pa="07f84ffc4ec5128a0ef19fe770f44ff7fb04a406"
+          $pb="ad4c424679f3861cd5c10eb58d073286c869a8c8"
+          $designSha="e6953b8f96cfadade867c5dc8818b817ea915192572cc018f01cdb15444f85d7"
+          $approvalSha=$env:APPROVAL_SHA
+          if ($env:BLOCK_INDEX -notin @("1","2","3")) {throw "unplanned block index"}
+          if ((git rev-parse "f3ddae874b4ea06559540643050c492f09c7e2c2^{tree}") -ne "42aab6ba009571c8ffc6686954cd843cc978ade8") {throw "pre-draw master tree differs"}
+          foreach ($pair in @(@($hc,$ht),@($dc,$dt),@($ac,$at),@($vc,$vt),@($sc,$st),@($bc,$bt))) {
+            if ((git rev-parse "$($pair[0])^{tree}") -ne $pair[1]) {throw "exact external source tree differs"}
+          }
+          function Archive([string]$commit,[string]$label,[string[]]$paths) {
+            $out="$env:RUNNER_TEMP\$label"
+            git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$out.zip" $commit @paths
+            if ($LASTEXITCODE -ne 0) {throw "exact git archive failed"}
+            Expand-Archive "$out.zip" $out
+            return $out
+          }
+          $greenCommit="09dcda036e90a4b7207a3a37bfa303b830ce7067";$greenTree="c1551ac5eda269e45601da20bdf7fa9004cf70e9"
+          if ((git rev-parse "$greenCommit^{tree}") -ne $greenTree) {throw "actual V5 independent A readback tree differs"}
+          $gp="docs/research/endogenous-local-A-final-confirmation-stage-b-safe-readback-v5"
+          $green=Archive $greenCommit "actual-independent-A-v5-green" @("$gp/safe-local-slot-status.json","$gp/safe-independent-local-result.json","$gp/safe-independent-selector-parity.json")
+          if ((Get-FileHash "$green\$gp\safe-local-slot-status.json" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "f3fd51140a78ce74c2b62a74fa98abd2a2fc2c856a99d7a23152dec758ac0e4f" -or (Get-FileHash "$green\$gp\safe-independent-local-result.json" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "1d94739cb3f1eefb5cbe74bb2f95f1377d395afadc1a98331231de63a34c96e1" -or (Get-FileHash "$green\$gp\safe-independent-selector-parity.json" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "52db2f8317576dbcd32ae8281b70025a8193dbe5b0cb5cee26e3b50c2fd15063") {throw "actual A independent raw safe readback differs"}
+          $hpath="tools/endogenous_local_participant_launch"
+          $hr=Archive $hc "local-harness" @("$hpath/local_launch.py","$hpath/participant_client.py","$hpath/policy-HOLD.py","$hpath/policy-RANDOM.py","$hpath/prior_preview_session.py.txt","$hpath/native_freeze.ps1","$hpath/native_session.ps1","$hpath/native_freeze_workflow_inert.yml.txt","$hpath/native_session_workflow_inert.yml.txt")
+          $runnerDir="$hr\$hpath"
+          $bp="tools/public_known_hold_pair_native/native_driver.py"
+          $base=Archive $bc "local-prior-helper" @($bp)
+          Copy-Item "$base\$bp" "$runnerDir\prior_native_driver.py"
+          $sp="tools/endogenous_local_participant"
+          $sdk=Archive $sc "local-sdk" @("$sp/endogenous_local_participant_sdk_v1.py","$sp/base_bound_admission_sdk.py.txt")
+          Copy-Item "$sdk\$sp\endogenous_local_participant_sdk_v1.py","$sdk\$sp\base_bound_admission_sdk.py.txt" $runnerDir
+          $apol="docs/research/entrant-independent-a-next-v1/policy.py"
+          $bpol="docs/research/entrant-b-quote-trend-v1/policy.py"
+          $apr=Archive $pa "local-policy-a" @($apol)
+          $bpr=Archive $pb "local-policy-b" @($bpol)
+          Copy-Item "$apr\$apol" "$runnerDir\policy-A.py"
+          Copy-Item "$bpr\$bpol" "$runnerDir\policy-B.py"
+          $sel="7901b515e5aab4f5799c410d7420844ee123eefb";$selt="fce21846bf19e253a3d5607210ba3a7edfe1f587"
+          if ((git rev-parse "$sel^{tree}") -ne $selt -or (git rev-parse "$pa^{commit}") -ne $pa -or (git rev-parse "$pb^{commit}") -ne $pb) {throw "exact selector/policy commit differs"}
+          $vp="tools/endogenous_local_external_verifier"
+          $v=Archive $vc "local-external-verifier" @("$vp/verify_endogenous_local_external_v1.py","$vp/endogenous_participant_actor_replay_v1.py","$vp/endogenous_actor_replay_v1.py","$vp/verify_bound_external_v3.py")
+          $verifierDir="$v\$vp"
+          $selectorPath="$vp/verify_local_selector_parity_v1.py"
+          $selector=Archive $sel "local-selector-verifier" @($selectorPath)
+          Copy-Item "$selector\$selectorPath" "$runnerDir\verify_local_selector_parity_v1.py"
+          $dp="docs/research/endogenous-local-fresh-public-cohort-v2/design.json"
+          $dr=Archive $dc "endogenous-design" @($dp)
+          $design="$dr\$dp"
+          $ap="docs/research/endogenous-local-three-public-block-extension-v1/block-$env:BLOCK_INDEX/freeze-approval.json"
+          $ar=Archive $ac "endogenous-stage-a-approval" @($ap)
+          $approval="$ar\$ap"
+          if ((Get-FileHash $design -Algorithm SHA256).Hash.ToLowerInvariant() -ne $designSha -or (Get-FileHash $approval -Algorithm SHA256).Hash.ToLowerInvariant() -ne $approvalSha) {throw "exact design/approval raw bytes differ"}
+          $owner=Get-Content $approval -Raw | ConvertFrom-Json -AsHashtable
+          if ($owner.design_commit -ne $dc -or $owner.source_commit -ne $sc -or $owner.source_tree -ne $st) {throw "approval not bound to published design commit"}
+          $prior="$env:RUNNER_TEMP\exact-prior-runtime.zip"
+          $headers=@{Authorization="Bearer $env:GH_READ_TOKEN";Accept="application/vnd.github+json"}
+          Invoke-WebRequest -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/18076524963/zip" -OutFile $prior
+          Remove-Item Env:GH_READ_TOKEN
+          & "$runnerDir\native_freeze.ps1" -PriorRuntimeZip $prior -Design $design -ExpectedDesignSha $designSha -Approval $approval -ExpectedApprovalSha $approvalSha -RunnerDir $runnerDir -VerifierDir $verifierDir -OutputRoot "$env:RUNNER_TEMP\endogenous-local-freeze"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: success()
+        with:
+          name: endogenous-prospective-block-${{ matrix.index }}-frozen-no-market
+          path: ${{ runner.temp }}/endogenous-local-freeze/bundle/
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: failure()
+        with:
+          name: endogenous-prospective-block-${{ matrix.index }}-freeze-red-safe-only
+          path: |
+            ${{ runner.temp }}/endogenous-local-freeze/bundle/safe-dependency-closure.json
+            ${{ runner.temp }}/endogenous-local-freeze/bundle/expected-artifacts.json
+            ${{ runner.temp }}/endogenous-local-freeze/bundle/safe-preimport.json
+            ${{ runner.temp }}/endogenous-local-freeze/bundle/frozen-local/safe-freeze-summary.json
+          if-no-files-found: warn
+# No actual exchange, DB, raw nominal ledger, Stage B dispatch or implicit approval.
