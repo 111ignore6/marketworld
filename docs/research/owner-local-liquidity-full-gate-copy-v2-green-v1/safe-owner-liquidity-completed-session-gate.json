@@ -1,0 +1,395 @@
+{
+  "activation_sha256": "b92350cce3702ba3f4878799c7c3688b46dea3e83a9805a43992783536b13170",
+  "actual_decisions": 180,
+  "actual_financial_outcomes": {
+    "actual_cash_only_pnl_minor": -10,
+    "actual_last_trade_mark_equity_minor": 99999990,
+    "actual_paid_fee_minor": 30,
+    "actual_paid_turnover_minor": 60140,
+    "actual_settled_cash_minor": 99999990,
+    "fully_flat": true,
+    "holdings_flat": true,
+    "hypothetical_exit_equity_minor": 99999990,
+    "orders_flat": true,
+    "terminal_fully_immediately_executable": true,
+    "terminal_quote_supported": true
+  },
+  "actual_independent_own_cuts": 181,
+  "actual_independent_paid_aggregate": {
+    "all_accounts_system_paid_fee_total_minor": 7085388,
+    "entrant_fee_remainder_numerator": 700,
+    "entrant_paid_fee_minor": 30,
+    "fee_denominator": 10000
+  },
+  "actual_liquidity_market_points": 721,
+  "actual_market_windows": 720,
+  "actual_risk_paid_cuts": 721,
+  "actual_symbol_cells": 14420,
+  "actual_terminal_ack": true,
+  "addon_evaluator_source_sha256": "b540f6f3202fbd571436c224fbc02732c51e1c02d49b853cc7e6d3520336dcd7",
+  "addon_source_commit": "7cc9696c8ca8c1d9010ce7c9f62b4ea229def1d8",
+  "addon_source_tree": "78b17005cbcd08d026987350954a4b47d1b45261",
+  "aggregate_sha256": "ff0f6ce2de064453a0099e171f94d80ba432088037d61a65a283d919a8788292",
+  "completed_primary_bytes_unchanged": true,
+  "diagnostic_bridge_exception_class": null,
+  "diagnostic_exit_code": 0,
+  "diagnostic_phase_flags": {
+    "evaluation_copy_remaining": false,
+    "final_aggregate_present": true,
+    "pending_aggregate_present": false,
+    "verified_descriptor_present": true
+  },
+  "diagnostic_policy_sha256": "9ab949248e200d1ed54f7a1b8999ac00711e159ff0da3bde5daf08390d63edb7",
+  "diagnostic_precommit_sha256": "4472281bca320b1b98b1be1cb86dda37e7eabf57871dfdad6e0b8c929ed4dc7f",
+  "diagnostic_sampled_resource_report": {
+    "actual_process_exit_code": 0,
+    "failure": null,
+    "label": "liquidity",
+    "peak_db_bytes": 17448960,
+    "peak_sampled_tree_rss_bytes": 215212032,
+    "peak_workspace_bytes": 49330252,
+    "resource_samples": 122,
+    "scope": "sampled trusted same-owner process tree; not hostile sandbox",
+    "wall_seconds": 61.406742099999974
+  },
+  "diagnostic_sibling_bytes": 12706,
+  "diagnostic_status": "verified-separate-actual-completed-session",
+  "diagnostic_wall_seconds": 63.83064480000007,
+  "extracted_bytes": 122920665,
+  "fresh_extraction": true,
+  "host_sampled_resource_report": {
+    "actual_process_exit_code": 0,
+    "failure": null,
+    "label": "host",
+    "peak_db_bytes": 65052672,
+    "peak_sampled_tree_rss_bytes": 340692992,
+    "peak_workspace_bytes": 150307738,
+    "resource_samples": 411,
+    "scope": "sampled trusted same-owner process tree; not hostile sandbox",
+    "wall_seconds": 207.09445870000002
+  },
+  "independent_actual_settlement_verified": true,
+  "independent_result_sha256": "ffd33a4e569238a27b85f1018f45fccaf0e0922bfd0cf90e212edcb5c77aa124",
+  "native_v2_copy_preflight": {
+    "actual_market_trade_count": 0,
+    "actual_market_windows": 0,
+    "copy_acl_shape": {
+      "owner_is_current": false,
+      "protected": false,
+      "rules": [
+        {
+          "access": "Allow",
+          "inheritance": 0,
+          "inherited": true,
+          "propagation": 0,
+          "rights": 2032127,
+          "role": "owner"
+        },
+        {
+          "access": "Allow",
+          "inheritance": 0,
+          "inherited": true,
+          "propagation": 0,
+          "rights": 2032127,
+          "role": "system"
+        }
+      ]
+    },
+    "copy_bytes_match": true,
+    "copy_distinct_identity": true,
+    "copy_exact_bytes_and_independent_head_state_equal": true,
+    "current_tick": 0,
+    "db_bytes": 69632,
+    "db_sha256": "8aeab3d29873267616778851d69681264be0b9d42a6db8e9bbca2ff3ee266ccf",
+    "direct_acl_shape": {
+      "owner_is_current": false,
+      "protected": false,
+      "rules": [
+        {
+          "access": "Allow",
+          "inheritance": 0,
+          "inherited": true,
+          "propagation": 0,
+          "rights": 2032127,
+          "role": "owner"
+        },
+        {
+          "access": "Allow",
+          "inheritance": 0,
+          "inherited": true,
+          "propagation": 0,
+          "rights": 2032127,
+          "role": "system"
+        }
+      ]
+    },
+    "direct_inherited_checker_passes": true,
+    "exact_original_runtime": true,
+    "exact_v2_copy_cleanup": true,
+    "exact_v2_copy_guard": true,
+    "exact_v2_copy_recovery_equal": true,
+    "exclusive_sibling_copy_inherited_checker_passes": true,
+    "hardlink_acl_shape": {
+      "owner_is_current": false,
+      "protected": true,
+      "rules": [
+        {
+          "access": "Allow",
+          "inheritance": 0,
+          "inherited": false,
+          "propagation": 0,
+          "rights": 2032127,
+          "role": "administrators"
+        },
+        {
+          "access": "Allow",
+          "inheritance": 0,
+          "inherited": false,
+          "propagation": 0,
+          "rights": 2032127,
+          "role": "other"
+        },
+        {
+          "access": "Allow",
+          "inheritance": 0,
+          "inherited": false,
+          "propagation": 0,
+          "rights": 2032127,
+          "role": "system"
+        }
+      ]
+    },
+    "hardlink_after_cleanup_acl_shape": {
+      "owner_is_current": false,
+      "protected": true,
+      "rules": [
+        {
+          "access": "Allow",
+          "inheritance": 0,
+          "inherited": false,
+          "propagation": 0,
+          "rights": 2032127,
+          "role": "administrators"
+        },
+        {
+          "access": "Allow",
+          "inheritance": 0,
+          "inherited": false,
+          "propagation": 0,
+          "rights": 2032127,
+          "role": "other"
+        },
+        {
+          "access": "Allow",
+          "inheritance": 0,
+          "inherited": false,
+          "propagation": 0,
+          "rights": 2032127,
+          "role": "system"
+        }
+      ]
+    },
+    "hardlink_destination_acl_shape": {
+      "owner_is_current": false,
+      "protected": true,
+      "rules": [
+        {
+          "access": "Allow",
+          "inheritance": 0,
+          "inherited": false,
+          "propagation": 0,
+          "rights": 2032127,
+          "role": "administrators"
+        },
+        {
+          "access": "Allow",
+          "inheritance": 0,
+          "inherited": false,
+          "propagation": 0,
+          "rights": 2032127,
+          "role": "other"
+        },
+        {
+          "access": "Allow",
+          "inheritance": 0,
+          "inherited": false,
+          "propagation": 0,
+          "rights": 2032127,
+          "role": "system"
+        }
+      ]
+    },
+    "hardlink_inherited_checker_passes": false,
+    "hardlink_samefile": true,
+    "hardlink_source_after_acl_shape": {
+      "owner_is_current": false,
+      "protected": false,
+      "rules": [
+        {
+          "access": "Allow",
+          "inheritance": 0,
+          "inherited": true,
+          "propagation": 0,
+          "rights": 2032127,
+          "role": "administrators"
+        },
+        {
+          "access": "Allow",
+          "inheritance": 0,
+          "inherited": true,
+          "propagation": 0,
+          "rights": 2032127,
+          "role": "other"
+        },
+        {
+          "access": "Allow",
+          "inheritance": 0,
+          "inherited": true,
+          "propagation": 0,
+          "rights": 2032127,
+          "role": "system"
+        }
+      ]
+    },
+    "hardlink_source_before_acl_shape": {
+      "owner_is_current": false,
+      "protected": false,
+      "rules": [
+        {
+          "access": "Allow",
+          "inheritance": 0,
+          "inherited": true,
+          "propagation": 0,
+          "rights": 2032127,
+          "role": "administrators"
+        },
+        {
+          "access": "Allow",
+          "inheritance": 0,
+          "inherited": true,
+          "propagation": 0,
+          "rights": 2032127,
+          "role": "other"
+        },
+        {
+          "access": "Allow",
+          "inheritance": 0,
+          "inherited": true,
+          "propagation": 0,
+          "rights": 2032127,
+          "role": "system"
+        }
+      ]
+    },
+    "hardlink_source_destination_same_normalized_acl_after": false,
+    "native_original_v14_db_inherited_checker_passes": false,
+    "native_staging_hardlink_samefile": true,
+    "original_db_unchanged": true,
+    "original_v14_acl_shape": {
+      "owner_is_current": false,
+      "protected": true,
+      "rules": [
+        {
+          "access": "Allow",
+          "inheritance": 0,
+          "inherited": false,
+          "propagation": 0,
+          "rights": 2032127,
+          "role": "administrators"
+        },
+        {
+          "access": "Allow",
+          "inheritance": 0,
+          "inherited": false,
+          "propagation": 0,
+          "rights": 2032127,
+          "role": "other"
+        },
+        {
+          "access": "Allow",
+          "inheritance": 0,
+          "inherited": false,
+          "propagation": 0,
+          "rights": 2032127,
+          "role": "system"
+        }
+      ]
+    },
+    "owner_system_operator_protected": true,
+    "owner_system_root_protected": true,
+    "owner_system_sibling_protected": true,
+    "phase": "complete",
+    "ranking_eligible": false,
+    "recovered_head_sequence": 4,
+    "recovered_state_fingerprint": "adbab5c5c858a0d480abf3c3fb8a4e88f9c9046b77f50419b28e05329b398259",
+    "scope": "short no-market genesis-only original V14 publication; no prior full protected database",
+    "score_eligible": false,
+    "source_bytes_match": true,
+    "status": "observed-no-market-genesis-and-copy",
+    "v14_matches_mimic_acl_shape": true,
+    "v2_copy_report": {
+      "copy_buffer_limit_bytes": 1048576,
+      "copy_bytes": 69632,
+      "copy_distinct_identity": true,
+      "copy_elapsed_seconds": 0.12660020000001282,
+      "copy_rss_samples": 3,
+      "copy_sampled_process_rss_bytes": 61345792,
+      "copy_sha256": "8aeab3d29873267616778851d69681264be0b9d42a6db8e9bbca2ff3ee266ccf",
+      "disk_reserve_bytes": 67108864,
+      "original_retained_workspace_bytes": 69690,
+      "source_acl_profile": "exact-python0700-owner-rights-system-administrators-v1",
+      "strict_inherited_target_acl": true,
+      "transient_copy_disk_bytes": 69632
+    },
+    "version": "marketworld-original-native-v14-publication-acl-probe-v1"
+  },
+  "native_v2_copy_preflight_exit": 0,
+  "no_system_python_on_path": true,
+  "original_bridge_parse_bound_bytes": 16777216,
+  "original_package_file_count": 3432,
+  "original_package_files_unchanged": true,
+  "original_protected_record_sizes": {
+    "private-bound-risk-evidence.json": 718342,
+    "private-full-local-participant-evidence.json": 10604
+  },
+  "original_protected_records_within_bridge_parse_bound": true,
+  "original_sealed_db_sha256": "9d3f36912e1423e2f4c8ff6c9b7f2cccf53b0c222176547f14f00cab261de13e",
+  "original_verified_head_sha256": "abb71ffc7d99fe0deac65f81e3219d81afea83fb80628f3b6e70bd26cba661c0",
+  "owner_retained_database_bytes": 17448960,
+  "owner_retained_workspace_bytes": 49330252,
+  "owner_seed": 123456789,
+  "package_bytes": 54059940,
+  "package_sha256": "b0ecb168d08edaf0d92ce68122079f96adb833841f92dd03e57ce93b6face01d",
+  "package_source_commit": "1ac5549381c1615c301374607cc49e8dae2a3384",
+  "phase": "actual-completed-session-diagnostic-verified",
+  "positive_paid_receipts": 2,
+  "precommit_sha256": "4d3ac70d49940308e437094247fe28593133180efaf86aa30d5224e2e4b3b1cb",
+  "prepare_no_market": true,
+  "prepared_primary_unchanged": true,
+  "primary_status": "verified-owner-local-engineering",
+  "primary_wall_seconds": 346.71606540000005,
+  "prior_full_green_run": 52556824441,
+  "prior_full_optional_red_run": 52565004034,
+  "prior_native_copy_probe_green_run": 52568126786,
+  "prior_short_addon_green_run": 52561710967,
+  "ranking_eligible": false,
+  "scope": "one same known engineering sample with prospective optional diagnostic; no fresh scientific sample or selector ranking",
+  "score_eligible": false,
+  "selector_verified": false,
+  "status": "verified-owner-full-and-optional-liquidity-unranked",
+  "status_sha256": "f731593b2eb85bcefb9e9e0f052171f9b5d9916993825e7b946c9b6d9b6957b4",
+  "total_post_prepare_wall_seconds": 410.59460820000004,
+  "verified_own_receipts": 2,
+  "verifier_sampled_resource_report": {
+    "actual_process_exit_code": 0,
+    "failure": null,
+    "label": "verifier",
+    "peak_db_bytes": 17448960,
+    "peak_sampled_tree_rss_bytes": 358367232,
+    "peak_workspace_bytes": 49159560,
+    "resource_samples": 267,
+    "scope": "sampled trusted same-owner process tree; not hostile sandbox",
+    "wall_seconds": 134.45485380000002
+  },
+  "version": "marketworld-owner-portable-full-liquidity-gate-v2"
+}
