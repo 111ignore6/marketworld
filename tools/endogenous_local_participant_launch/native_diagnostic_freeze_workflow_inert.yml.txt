@@ -3,12 +3,12 @@
 name: Endogenous local A-only technical reproduction freeze
 on:
   push:
-    branches: [evidence/endogenous-local-A-technical-reproduction-freeze-approved-v2]
+    branches: [evidence/endogenous-local-A-technical-reproduction-freeze-approved-v3]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: endogenous-local-A-technical-reproduction-freeze-v2
+  group: endogenous-local-A-technical-reproduction-freeze-v3
   cancel-in-progress: false
 jobs:
   freeze:
@@ -83,6 +83,12 @@ jobs:
           $rp="docs/research/endogenous-local-A-technical-reproduction-stage-b-safe-readback-v1/safe-local-slot-status.json"
           $red=Archive $rc "prior-diagnostic-A-red" @($rp)
           if ((Get-FileHash "$red\$rp" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "16cc58bb3c4aeae94a7123150f64dbe4fec4caf30bfc35936012240ccf20d487") {throw "prior diagnostic RED bytes differ"}
+          $r3c="1c76e3ca0590523ac8e3dc602faf99d95e7de34c";$r3t="19b15ec843e50850f4d8296e8116c24e0fdb6195"
+          if ((git rev-parse "$r3c^{tree}") -ne $r3t) {throw "prior digest confirmation RED tree differs"}
+          $r3p="docs/research/endogenous-local-A-digest-confirmation-stage-b-safe-readback-v2/safe-local-slot-status.json"
+          $red3=Archive $r3c "prior-digest-confirmation-A-red" @($r3p)
+          if ((Get-FileHash "$red3\$r3p" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "5a0e4831f2ee1f9808ffe302de9b56a0e2f9f3fbfb58dad829f086e31387bcf9") {throw "prior digest confirmation RED bytes differ"}
+
 
           $dp="__PUBLISHED_PRESEED_DESIGN_PATH__"
           $dr=Archive $dc "endogenous-design" @($dp)
