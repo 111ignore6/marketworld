@@ -1,0 +1,56 @@
+name: Tiny native original V14 publication ACL regression
+on:
+  push:
+    branches: [evidence/owner-v14-publication-acl-probe-approved-v2]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  acl:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Original native genesis-only ACL and exact sibling copy
+        shell: pwsh
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference="Stop"
+          if ($env:GITHUB_RUN_ATTEMPT -ne "1") {throw "no automatic native repeat"}
+          $parent="4cb21d11227b66f749649a24e7aa187ddc9fdfb2"
+          if ((git rev-parse "HEAD^") -ne $parent -or (git rev-parse "$parent^{tree}") -ne "4c32653607b4c2e814f1724e685c963127b8005a") {throw "exact ACL source differs"}
+          $outer=Join-Path $env:RUNNER_TEMP "exact-owner-package-outer.zip"
+          $headers=@{Authorization="Bearer $env:GH_READ_TOKEN";Accept="application/vnd.github+json"}
+          Invoke-WebRequest -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/18156914830/zip" -OutFile $outer
+          Remove-Item Env:GH_READ_TOKEN
+          if ((Get-FileHash $outer -Algorithm SHA256).Hash.ToLowerInvariant() -ne "d0caab405b8a912f414be110c9f8b0df2b405bd0ac896830931b30b8d83b1728") {throw "exact outer differs"}
+          $pkg=Join-Path $env:RUNNER_TEMP "exact owner package"
+          Expand-Archive $outer $pkg
+          $zip=Join-Path $pkg "MarketWorld-endogenous-owner-win-x64.zip"
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne "b0ecb168d08edaf0d92ce68122079f96adb833841f92dd03e57ce93b6face01d") {throw "exact original package differs"}
+          $app=Join-Path $env:RUNNER_TEMP "native ACL product"
+          Expand-Archive $zip $app
+          $test=Join-Path $env:RUNNER_TEMP "native-acl-probe-source"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$test.zip" $parent tools/endogenous_product/native_v14_publication_acl_probe.py
+          if ($LASTEXITCODE -ne 0) {throw "exact ACL probe archive failed"}
+          Expand-Archive "$test.zip" $test
+          $out=Join-Path $env:RUNNER_TEMP "native-acl-proof"
+          New-Item -ItemType Directory -Path $out | Out-Null
+          $env:LOCALAPPDATA=Join-Path $out "ACL fixture local data"
+          New-Item -ItemType Directory -Path $env:LOCALAPPDATA | Out-Null
+          $env:MW_OWNER_PRODUCT_NATIVE_ACCEPTANCE="1"
+          $env:PATH="$env:SystemRoot\System32;$env:SystemRoot"
+          & "$app\endogenous-runtime\python.exe" -I -B -X utf8 "$test\tools\endogenous_product\native_v14_publication_acl_probe.py" "$app\endogenous\operator_local_product.py" "$env:LOCALAPPDATA\primary-fixture" "$env:LOCALAPPDATA\protected-copy-fixture" "$out\safe-native-v14-acl-publication.json"
+          if ($LASTEXITCODE -ne 0) {throw "tiny ACL probe failed"}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: original-native-v14-publication-acl-safe-proof
+          path: ${{ runner.temp }}/native-acl-proof/safe-native-v14-acl-publication.json
+          if-no-files-found: warn
+          retention-days: 90
+# Synthetic genesis only; no previous protected database or sample accessed, no full owner run.
