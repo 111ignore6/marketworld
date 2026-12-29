@@ -14,6 +14,7 @@ from pathlib import Path
 import secrets
 import subprocess
 import sys
+import time
 import types
 
 HERE=Path(__file__).resolve().parent
@@ -36,6 +37,7 @@ FILE_KEYS={"private-core.json":"core_sha256","source-lock.json":"source_lock_sha
     "local-admission-envelope.json":"admission_commitment","private-agent-manifest.json":"policy_sha256"}
 SEAL_VERSION="marketworld-owner-local-activation-seal-v1"
 STATUS_VERSION="marketworld-owner-local-participant-status-v1"
+STOP_VERSION="marketworld-owner-local-stop-request-v1"
 
 def need(ok,label):
     if not ok: raise ValueError(label)
@@ -186,6 +188,8 @@ def load(a,h):
     expected,artifacts=checked_package(h)
     acl=acl_helper(h);sid=check_root(acl,root)
     # Check all admitted exact bytes before launching external processes.
+    for path in (root/"private-precommit.json",root/"private-activation-seal.json"):
+        need(acl.inherited_file_acl_ok(acl.read_acl(path,sid,file=True),sid),"activation file ACL differs")
     pre=h.read(root/"private-precommit.json",a.precommit_sha256)
     seal=h.read(root/"private-activation-seal.json",a.activation_sha256)
     need(seal["version"]==SEAL_VERSION and seal["precommit_sha256"]==a.precommit_sha256
@@ -284,6 +288,106 @@ def host(a,h):
             "handoff_removed_after_listener":not handoff.exists(),"selector_trace_sha256":None,
             "exception_type":error,"ranking_eligible":False})
 
+def gate_record(a,decision):
+    return {"version":STOP_VERSION,"precommit_sha256":a.precommit_sha256,
+        "activation_sha256":a.activation_sha256,"decision":decision}
+
+def gate_decision(a,h,root,acl,sid):
+    path=root/"private-stop-or-complete.json"
+    acl.no_reparse(path)
+    if not path.exists():return None
+    state,raw=h._protected_record(path,acl,sid,lambda r:r)
+    need(state=="validated-shape" and raw in (gate_record(a,"stop"),gate_record(a,"complete")),
+        "owner stop/completion gate identity differs")
+    return raw["decision"]
+
+def claim_gate(a,h,root,acl,sid,decision):
+    """Native Windows rename does not replace an existing destination.
+    Publish complete canonical bytes atomically; exactly one stop/complete wins.
+    """
+    h.native()
+    existing=gate_decision(a,h,root,acl,sid)
+    if existing is not None:return existing
+    path=root/"private-stop-or-complete.json"
+    temp=root/("private-owner-gate-"+secrets.token_hex(16)+".tmp")
+    acl.no_reparse(path);acl.no_reparse(temp)
+    try:
+        h.record(temp,gate_record(a,decision))
+        need(acl.inherited_file_acl_ok(acl.read_acl(temp,sid,file=True),sid),"owner gate ACL differs")
+        try:os.rename(temp,path)
+        except FileExistsError:pass
+    finally:
+        if temp.exists():temp.unlink()
+    result=gate_decision(a,h,root,acl,sid)
+    need(result is not None,"owner stop/completion gate missing")
+    return result
+
+def request_stop(a,h):
+    h.native()
+    root=a.session;acl=acl_helper(h);sid=check_root(acl,root)
+    for path in (root/"private-attempt.json",root/"private-precommit.json",root/"private-activation-seal.json"):
+        need(acl.inherited_file_acl_ok(acl.read_acl(path,sid,file=True),sid),"owner stop identity ACL differs")
+    h.check(root/"private-precommit.json",a.precommit_sha256)
+    h.check(root/"private-activation-seal.json",a.activation_sha256)
+    need(h.read(root/"private-attempt.json",h.file_sha(root/"private-attempt.json"))=={
+        "precommit_sha256":a.precommit_sha256,"activation_sha256":a.activation_sha256,"ranking_eligible":False},
+        "owner stop attempt identity differs")
+    status_path=root/"safe-local-product-status.json"
+    _,status=h._protected_record(status_path,acl,sid,lambda raw:raw)
+    need(status is not None and status.get("precommit_sha256")==a.precommit_sha256
+         and status.get("activation_sha256")==a.activation_sha256,"no admitted owner attempt")
+    existing=gate_decision(a,h,root,acl,sid)
+    if existing=="stop":
+        result="owner-stop-requested" if status["status"] in ("owner-session-running","owner-session-independent-replay-running") else "owner-stop-already-ended"
+    elif existing=="complete" or status["status"] not in ("owner-session-running","owner-session-independent-replay-running"):
+        result="owner-stop-too-late"
+    else:
+        result="owner-stop-requested" if claim_gate(a,h,root,acl,sid,"stop")=="stop" else "owner-stop-too-late"
+    print(json.dumps({"status":result,"session_completed":status["status"]=="owner-session-independently-replayed-unranked",
+        "ranking_eligible":False}),flush=True)
+
+def stop_checker(a,h,root,acl,sid):
+    return lambda:gate_decision(a,h,root,acl,sid)=="stop"
+
+def owner_child(h,life,cmd,root,logs,label,timeout,stop_requested):
+    """Same native suspended Job/RSS/workspace/wall supervision; owner stop is an additional failure boundary."""
+    started=time.perf_counter();peak_rss=peak_work=peak_db=samples=0;failure=None;exit_code=None
+    logs.mkdir(exist_ok=True)
+    with (logs/f"{label}.stdout").open("xb") as out,(logs/f"{label}.stderr").open("xb") as err:
+        env=h._clean_env()
+        if label=="host":env["MW_LOCAL_NATIVE_HOST_CHILD"]="1"
+        proc=subprocess.Popen(cmd,cwd=root,env=env,stdin=subprocess.DEVNULL,stdout=out,stderr=err,
+                               creationflags=life.CREATE_SUSPENDED,close_fds=True)
+        close=None
+        try:
+            close=life.bind_windows_job(proc.pid)
+            while proc.poll() is None:
+                if stop_requested():failure="owner-stop-requested";break
+                z=life.sample_tree(proc.pid)
+                if z is not None:samples+=1;peak_rss=max(peak_rss,z.rss_bytes)
+                peak_work=max(peak_work,life.workspace_size(root))
+                db=root/"operator"/"full.sqlite3"
+                if db.is_file():peak_db=max(peak_db,db.stat().st_size)
+                if max(peak_rss,peak_work,peak_db)>h.GIB:failure="resource-limit-observed";break
+                if time.perf_counter()-started>timeout:failure="wall-time-limit";break
+                time.sleep(.5)
+            if not failure and stop_requested():failure="owner-stop-requested"
+            if failure and proc.poll() is None:life.terminate_tree(proc.pid)
+            exit_code=proc.wait(timeout=30)
+        except BaseException:
+            failure=failure or "native-supervision-failed"
+            if proc.poll() is None:life.terminate_tree(proc.pid)
+            exit_code=proc.wait(timeout=30)
+        finally:
+            if close is not None:close()
+    peak_work=max(peak_work,life.workspace_size(root));db=root/"operator"/"full.sqlite3"
+    if db.is_file():peak_db=max(peak_db,db.stat().st_size)
+    if not samples or max(peak_rss,peak_work,peak_db)>h.GIB:failure=failure or "resource-evidence-missing-or-limit"
+    return {"label":label,"actual_process_exit_code":exit_code,"failure":failure,"resource_samples":samples,
+            "peak_sampled_tree_rss_bytes":peak_rss,"peak_workspace_bytes":peak_work,"peak_db_bytes":peak_db,
+            "wall_seconds":time.perf_counter()-started,"scope":"sampled trusted same-owner process tree; not hostile sandbox"}
+
+
 def run(a,h):
     root,acl,sid,pre,files,expected,artifacts=load(a,h)
     life=h._helper(HERE/"prior_native_driver.py",h.LIFECYCLE_HELPER_SHA,"_mw_owner_lifecycle")
@@ -293,6 +397,7 @@ def run(a,h):
     # Exclusive attempt creation; no silent resume, retry or overwritten RED.
     h.record(root/"private-attempt.json",{"precommit_sha256":a.precommit_sha256,
         "activation_sha256":a.activation_sha256,"ranking_eligible":False})
+    stop_requested=stop_checker(a,h,root,acl,sid)
     logs=root/"private-supervisor-logs"
     safe=root/"safe-local-product-status.json"
     status={"version":STATUS_VERSION,"status":"owner-session-running","precommit_sha256":a.precommit_sha256,
@@ -300,14 +405,14 @@ def run(a,h):
         "ranking_eligible":False,"score_eligible":False,"blind_seed":False,"selector_verified":False,
         "independent_policy_selection":"not-verified-arbitrary-owner-agent","actual_terminal_ack":False,
         "independent_actual_settlement_verified":False,"credential_cleanup_verified":False,
-        "actual_host_process":None,"actual_verifier_process":None}
+        "actual_host_process":None,"actual_verifier_process":None,"owner_stop_requested":False}
     def publish(label):
         status["status"]=label;h.replace_status(safe,status)
     publish("owner-session-running")
     try:
         try:
-            result=h._child(life,[sys.executable,"-I","-B","-X","utf8",str(HERE/"operator_local_product.py"),
-                "host",*child_args(a)],root,logs,"host",h.HOST_TIMEOUT)
+            result=owner_child(h,life,[sys.executable,"-I","-B","-X","utf8",str(HERE/"operator_local_product.py"),
+                "host",*child_args(a)],root,logs,"host",h.HOST_TIMEOUT,stop_requested)
             status["actual_host_process"]=result
         finally:
             for stale in (root/"private-session.json",root/"private-session.json.tmp"):
@@ -349,13 +454,16 @@ def run(a,h):
             "--host-wheel",str(artifacts.host_wheel),"--wheelhouse",str(artifacts.wheelhouse),
             "--runtime-hash-lock",str(artifacts.runtime_hash_lock),"--output",str(out)]
         publish("owner-session-independent-replay-running")
-        vr=h._child(life,argv,root,logs,"verifier",h.VERIFIER_TIMEOUT)
+        need(not stop_requested(),"owner-stop-requested")
+        vr=owner_child(h,life,argv,root,logs,"verifier",h.VERIFIER_TIMEOUT,stop_requested)
         status["actual_verifier_process"]=vr
         need(vr["actual_process_exit_code"]==0 and vr["failure"] is None,"independent replay failed")
         need(h.inventory(root/"operator")==iv["files"] and h.file_sha(trace)==iv["client_trace_sha256"]
              and h.file_sha(binding)==iv["callback_binding_sha256"],"independent verifier modified retained actual inputs")
+        need(not stop_requested(),"owner-stop-requested")
         raw=out.read_bytes()
         independent=h.verify_safe_result(raw,pre,a.precommit_sha256,iv,h.file_sha(inv))
+        need(claim_gate(a,h,root,acl,sid,"complete")=="complete","owner-stop-requested")
         h.write(root/"safe-independent-local-result.json",raw)
         status["independent_result_sha256"]=h.sha(raw)
         status["actual_terminal_ack"]=independent["actual_terminal_ack"]
@@ -365,7 +473,9 @@ def run(a,h):
             "result":str(root/"safe-independent-local-result.json")},ensure_ascii=False),flush=True)
     except BaseException as exc:
         status["failure_class"]=type(exc).__name__
-        publish("owner-session-failed-retained")
+        try: status["owner_stop_requested"]=stop_requested()
+        except Exception: status["owner_stop_requested"]=False
+        publish("owner-session-stopped-retained" if status["owner_stop_requested"] else "owner-session-failed-retained")
         raise
 
 def main():
@@ -377,7 +487,7 @@ def main():
     p.add_argument("--session",type=Path)
     p.add_argument("--seed",type=int,required=True)
     p.add_argument("--policy-manifest",type=Path,required=True)
-    for mode in ("run","host"):
+    for mode in ("run","host","request-stop"):
         p=sub.add_parser(mode)
         p.add_argument("--session",type=Path,required=True)
         p.add_argument("--precommit-sha256",required=True)
@@ -394,7 +504,7 @@ def main():
             h.record(a.output,manifest)
             print(str(a.output),flush=True)
             return 0
-        {"prepare":prepare,"run":run,"host":host}[a.mode](a,h)
+        {"prepare":prepare,"run":run,"host":host,"request-stop":request_stop}[a.mode](a,h)
         return 0
     except BaseException as exc:
         # Retained private progress/logs for diagnostics; no arbitrary exception content.

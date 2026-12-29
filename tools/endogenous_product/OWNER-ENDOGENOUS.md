@@ -17,6 +17,12 @@ Preparation creates a fresh owner/SYSTEM-protected folder directly in LocalAppDa
 .\ProductEndogenousSession.cmd run --session "<session>" --precommit-sha256 "<precommit_sha256>" --activation-sha256 "<activation_sha256>"
 ```
 
+To stop an active session from a second PowerShell window, use the exact same three committed values:
+```powershell
+.\ProductEndogenousSession.cmd request-stop --session "<session>" --precommit-sha256 "<precommit_sha256>" --activation-sha256 "<activation_sha256>"
+```
+This requests an owner stop; wait for `safe-local-product-status.json` to report `owner-session-stopped-retained`. The native supervisor terminates the process tree, waits and removes the bearer handoff. A concurrent completion and stop are atomically arbitrated: a completed attempt is never relabeled; repeated stops are safe. Do not hard-kill the supervisor if orderly stop is possible.
+
 For an explicit path, add `--session "$env:LOCALAPPDATA\MarketWorld-local-mytrial"` to prepare. It must be fresh. A session has one attempt; failures stay in place. A new owner experiment needs a new preparation. The example buys a 10-share quoted lot and later attempts to sell it. It is not an optimal policy.
 
 ## Your own Agent
