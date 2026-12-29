@@ -15,7 +15,14 @@ defect justifies stopping unattempted slots.
    independent verifier, metric, driver and workflow SHA256 in exact
    `PublicStudyDesignV2` bytes. Fixed profile rules and typed B0 script digest
    are embedded. External design digest is independently held/published
-   **before** deriving actual slots, not selected after outcomes.
+   **before** deriving actual slots, not selected after outcomes. Verifier
+   identity is SHA256 over canonical JSON filename→raw-byte SHA256 map of
+   exactly `verify_endogenous_public_study_v2.py`, `endogenous_actor_replay_v1.py`,
+   `verify_public_known_hold_pair_v1.py`; metric identity is raw-byte SHA256
+   of `public_known_hold_pair_metrics_v1.py`. The actual driver independently
+   authenticates exact committed bundle bytes. Driver/workflow digests are
+   external retained contract commitments, not claims verified by the typed
+   preparation module.
 2. Only then call `derive_seed_slots(design=...)` once for the fixed four slots;
    this is a public deterministic function, not hidden or statistical custody.
    `exact_stimulus(template,material)` reuses the original known-demo bytes
@@ -24,14 +31,22 @@ defect justifies stopping unattempted slots.
    actual baseline and shocked nominal ledgers at each slot's fixed seed,
    capture both digests, bind actual typed target F01/F06/F11/F16 and the
    exact source runtime artifact lock. Instantiate `NominalSlotV2` for
-   each. The `StudyArmV2` commitment binds design/slot/stimulus/nominal/source
+   each, including exact `compute_nominal_contrast(baseline,shocked)`: all 24 public
+   reference windows D3–5/D10–12, equal-day/equal-symbol rational paired DiD;
+   seller-side final/internal paid quantities and receipt components D8–17,
+   ordered H0 then H, target symbol then day, with row digest, pooled H−H0
+   deltas and per-supplier/day divergence flags. No buyer-side double count.
+   Binding is |reference DiD|≥10bp and any quantity-component divergence and
+   any payment-component divergence; signed direction comes only from frozen
+   reference DiD. Pooled cancellation does not erase row-level divergence.
+   A nonbinding observation is retained. The `StudyArmV2` commitment binds design/slot/stimulus/nominal/source
    and explicit H0 physical/fact/public-null semantics, but excludes fee
    edition hashes and the final cohort digest to avoid a circular dependency.
 4. Stage A calls `regenerate_study_fee_bytes(arm)` for both arms; exact shared
    manifest bytes per slot and two distinct editions. The helper verifies
    actual immutable profile identity, nominal baseline and shocked ledger
-   reconstruction, genesis/pre-effect prefix, exact target set and public
-   release; it uses explicit new allocation, not the B0 roster default.
+   reconstruction, frozen nominal contrast, genesis/pre-effect prefix, exact
+   target set and public release; it uses explicit new allocation, not the B0 roster default.
    No DB or exchange initialized. Build `FrozenSlotV2`; freeze all four
    in `build_cohort_bytes` and the independent external digest.
 5. Actual future runner must receive exact design/roster bytes and external
@@ -59,7 +74,7 @@ No source or data inside this module supplies approval for a real study.
 
 ## Evidence and limits
 
-Seven pure synthetic tests passed (local Python 3.12.16) using the existing
+Nine pure synthetic tests passed (local Python 3.12.16) using the existing
 B0 source dependencies and an in-memory module because the selected computer
 was read-only. No actual SHA-derived public seed was generated: fixture slot
 materials were obviously fake, and the derivation algorithm test substitutes
@@ -68,7 +83,10 @@ rejected wrong arm editions/manifests before source or nominal generation,
 wrong slot/nonce/stimulus, changed fixed rules despite recomputed hashes,
 wrong source lineage, nested unknown fields, duplicate fee editions, wrong
 template, and unexpected physical H0 announcements. Positive fixtures check
-separate H0/H commitments and actual authored public news timing. No nominal
+separate H0/H commitments and actual authored public news timing. Synthetic
+full-window reference and seller-row cancellation fixture yields exact −25/2bp,
+zero pooled paid deltas but true component divergence (binding), and rejects
+missing reference support or malformed seller chronology. No nominal
 ledger generated, no market or DB opened, no workflow activated.
 
 This source-only branch depends on the coordinated endogenous policy/core
