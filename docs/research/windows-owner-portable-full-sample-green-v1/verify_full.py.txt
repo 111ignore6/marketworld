@@ -1,0 +1,63 @@
+# Authorized URL and ZIP_SHA supplied by verifier; not retained.
+import hashlib,io,zipfile,base64,json,urllib.request
+def h(b):return hashlib.sha256(b).hexdigest()
+def need(ok,detail):
+ if not ok:raise ValueError(detail)
+raw=urllib.request.urlopen(URL,timeout=60).read()
+need(h(raw)==ZIP_SHA,"full safe ZIP raw SHA")
+with zipfile.ZipFile(io.BytesIO(raw)) as z:
+ need(z.testzip() is None,"full raw safe CRC")
+ expected={"safe-full-package-acceptance.json","safe-local-product-status.json","safe-independent-local-result.json"}
+ need(set(z.namelist())==expected and len(z.namelist())==3,"full safe expected exact members")
+ files={n:z.read(n) for n in expected}
+ proof=json.loads(files["safe-full-package-acceptance.json"])
+ status=json.loads(files["safe-local-product-status.json"])
+ primary=json.loads(files["safe-independent-local-result.json"])
+ need(proof["status"]=="verified-owner-local-engineering" and proof["phase"]=="actual-full-independent-complete"
+      and proof["package_sha256"]=="b0ecb168d08edaf0d92ce68122079f96adb833841f92dd03e57ce93b6face01d"
+      and proof["package_source_commit"]=="1ac5549381c1615c301374607cc49e8dae2a3384"
+      and proof["owner_seed"]==123456789 and proof["package_bytes"]==54059940
+      and proof["extracted_bytes"]==122920665,"actual full exact packaged engineering identity")
+ need(proof["no_system_python_on_path"] is True and proof["fresh_extraction"] is True and proof["prepare_no_market"] is True,"actual fresh extraction/prepare")
+ need(proof["status_sha256"]==h(files["safe-local-product-status.json"]) and proof["independent_result_sha256"]==h(files["safe-independent-local-result.json"]),"raw status/primary link")
+ need(status["status"]=="owner-session-independently-replayed-unranked"
+      and status["precommit_sha256"]==proof["precommit_sha256"]==primary["precommit_sha256"]
+      and status["activation_sha256"]==proof["activation_sha256"]
+      and status["independent_result_sha256"]==proof["independent_result_sha256"]
+      and status["selector_verified"] is False and primary["ranking_eligible"] is False
+      and status["ranking_eligible"] is False and status["score_eligible"] is False
+      and primary["score_eligible"] is False and proof["ranking_eligible"] is False
+      and proof["score_eligible"] is False and proof["selector_verified"] is False
+      and status["credential_cleanup_verified"] is True and status["owner_stop_requested"] is False,
+      "actual owner status and policy scope")
+ need(status["actual_terminal_ack"] is True and proof["actual_terminal_ack"] is True and primary["actual_terminal_ack"] is True
+      and status["independent_actual_settlement_verified"] is True and proof["independent_actual_settlement_verified"] is True,
+      "actual ACK and independent settlement")
+ need(primary["actual_market_windows"]==720 and proof["actual_market_windows"]==720
+      and primary["actual_decisions"]==180 and proof["actual_decisions"]==180
+      and primary["independently_verified_own_cuts"]==181 and proof["actual_independent_own_cuts"]==181
+      and primary["verified_risk_paid_cuts"]==721 and proof["actual_risk_paid_cuts"]==721,
+      "actual complete 720/180/181/721")
+ need(primary["host_exit_code"]==primary["client_exit_code"]==0
+      and primary["actual_history_group_traders"]==16 and primary["actual_formal_group_traders"]==128
+      and primary["local_operational_policy_sha256"]=="d6621fa5ae3275bafd8a5cba1c7899e451c90c8f8151e13a0f96ca9e8bb50ad3"
+      and primary["sdk_sha256"]=="f01cb96dc85588888260f3b7820bf23480ec46870e0f362e19b483f94bb1a9c8"
+      and primary["verifier_sha256"]=="6765c364ebae6dfe4c8155383431f174394b9c5d32590522fa2bedced118c19e","actual exact participant/runtime/group/primary")
+ need(primary["positive_paid_receipts"]==proof["positive_paid_receipts"]>0 and primary["verified_own_receipts"]==proof["verified_own_receipts"]>0
+      and primary["actual_financial_outcomes"]==proof["actual_financial_outcomes"]
+      and primary["actual_independent_paid_aggregate"]==proof["actual_independent_paid_aggregate"],"actual raw paid primary aggregate links")
+ f=primary["actual_financial_outcomes"];a=primary["actual_independent_paid_aggregate"]
+ need(f["fully_flat"] and f["holdings_flat"] and f["orders_flat"] and f["actual_paid_fee_minor"]==a["entrant_paid_fee_minor"]>0
+      and f["actual_settled_cash_minor"]==f["actual_last_trade_mark_equity_minor"]==f["hypothetical_exit_equity_minor"]
+      and f["actual_cash_only_pnl_minor"]==f["actual_settled_cash_minor"]-100000000,
+      "actual flat/cash independent fees reconcile")
+ for name in ("host","verifier"):
+  r=status["actual_"+name+"_process"]
+  need(r==proof[name+"_sampled_resource_report"] and r["actual_process_exit_code"]==0 and r["failure"] is None and r["resource_samples"]>0,
+       "actual verified native process result")
+  need(max(r["peak_sampled_tree_rss_bytes"],r["peak_workspace_bytes"],r["peak_db_bytes"])<=1<<30,"native resource limit")
+ need(primary["full_hour_completed"] is False,"accelerated not real-hour")
+ need(primary["external_endogenous_actor_intent_replay_verified"] is True and primary["independent_actual_projection_verified"] is True,"independent projection actor replay")
+ print("RESULT="+json.dumps({"zip_base64":base64.b64encode(raw).decode(),
+     "files":{n:v.decode() for n,v in files.items()},"hashes":{n:h(v) for n,v in files.items()},
+     "summary":{"proof":proof,"status":status,"primary":{k:primary[k] for k in ("actual_action_counts","actual_execution_category","actual_execution_summary","verified_own_receipts","positive_paid_receipts","active_receipts","passive_receipts","actual_financial_outcomes","actual_independent_paid_aggregate","resources","actual_market_windows","actual_decisions","actual_terminal_ack","verified_risk_paid_cuts","independently_verified_own_cuts","full_hour_completed")}}},sort_keys=True))
