@@ -3,12 +3,12 @@
 name: Endogenous local A-only technical reproduction freeze
 on:
   push:
-    branches: [evidence/endogenous-local-A-technical-reproduction-freeze-approved-v4]
+    branches: [evidence/endogenous-local-A-technical-reproduction-freeze-approved-v5]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: endogenous-local-A-technical-reproduction-freeze-v4
+  group: endogenous-local-A-technical-reproduction-freeze-v5
   cancel-in-progress: false
 jobs:
   freeze:
@@ -93,6 +93,18 @@ jobs:
           $r4p="docs/research/endogenous-local-A-final-confirmation-stage-b-safe-readback-v3/safe-local-slot-status.json"
           $red4=Archive $r4c "prior-integrated-confirmation-A-red" @($r4p)
           if ((Get-FileHash "$red4\$r4p" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "0a6e530cd49a750ca9abad4ba8c63a3bb2bb3b77ab6b863a34bf114f018ff0f2") {throw "prior integrated confirmation RED bytes differ"}
+          $r5c="ceb66f2feb963044a852941f0bf8066d5505165c";$r5t="f1ce698879342b2e764d8aff4b2a347c44294385"
+          if ((git rev-parse "$r5c^{tree}") -ne $r5t) {throw "prior group checkpoint confirmation RED tree differs"}
+          $r5p="docs/research/endogenous-local-A-final-confirmation-stage-b-safe-readback-v4/safe-local-slot-status.json"
+          $red5=Archive $r5c "prior-group-checkpoint-A-red" @($r5p)
+          if ((Get-FileHash "$red5\$r5p" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "da574275deaee8f031fdf51b62cc2d24ca7b28991a7b3595fda25c317d3c3470") {throw "prior group checkpoint confirmation RED bytes differ"}
+          $frc="dd5b6b2906d99b0f0d08437df703e21a1000db4f";$frt="42d2ea35b4fd36a7e4d5b36639b4c0301aef6268"
+          if ((git rev-parse "$frc^{tree}") -ne $frt) {throw "first production actual regression readback tree differs"}
+          $frp="docs/research/endogenous-local-production-first-entry-readback-v1/safe-readback.json"
+          $fr=Archive $frc "actual-production-first-window-regression" @($frp)
+          if ((Get-FileHash "$fr\$frp" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "f976773541789502a257bede39b27cbca70032aab3e7f2ecd617c3fd75192218") {throw "first production regression safe readback differs"}
+
+
           $gc="715f1fe004fafc49f0015b47228e34d3cdec98c7";$gt="6fb8424dcdb590a75fab862fb848c47e2eb87304"
           if ((git rev-parse "$gc^{tree}") -ne $gt) {throw "actual native formal group short readback tree differs"}
           $gp="docs/research/endogenous-local-native-background-group-profile-v1/native-group-profile-safe-exact.zip"

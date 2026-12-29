@@ -35,6 +35,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(d["known_material"],l.ORIGINAL_MATERIAL)
         self.assertEqual(d["local_operational_policy_sha256"],l.LOCAL_FORMAL_GROUP_POLICY_SHA256)
         self.assertEqual(d["original"]["prior_integrated_confirmation_run_id"],52527015226)
+        self.assertEqual(d["original"]["prior_group_checkpoint_confirmation_run_id"],52536323144)
         self.assertEqual(d["policies"],[l.ORIGINAL_A_POLICY])
         self.assertFalse(d["rules"]["ranking_eligible"])
         self.assertEqual(d["rules"]["host_internal_budget_seconds"],1200)

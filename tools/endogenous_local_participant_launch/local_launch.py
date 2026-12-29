@@ -32,13 +32,13 @@ DESIGN_VERSION = "marketworld-endogenous-local-public-block-design-v1"
 APPROVAL_VERSION = "marketworld-endogenous-local-block-freeze-approval-v1"
 BLOCK_VERSION = "marketworld-endogenous-local-frozen-block-v1"
 ACTIVATION_VERSION = "marketworld-endogenous-local-block-activation-v1"
-DIAGNOSTIC_DESIGN_VERSION="marketworld-endogenous-local-A-technical-reproduction-design-v4"
-DIAGNOSTIC_APPROVAL_VERSION="marketworld-endogenous-local-A-technical-reproduction-freeze-approval-v4"
-DIAGNOSTIC_BLOCK_VERSION="marketworld-endogenous-local-A-technical-reproduction-frozen-v4"
-DIAGNOSTIC_ACTIVATION_VERSION="marketworld-endogenous-local-A-technical-reproduction-activation-v4"
+DIAGNOSTIC_DESIGN_VERSION="marketworld-endogenous-local-A-technical-reproduction-design-v5"
+DIAGNOSTIC_APPROVAL_VERSION="marketworld-endogenous-local-A-technical-reproduction-freeze-approval-v5"
+DIAGNOSTIC_BLOCK_VERSION="marketworld-endogenous-local-A-technical-reproduction-frozen-v5"
+DIAGNOSTIC_ACTIVATION_VERSION="marketworld-endogenous-local-A-technical-reproduction-activation-v5"
 DIAGNOSTIC_SCOPE="one-A-only-known-material-technical-reproduction"
-DIAGNOSTIC_HOST_COMMIT="79af0e5a68a18acabab0fb22cda41cf574dcc26b"
-DIAGNOSTIC_HOST_TREE="baa1e38cd770d291418a7cfce1c0309cdf82cd80"
+DIAGNOSTIC_HOST_COMMIT="2d1b98c4c33e10dd36eae12406fc0207dd77ea10"
+DIAGNOSTIC_HOST_TREE="45ca96ce07317fed2455ac56f73234b463af8368"
 ORIGINAL_A_POLICY={"label":"A","policy_commit":"07f84ffc4ec5128a0ef19fe770f44ff7fb04a406",
                    "policy_sha256":"8baebae3bd358783ffd696c443087a9b0f4bf8eecf20e2382126c6baa7ab0239"}
 ORIGINAL_MATERIAL={"seed":1493478953,"nonce":"611e169d592038328ffb98da6f186175d5e33a2a21e3dc0a982d1ff4aaa487f8","counter":0}
@@ -85,6 +85,16 @@ ORIGINAL_REPRODUCTION={
     "required_native_checkpoint_probe_zip_sha256":"74c65409b4de8d3fab6368af731dfb699e4f18da69543d3c09d98f044e551440",
     "required_native_checkpoint_probe_status_sha256":"6911650f471787db56c9345d94a639b971185adb6dc0bdac9d30d4f8615a48d5",
     "required_native_checkpoint_probe_readback_commit":"cfb94d7cc8f87fb88b701c0f9a13b4bc0e2043d7",
+    "prior_group_checkpoint_confirmation_run_id":52536323144,
+    "prior_group_checkpoint_confirmation_safe_artifact_id":18150453245,
+    "prior_group_checkpoint_confirmation_status_sha256":"da574275deaee8f031fdf51b62cc2d24ca7b28991a7b3595fda25c317d3c3470",
+    "prior_group_checkpoint_confirmation_zip_sha256":"27d0f442d308ab16e592fe98ba6313055f94d7bb143ecb5df01acda367e4f203",
+    "prior_group_checkpoint_confirmation_readback_commit":"ceb66f2feb963044a852941f0bf8066d5505165c",
+    "prior_group_checkpoint_confirmation_block_sha256":"764b1728bbdd18f8d68517ef07bba0f177a1289d1c95a7077dc5de4b01f71cd1",
+    "prior_group_checkpoint_confirmation_state":"technical_failed",
+    "required_production_first_window_regression_readback_commit":"dd5b6b2906d99b0f0d08437df703e21a1000db4f",
+    "required_production_first_window_regression_result_sha256":"f976773541789502a257bede39b27cbca70032aab3e7f2ecd617c3fd75192218",
+
 
 
 
@@ -591,7 +601,7 @@ def freeze(a: argparse.Namespace) -> None:
         block.update(original=ORIGINAL_REPRODUCTION,technical_reproduction_only=True,no_new_seed_or_key=True,
                      no_original_cohort_replacement=True,new_independent_sample=False)
     record(root/"block.json",block)
-    record(root/"safe-freeze-summary.json",{"version":("marketworld-endogenous-local-A-technical-reproduction-freeze-summary-v4" if diagnostic else "marketworld-endogenous-local-block-freeze-summary-v1"),
+    record(root/"safe-freeze-summary.json",{"version":("marketworld-endogenous-local-A-technical-reproduction-freeze-summary-v5" if diagnostic else "marketworld-endogenous-local-block-freeze-summary-v1"),
         "block_sha256":sha(canonical(block)),"design_sha256":a.design_sha256,"slots":slots,
         "verified_runtime":asdict(verified),"no_exchange_no_DB":True,"launch_authorized":False,
         **({"original_A_safe_status_sha256":ORIGINAL_REPRODUCTION["original_A_safe_status_sha256"],"technical_reproduction_only":True,"new_independent_sample":False} if diagnostic else {})})

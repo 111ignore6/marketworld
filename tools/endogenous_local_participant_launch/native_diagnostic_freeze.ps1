@@ -30,7 +30,7 @@ CheckSha $Approval $ExpectedApprovalSha
 $d=Get-Content $Design -Raw | ConvertFrom-Json -AsHashtable
 $a=Get-Content $Approval -Raw | ConvertFrom-Json -AsHashtable
 $hc=$d.source_commit;$ht=$d.source_tree
-if ($a.version -ne "marketworld-endogenous-local-A-technical-reproduction-freeze-approval-v4" -or $a.scope -ne "one-A-only-known-material-technical-reproduction" -or $a.design_sha256 -ne $ExpectedDesignSha -or $a.source_commit -ne $hc -or $a.source_tree -ne $ht -or $a.no_exchange_no_DB -ne $true -or $a.no_launch -ne $true -or $a.no_new_seed_or_key -ne $true -or $a.no_original_cohort_replacement -ne $true -or $a.technical_reproduction_only -ne $true) {throw "exact separate no-exchange approval differs"}
+if ($a.version -ne "marketworld-endogenous-local-A-technical-reproduction-freeze-approval-v5" -or $a.scope -ne "one-A-only-known-material-technical-reproduction" -or $a.design_sha256 -ne $ExpectedDesignSha -or $a.source_commit -ne $hc -or $a.source_tree -ne $ht -or $a.no_exchange_no_DB -ne $true -or $a.no_launch -ne $true -or $a.no_new_seed_or_key -ne $true -or $a.no_original_cohort_replacement -ne $true -or $a.technical_reproduction_only -ne $true) {throw "exact separate no-exchange approval differs"}
 CheckSha $OriginDesign "b6ce93bb0375ac4d1d6118c45a903ed70a6306e964091a77b6c6e6a7adcd5464"
 CheckSha $OriginBlock "717404721d62ef213bbd671479f81dbaae677cb6a5d075f2e33f538274904ae9"
 CheckSha $OriginAStatus "305fe89ecab1bbb730f1792cc14a7f912da6845495832a4233fe41dd47528376"
