@@ -1,0 +1,64 @@
+{
+  "block_index": 2,
+  "seed": 1374898279,
+  "workflow_run": 52568157563,
+  "artifact_id": 18167200104,
+  "artifact_bytes": 394,
+  "artifact_sha256": "08d4c0fab8e6f7c796c147f59e518c24712ae723d86c26eeeecdf98b7993458c",
+  "raw_member_sha256": {
+    "endogenous-wave-status.json": "d8cb405a9194abbf8213582e5c2756129a874d4c57b292ebae8d013457f8372f"
+  },
+  "raw_status": {
+    "no_reroll": true,
+    "first_wave_labels": [
+      "HOLD",
+      "A"
+    ],
+    "block_index": 2,
+    "ranking_eligible": false,
+    "seed": 1374898279,
+    "second_wave_labels": [
+      "B",
+      "RANDOM"
+    ],
+    "score_eligible": false,
+    "later_sessions_blocked_pending_technical_review": true,
+    "first_wave_result": "failure",
+    "second_wave_result": "skipped",
+    "version": "endogenous-local-participant-native-wave-status-v1"
+  },
+  "activation_parent": "b107092fe8bf7a85631183d2e4f63fe46bc0e699",
+  "run_head": "438b3e4936c6f22d1cb603449d944b5c555af5bc",
+  "all_slots": [
+    {
+      "label": "HOLD",
+      "status": "host-failed-retained-no-retry",
+      "technical_green": false,
+      "cash_pnl_pct": null
+    },
+    {
+      "label": "A",
+      "status": "independently-replayed-local-participant-unranked",
+      "technical_green": true,
+      "cash_pnl_pct": 12.170067,
+      "descriptive_single_shocked_arm_actual_vwap_pre_post_bp": 674.7847375246367,
+      "descriptive_published_reference_pre_post_bp": 56.59735436228594,
+      "causal_inference": false
+    },
+    {
+      "label": "B",
+      "status": "blocked-not-launched",
+      "technical_green": false,
+      "cash_pnl_pct": null
+    },
+    {
+      "label": "RANDOM",
+      "status": "blocked-not-launched",
+      "technical_green": false,
+      "cash_pnl_pct": null
+    }
+  ],
+  "all_predeclared_pairs_complete": false,
+  "ranking_eligible": false,
+  "score_eligible": false
+}

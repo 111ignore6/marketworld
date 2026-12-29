@@ -1,0 +1,138 @@
+{
+  "failure_diagnostics": {
+    "diagnostics_are_independent_market_verification": false,
+    "failure_boundary": "host-or-participant-process",
+    "launch_record_state": "validated-shape",
+    "launch_status_record": {
+      "callback_once": true,
+      "exception_category": "TrialBudgetExceeded",
+      "handoff_removed_after_listener": true,
+      "operator_completed": false,
+      "participant_exit_code": 1
+    },
+    "operator_failure_record": {
+      "exception_category": "TrialBudgetExceeded",
+      "record_version": "marketworld-local-operator-progress-v2",
+      "reported_budget_exceeded": {
+        "limit": 1200000,
+        "observed": 1208289,
+        "resource": "wall_ms"
+      },
+      "reported_budget_limits": {
+        "rss_bytes": 1073741824,
+        "wall_ms": 1200000,
+        "workspace_bytes": 1073741824
+      },
+      "reported_completed_decisions": 180,
+      "reported_completed_windows": 720,
+      "reported_elapsed_ms": 1208417,
+      "reported_formal_step_timings": {
+        "action_application": {
+          "calls": 1440,
+          "exclusive_ms": 8095
+        },
+        "audit_trace_io": {
+          "calls": 1620,
+          "exclusive_ms": 317
+        },
+        "background_market": {
+          "calls": 720,
+          "exclusive_ms": 732438
+        },
+        "budget_resource_sample": {
+          "calls": 3060,
+          "exclusive_ms": 1138
+        },
+        "fee_cuts": {
+          "calls": 180,
+          "exclusive_ms": 4572
+        },
+        "participant_wait": {
+          "calls": 180,
+          "exclusive_ms": 1440
+        },
+        "public_feed_observation": {
+          "calls": 900,
+          "exclusive_ms": 1140
+        }
+      },
+      "reported_formal_unclassified_ms": 97,
+      "reported_phase": "terminal-receipt",
+      "reported_phase_elapsed_ms": {
+        "actual-authenticated-readiness": 261,
+        "actual-bound-history": 169866,
+        "actual-formal-windows": 749237,
+        "actual-terminal-cut": 4458,
+        "bound-genesis": 4554,
+        "independent-engine-public-projection-replay": 73280,
+        "independent-live-paid-and-quote-risk-replay": 151492,
+        "seal-actual-bound-database": 51143,
+        "terminal-receipt": 160,
+        "verified-operator-input": 3961
+      },
+      "reported_recovery_verified": true,
+      "reported_status": "failed",
+      "reported_terminal_ack": false
+    },
+    "operator_record_state": "validated-shape",
+    "scope": "protected-operator-and-sdk-record-claims-only-not-independent-market-verification",
+    "sdk_record_state": "missing",
+    "sdk_status_record": null,
+    "supervisor_handoff_cleanup_confirmed": true,
+    "version": "marketworld-native-local-failure-diagnostics-v1"
+  },
+  "host": {
+    "actual_process_exit_code": 1,
+    "failure": null,
+    "label": "host",
+    "peak_db_bytes": 65728512,
+    "peak_sampled_tree_rss_bytes": 298250240,
+    "peak_workspace_bytes": 150989657,
+    "resource_samples": 2404,
+    "scope": "sampled trusted same-owner process tree; not hostile sandbox",
+    "wall_seconds": 1212.6964025999998
+  },
+  "job_conclusion": "failure",
+  "label": "HOLD",
+  "member_count": 4,
+  "participant_exit": 1,
+  "preimport_verified": true,
+  "primary_process": null,
+  "raw_member_sha256": {
+    "safe-local-slot-status.json": "ad3dd85db1a2e8351675c1d4fd2c346ff20e258bbe211e3c9da90b5ba03fb2b9",
+    "safe-native-session-failure.json": "6bd50adb099e6e3301be029fc4f4d6d93b832fc681b6778b82f6999581ea49c3",
+    "safe-outer-local-failure.json": "697757676e3bad0576979e9b0e1ebae33fe0e1909340687bc26addc491c2a6bc",
+    "safe-preimport.json": "3f951d075eed847ea1f92247556a3a9b08ae73536375841c27df7ad33077099d"
+  },
+  "safe-native-session-failure.json": {
+    "failure_class": "RuntimeException",
+    "label": "HOLD",
+    "no_reroll": true,
+    "ranking_eligible": false,
+    "score_eligible": false,
+    "stage": "actual-owner-host-participant-and-independent-verifier",
+    "version": "marketworld-endogenous-local-native-session-red-v1"
+  },
+  "safe-outer-local-failure.json": {
+    "failure_class": "RuntimeException",
+    "label": "HOLD",
+    "no_reroll": true,
+    "ranking_eligible": false,
+    "score_eligible": false,
+    "version": "endogenous-local-native-outer-red-v1"
+  },
+  "selector_process": null,
+  "technical_green": false,
+  "technical_status": "host-failed-retained-no-retry",
+  "zip_bytes": 2296,
+  "zip_sha": "062719d7225273f179a657244dd4c93131684de2cf8a38c48812b74874017b50",
+  "workflow_run": 52568157563,
+  "job_id": 162652849741,
+  "artifact_id": 18165342740,
+  "activation_parent": "b107092fe8bf7a85631183d2e4f63fe46bc0e699",
+  "run_head": "438b3e4936c6f22d1cb603449d944b5c555af5bc",
+  "stage_a_artifact_id": 18163684777,
+  "stage_a_zip_sha256": "0915dcbf319827a251637e117274b3757c01fa067e8c0576fb475f16df4e1a71",
+  "stage_a_precommit_sha256": "4f53c3b2001ae7d3b2f0b023662c6cce75f2bed217fbf0f5812f11230643c641",
+  "scope": "actual failed slot safe record claims only; no independent primary or selector proof, PnL not reported"
+}
