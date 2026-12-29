@@ -21,7 +21,7 @@ function CheckSha([string]$Path,[string]$Expected) {
 if ($env:GITHUB_ACTIONS -ne "true" -or $env:GITHUB_RUN_ATTEMPT -ne "1") {throw "hosted attempt1 only"}
 CheckSha $Activation $ExpectedActivationSha
 $a=Get-Content $Activation -Raw | ConvertFrom-Json -AsHashtable
-if ($a.version -ne "marketworld-endogenous-local-A-technical-reproduction-activation-v1" -or $a.scope -ne "one-A-only-known-material-technical-reproduction" -or $a.block_sha256 -ne $ExpectedBlockSha -or $a.bundle_zip_sha256 -ne $ExpectedZipSha -or $a.bundle_manifest_sha256 -ne $ExpectedBundleManifestSha -or $a.no_reroll -ne $true -or $a.separate_sessions -ne $true -or $a.ranking_eligible -ne $false -or $a.score_eligible -ne $false -or $a.technical_reproduction_only -ne $true -or $a.no_new_seed_or_key -ne $true -or $a.no_original_cohort_replacement -ne $true -or $a.new_independent_sample -ne $false) {throw "exact separate local block activation differs"}
+if ($a.version -ne "marketworld-endogenous-local-A-technical-reproduction-activation-v2" -or $a.scope -ne "one-A-only-known-material-technical-reproduction" -or $a.block_sha256 -ne $ExpectedBlockSha -or $a.bundle_zip_sha256 -ne $ExpectedZipSha -or $a.bundle_manifest_sha256 -ne $ExpectedBundleManifestSha -or $a.no_reroll -ne $true -or $a.separate_sessions -ne $true -or $a.ranking_eligible -ne $false -or $a.score_eligible -ne $false -or $a.technical_reproduction_only -ne $true -or $a.no_new_seed_or_key -ne $true -or $a.no_original_cohort_replacement -ne $true -or $a.new_independent_sample -ne $false) {throw "exact separate local block activation differs"}
 if (Test-Path $OutputRoot) {throw "fresh native session root required"}
 New-Item -ItemType Directory $OutputRoot | Out-Null
 $phase="exact-artifact-preflight"
@@ -63,6 +63,6 @@ try {
  RunChecked {& $runtime -I -B "$bundle\external-runner\local_launch.py" supervise --bundle $bundle --bundle-zip $FrozenZip --bundle-zip-sha256 $ExpectedZipSha --bundle-manifest-sha256 $ExpectedBundleManifestSha --block-sha256 $ExpectedBlockSha --activation $Activation --activation-sha256 $ExpectedActivationSha --entrant $Entrant --safe-root "$OutputRoot\safe"}
 } catch {
  if (-not (Test-Path "$OutputRoot\safe")) {New-Item -ItemType Directory "$OutputRoot\safe" | Out-Null}
- @{version="marketworld-endogenous-local-A-technical-reproduction-native-session-red-v1";technical_reproduction_only=$true;new_independent_sample=$false;original_A_safe_status_sha256="305fe89ecab1bbb730f1792cc14a7f912da6845495832a4233fe41dd47528376";label=$Entrant;stage=$phase;failure_class=$_.Exception.GetType().Name;ranking_eligible=$false;score_eligible=$false;no_reroll=$true} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$OutputRoot\safe\safe-native-session-failure.json"
+ @{version="marketworld-endogenous-local-A-technical-reproduction-native-session-red-v2";technical_reproduction_only=$true;new_independent_sample=$false;original_A_safe_status_sha256="305fe89ecab1bbb730f1792cc14a7f912da6845495832a4233fe41dd47528376";label=$Entrant;stage=$phase;failure_class=$_.Exception.GetType().Name;ranking_eligible=$false;score_eligible=$false;no_reroll=$true} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$OutputRoot\safe\safe-native-session-failure.json"
  throw
 }

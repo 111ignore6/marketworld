@@ -3,12 +3,12 @@
 name: Endogenous local A-only technical reproduction
 on:
   push:
-    branches: [evidence/endogenous-local-A-technical-reproduction-session-approved-v1]
+    branches: [evidence/endogenous-local-A-technical-reproduction-session-approved-v2]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: endogenous-local-A-technical-reproduction-one-session-v1
+  group: endogenous-local-A-technical-reproduction-one-session-v2
   cancel-in-progress: false
 jobs:
   A-technical-reproduction:
@@ -61,7 +61,7 @@ jobs:
             & "$h\tools\endogenous_local_participant_launch\native_diagnostic_session.ps1" -FrozenZip $frozen -ExpectedZipSha $frozenSha -ExpectedBundleManifestSha $manifest -ExpectedBlockSha $block -Activation $activation -ExpectedActivationSha $actSha -Entrant $label -OutputRoot $out
           } catch {
             if (-not (Test-Path "$out\safe")) {New-Item -ItemType Directory -Force "$out\safe" | Out-Null}
-            @{version="endogenous-local-A-technical-reproduction-native-outer-red-v1";technical_reproduction_only=$true;new_independent_sample=$false;original_A_safe_status_sha256="305fe89ecab1bbb730f1792cc14a7f912da6845495832a4233fe41dd47528376";label=$label;failure_class=$_.Exception.GetType().Name;ranking_eligible=$false;score_eligible=$false;no_reroll=$true} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$out\safe\safe-outer-local-failure.json"
+            @{version="endogenous-local-A-technical-reproduction-native-outer-red-v2";technical_reproduction_only=$true;new_independent_sample=$false;original_A_safe_status_sha256="305fe89ecab1bbb730f1792cc14a7f912da6845495832a4233fe41dd47528376";label=$label;failure_class=$_.Exception.GetType().Name;ranking_eligible=$false;score_eligible=$false;no_reroll=$true} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$out\safe\safe-outer-local-failure.json"
             throw
           }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

@@ -3,12 +3,12 @@
 name: Endogenous local A-only technical reproduction freeze
 on:
   push:
-    branches: [evidence/endogenous-local-A-technical-reproduction-freeze-approved-v1]
+    branches: [evidence/endogenous-local-A-technical-reproduction-freeze-approved-v2]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: endogenous-local-A-technical-reproduction-freeze-v1
+  group: endogenous-local-A-technical-reproduction-freeze-v2
   cancel-in-progress: false
 jobs:
   freeze:
@@ -78,6 +78,12 @@ jobs:
           $owp="docs/research/endogenous-local-participant-stage-b-safe-readback-v1/wave/endogenous-wave-status.json"
           $old=Archive $oc "original-A-safe-proof" @($odp,$obp,$osp,$owp)
           $oldDesign="$old\$odp";$oldBlock="$old\$obp";$oldStatus="$old\$osp";$oldWave="$old\$owp"
+          $rc="c88c45fb53662346521a967fd6e80cd3ad902dcc";$rt="b425ddf5b42492bdd1edeb887d73a1606bef24ea"
+          if ((git rev-parse "$rc^{tree}") -ne $rt) {throw "prior diagnostic RED tree differs"}
+          $rp="docs/research/endogenous-local-A-technical-reproduction-stage-b-safe-readback-v1/safe-local-slot-status.json"
+          $red=Archive $rc "prior-diagnostic-A-red" @($rp)
+          if ((Get-FileHash "$red\$rp" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "16cc58bb3c4aeae94a7123150f64dbe4fec4caf30bfc35936012240ccf20d487") {throw "prior diagnostic RED bytes differ"}
+
           $dp="__PUBLISHED_PRESEED_DESIGN_PATH__"
           $dr=Archive $dc "endogenous-design" @($dp)
           $design="$dr\$dp"

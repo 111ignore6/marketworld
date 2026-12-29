@@ -31,13 +31,13 @@ DESIGN_VERSION = "marketworld-endogenous-local-public-block-design-v1"
 APPROVAL_VERSION = "marketworld-endogenous-local-block-freeze-approval-v1"
 BLOCK_VERSION = "marketworld-endogenous-local-frozen-block-v1"
 ACTIVATION_VERSION = "marketworld-endogenous-local-block-activation-v1"
-DIAGNOSTIC_DESIGN_VERSION="marketworld-endogenous-local-A-technical-reproduction-design-v1"
-DIAGNOSTIC_APPROVAL_VERSION="marketworld-endogenous-local-A-technical-reproduction-freeze-approval-v1"
-DIAGNOSTIC_BLOCK_VERSION="marketworld-endogenous-local-A-technical-reproduction-frozen-v1"
-DIAGNOSTIC_ACTIVATION_VERSION="marketworld-endogenous-local-A-technical-reproduction-activation-v1"
+DIAGNOSTIC_DESIGN_VERSION="marketworld-endogenous-local-A-technical-reproduction-design-v2"
+DIAGNOSTIC_APPROVAL_VERSION="marketworld-endogenous-local-A-technical-reproduction-freeze-approval-v2"
+DIAGNOSTIC_BLOCK_VERSION="marketworld-endogenous-local-A-technical-reproduction-frozen-v2"
+DIAGNOSTIC_ACTIVATION_VERSION="marketworld-endogenous-local-A-technical-reproduction-activation-v2"
 DIAGNOSTIC_SCOPE="one-A-only-known-material-technical-reproduction"
-DIAGNOSTIC_HOST_COMMIT="cfe00db3f4bf8fb193642ed06db0842438312e20"
-DIAGNOSTIC_HOST_TREE="57a43e99ef4f80e6425ffb5ab3b7fc767a8cbcb4"
+DIAGNOSTIC_HOST_COMMIT="26ac27d6b44578c919042b74d44f7a7ede6b89bc"
+DIAGNOSTIC_HOST_TREE="985fb93dfc3a8a0691907ed0f1a49a5ae7bde6dc"
 ORIGINAL_A_POLICY={"label":"A","policy_commit":"07f84ffc4ec5128a0ef19fe770f44ff7fb04a406",
                    "policy_sha256":"8baebae3bd358783ffd696c443087a9b0f4bf8eecf20e2382126c6baa7ab0239"}
 ORIGINAL_MATERIAL={"seed":1493478953,"nonce":"611e169d592038328ffb98da6f186175d5e33a2a21e3dc0a982d1ff4aaa487f8","counter":0}
@@ -53,6 +53,14 @@ ORIGINAL_REPRODUCTION={
     "original_wave_artifact_id":18121124765,"original_HOLD_state":"verified","original_A_state":"technical_failed",
     "original_B_state":"unattempted","original_RANDOM_state":"unattempted",
     "original_safe_readback_commit":"2fcbe9d7389c3de1e269002c0f92189c54eef531",
+    "prior_diagnostic_run_id":52471460130,"prior_diagnostic_job_id":162323891925,
+    "prior_diagnostic_artifact_id":18124364429,
+    "prior_diagnostic_A_safe_status_sha256":"16cc58bb3c4aeae94a7123150f64dbe4fec4caf30bfc35936012240ccf20d487",
+    "prior_diagnostic_A_safe_zip_sha256":"fa6c887f5389ed952ddbc2df839d70e43360a52ba29a286c384c0603f8c071f3",
+    "prior_diagnostic_safe_readback_commit":"c88c45fb53662346521a967fd6e80cd3ad902dcc",
+    "prior_diagnostic_A_state":"technical_failed",
+    "prior_diagnostic_block_sha256":"8102fc918020c02fdfa41448791e56e7d72794fca440020b5931b856f6b80d64",
+
 }
 ORIGIN_FILES={"original-design.json","original-block.json","original-A-safe-status.json","original-wave-status.json"}
 PRECOMMIT_VERSION = "marketworld-endogenous-local-external-precommit-v1"
@@ -530,7 +538,7 @@ def freeze(a: argparse.Namespace) -> None:
         block.update(original=ORIGINAL_REPRODUCTION,technical_reproduction_only=True,no_new_seed_or_key=True,
                      no_original_cohort_replacement=True,new_independent_sample=False)
     record(root/"block.json",block)
-    record(root/"safe-freeze-summary.json",{"version":("marketworld-endogenous-local-A-technical-reproduction-freeze-summary-v1" if diagnostic else "marketworld-endogenous-local-block-freeze-summary-v1"),
+    record(root/"safe-freeze-summary.json",{"version":("marketworld-endogenous-local-A-technical-reproduction-freeze-summary-v2" if diagnostic else "marketworld-endogenous-local-block-freeze-summary-v1"),
         "block_sha256":sha(canonical(block)),"design_sha256":a.design_sha256,"slots":slots,
         "verified_runtime":asdict(verified),"no_exchange_no_DB":True,"launch_authorized":False,
         **({"original_A_safe_status_sha256":ORIGINAL_REPRODUCTION["original_A_safe_status_sha256"],"technical_reproduction_only":True,"new_independent_sample":False} if diagnostic else {})})
