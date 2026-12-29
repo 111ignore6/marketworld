@@ -41,6 +41,18 @@ from marketworld.scenarios.bound_public_projection_audit import audit_bound_full
 from marketworld.scenarios.carry_actor_refresh_evidence import verify_carry_actor_refresh_order
 from marketworld.scenarios.economic_trial import TrialBudget, _check_budget, _check_terminal_ack_budget
 from marketworld.scenarios.economic_world import PublicSentiment
+from marketworld.scenarios.endogenous_local_participant import (
+    COMPLETED as LOCAL_COMPLETED,
+    COMPLETION_PROFILE as LOCAL_COMPLETION_PROFILE,
+    PROFILE as LOCAL_PROFILE,
+    RESULT_VERSION as LOCAL_RESULT_VERSION,
+    EndogenousLocalParticipantBridge,
+    FrozenEndogenousLocalAdmission,
+    derive_actual_local_outcome,
+    prepare_endogenous_local_admission,
+    validate_prepared_local_terminal,
+    verify_local_actual_ack,
+)
 from marketworld.scenarios.endogenous_policy import EndogenousPolicy
 from marketworld.scenarios.fee_replay_context import replayed_fee_state_sha256
 from marketworld.scenarios.http_decider import HTTPTerminalAckTimeout
@@ -371,8 +383,41 @@ def run_bound_operator(
     Validation of all external commitments and the installed runtime precedes
     any DB/output creation; there is no auto-approval or fallback old Plan.
     """
+    return _run_bound_operator(output, inputs, trusted_announce=trusted_announce, local_inputs=None)
+
+
+def run_endogenous_local_participant(
+    output: Path, inputs: FrozenOperatorInputs, *,
+    local_inputs: FrozenEndogenousLocalAdmission,
+    trusted_announce: Callable[[dict[str, Any]], None],
+) -> dict[str, Any]:
+    """Actual trusted-local H participant workflow, opt-in and always unranked.
+
+    A trusted launcher must protect bearer and output paths and precommit the
+    actual source, economic, fee, transport and separate local admission bytes.
+    No entrant code is loaded in the operator. No hidden seed/security claim.
+    """
+    if type(local_inputs) is not FrozenEndogenousLocalAdmission:
+        raise ValueError("exact externally frozen local participant inputs required")
+    return _run_bound_operator(output, inputs, trusted_announce=trusted_announce,
+                               local_inputs=local_inputs)
+
+
+def _run_bound_operator(
+    output: Path, inputs: FrozenOperatorInputs, *,
+    trusted_announce: Callable[[dict[str, Any]], None],
+    local_inputs: FrozenEndogenousLocalAdmission | None,
+) -> dict[str, Any]:
     started = time.perf_counter()
     admission = _prepare(inputs)
+    local = (prepare_endogenous_local_admission(admission, local_inputs)
+             if local_inputs is not None else None)
+    wire_admission = (local.frozen.admission_commitment
+                      if local is not None else admission.admission_commitment)
+    wire_core = (local.frozen.public_contract_core_sha256
+                 if local is not None else admission.public_contract_core_sha256)
+    local_outcome: dict[str, Any] | None = None
+    local_terminal_sha: str | None = None
     prepared = admission.genesis
     fee = prepared.fee
     run_id = fee.config.run_id
@@ -411,6 +456,11 @@ def run_bound_operator(
             ("private-admission-envelope.json", inputs.admission_envelope_bytes),
         ):
             _write(root / name, raw)
+        if local is not None:
+            _write(root / "private-endogenous-local-contract-core.json",
+                   local.frozen.public_contract_core_bytes)
+            _write(root / "private-endogenous-local-admission-envelope.json",
+                   local.frozen.admission_envelope_bytes)
         world = prepared.economy.baseline()
         _require(write_nominal_physical_ledger(
             world, root / "private-nominal-baseline-ledger.jsonl",
@@ -424,7 +474,11 @@ def run_bound_operator(
             expected_actual_source_sha256=fee.expected_actual_source_sha256, codec="zstd-19",
         )
         tokens = cast(dict[str, str], init["participant_tokens"])
-        bridge = BoundAdmissionSessionBridge(root, admission)
+        bridge = (EndogenousLocalParticipantBridge(root, local) if local is not None
+                  else BoundAdmissionSessionBridge(root, admission))
+        _require(bridge.wire_admission_commitment == wire_admission
+                 and bridge.wire_contract_core_sha256 == wire_core,
+                 "actual served admission identity differs")
         bridge.company_profiles = [
             {"symbol": f.symbol, "industry": f.industry, "shares": f.shares} for f in world.firms
         ]
@@ -447,9 +501,11 @@ def run_bound_operator(
                 "url": bridge.url, "entrant_token": bridge.token,
                 "plan_commitment": prepared.core.expected_core_sha256,
                 "transport_commitment": admission.transport_commitment,
-                "admission_commitment": admission.admission_commitment,
-                "public_contract_core_sha256": admission.public_contract_core_sha256,
+                "admission_commitment": wire_admission,
+                "public_contract_core_sha256": wire_core,
                 "ranking_eligible": False,
+                **({"participant_profile": LOCAL_PROFILE, "qualification_only": False}
+                   if local is not None else {}),
             })
             with open_hybrid_manager(db) as manager:
                 _require(manager._store is not None, "actual bound writer unavailable")
@@ -705,9 +761,25 @@ def run_bound_operator(
             settlement, valuation = _actual_terminal_financials(
                 prepared, final_obs["account"], final_orders, asdict(final_mark), risk, final,
             )
+            terminal_fields = bridge.terminal_transport_fields()
+            if local is not None:
+                # _verify_live_fee_pages independently reconstituted all actual
+                # receipts and compared them to these exact emitted 181 cuts.
+                local_outcome = derive_actual_local_outcome(
+                    local,
+                    verified_receipts=(r for group in live_page_groups for page in group
+                                       for r in page.receipts),
+                    paid_audit=paid, account=final_obs["account"],
+                    own_orders=final_orders, terminal_fee_state=terminal_fields["execution_fee_state"],
+                )
             bridge.set_actual_terminal({
-                **bridge.terminal_transport_fields(),
-                "status": "bound-full-accelerated-independently-replayed",
+                **terminal_fields,
+                "status": ("bound-local-preview-independently-replayed" if local is not None
+                           else "bound-full-accelerated-independently-replayed"),
+                **({"participant_profile": LOCAL_PROFILE,
+                    "terminal_completion_profile": LOCAL_COMPLETION_PROFILE,
+                    "execution_outcome": local_outcome}
+                   if local is not None else {}),
                 "completed_rounds": DECISIONS, "market_windows": WINDOWS,
                 "actual_final_tick": final.cut.logical_tick,
                 "actual_account": final_obs["account"],
@@ -719,11 +791,23 @@ def run_bound_operator(
                 "full_hour_completed": False, "full_logical_session_completed": True,
                 "recovery_verified": True,
             })
+            if local is not None:
+                assert local_outcome is not None and bridge.terminal_view is not None
+                local_terminal_sha = validate_prepared_local_terminal(
+                    local, bridge.terminal_view, local_outcome,
+                )
             bridge.set_operator_phase("terminal_ready")
             _write_record(root / "private-actual-wrapped-terminal.json", bridge.terminal_view)
             evidence = {
-                "version": VERSION, "admission_commitment": admission.admission_commitment,
-                "public_contract_core_sha256": admission.public_contract_core_sha256,
+                "version": LOCAL_RESULT_VERSION if local is not None else VERSION,
+                "admission_commitment": wire_admission,
+                "public_contract_core_sha256": wire_core,
+                **({"participant_profile": LOCAL_PROFILE, "qualification_only": False,
+                    "terminal_completion_profile": LOCAL_COMPLETION_PROFILE,
+                    "execution_outcome": local_outcome,
+                    "internal_base_admission_commitment": admission.admission_commitment,
+                    "internal_base_contract_core_sha256": admission.public_contract_core_sha256}
+                   if local is not None else {}),
                 "transport_commitment": admission.transport_commitment,
                 "actual_market_windows": len(bridge.market_feed), "actual_decisions": len(applications),
                 "full_logical_session_completed": True, "full_hour_completed": False,
@@ -773,18 +857,33 @@ def run_bound_operator(
             if not ack:
                 retain_terminal_failure(root, evidence)
                 raise HTTPTerminalAckTimeout("missing actual bound admission terminal ACK; private replay retained")
-            _write_record(root / "private-terminal-receipt-evidence.json", evidence)
-            # Qualification is not a market-running-only claim. Require genuine
-            # positive entrant settlement and terminal receipt; no fabricated fee
-            # or fallback second attempt when participant activity is insufficient.
-            _require(paid["positive_paid_receipts"] > 0 and isinstance(bridge.terminal_served_sha256, str)
-                     and evidence["actual_server_terminal_ack"]["actual_terminal_acknowledged"] is True,
-                     "positive actual entrant paid settlement or exact terminal receipt missing")
+            if local is None:
+                _write_record(root / "private-terminal-receipt-evidence.json", evidence)
+                # Preserve the qualification-only positive paid gate unchanged.
+                _require(paid["positive_paid_receipts"] > 0
+                         and isinstance(bridge.terminal_served_sha256, str)
+                         and evidence["actual_server_terminal_ack"]["actual_terminal_acknowledged"] is True,
+                         "positive actual entrant paid settlement or exact terminal receipt missing")
+            else:
+                assert local_outcome is not None and bridge.terminal_view is not None
+                served = bridge.terminal_served_sha256
+                _require(isinstance(served, str) and served == local_terminal_sha,
+                         "actual local terminal receipt missing or different")
+                assert served is not None
+                verify_local_actual_ack(local, bridge.terminal_view, local_outcome, served,
+                                        evidence["actual_server_terminal_ack"])
+                evidence["status"] = LOCAL_COMPLETED
+                _write_record(root / "private-terminal-receipt-evidence.json", evidence)
             bridge.set_operator_phase("completed")
         phase = "complete-unranked-evidence"
-        _write_record(root / "private-full-qualified-research-evidence.json", evidence)
+        _write_record(root / ("private-full-local-participant-evidence.json" if local is not None
+                              else "private-full-qualified-research-evidence.json"), evidence)
         _publish_record(root / "public-result.json", {
-            "version": VERSION, "status": "qualified-accelerated-research-unranked",
+            "version": LOCAL_RESULT_VERSION if local is not None else VERSION,
+            "status": LOCAL_COMPLETED if local is not None else "qualified-accelerated-research-unranked",
+            **({"participant_profile": LOCAL_PROFILE, "qualification_only": False,
+                "execution_category": local_outcome["category"]}
+               if local is not None and local_outcome is not None else {}),
             "admission_commitment": evidence["admission_commitment"],
             "public_contract_core_sha256": evidence["public_contract_core_sha256"],
             "transport_commitment": evidence["transport_commitment"],
@@ -808,7 +907,7 @@ def run_bound_operator(
             if not (root / "private-operator-failure.json").exists():
                 _write_record(root / "private-operator-failure.json", {
                     "phase": phase, "exception_type": type(exc).__name__,
-                    "admission_commitment": admission.admission_commitment,
+                    "admission_commitment": wire_admission,
                     "recovery_verified": recovered_ok, "terminal_ack": ack,
                     "ranking_eligible": False, "score_eligible": False,
                 })

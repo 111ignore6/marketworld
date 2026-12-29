@@ -221,9 +221,23 @@ class BoundAdmissionSessionBridge(BoundFeePacedSessionBridge):
             momentum_anchor=json.loads(canonical(MOMENTUM_ANCHOR)),
         )
 
+    @property
+    def wire_admission_commitment(self) -> str:
+        return self._admission.admission_commitment
+
+    @property
+    def wire_contract_core_sha256(self) -> str:
+        return self._admission.public_contract_core_sha256
+
+    def wire_contract_core(self) -> dict[str, Any]:
+        return self._admission.public_contract_core()
+
+    def wire_admission_envelope(self) -> dict[str, Any]:
+        return self._admission.admission_envelope()
+
     def wrap_actual_payload(self, body: dict[str, Any]) -> dict[str, Any]:
         return wrap_payload(
-            body, self._admission.admission_commitment, self._admission.public_contract_core_sha256,
+            body, self.wire_admission_commitment, self.wire_contract_core_sha256,
         )
 
     def set_operator_phase(self, phase: str) -> None:
@@ -308,7 +322,7 @@ class BoundAdmissionSessionBridge(BoundFeePacedSessionBridge):
         @app.get("/contract", dependencies=contract_route.dependencies)
         def contract() -> dict[str, Any]:
             parent = contract_endpoint()
-            core = self._admission.public_contract_core()
+            core = self.wire_contract_core()
             if (parent["plan_commitment"] != core["plan_commitment"]
                     or parent["transport_commitment"] != core["transport_commitment"]
                     or parent["decision_schema"] != core["decision_schema"]
@@ -324,9 +338,9 @@ class BoundAdmissionSessionBridge(BoundFeePacedSessionBridge):
                 "preterminal_readiness_wait_seconds": core["preterminal_readiness_wait_seconds"],
                 "terminal_ack_budget_seconds": core["terminal_ack_budget_seconds"],
                 "preterminal_status_route": core["preterminal_status_route"],
-                "public_contract_core_sha256": self._admission.public_contract_core_sha256,
-                "admission_envelope": self._admission.admission_envelope(),
-                "admission_commitment": self._admission.admission_commitment,
+                "public_contract_core_sha256": self.wire_contract_core_sha256,
+                "admission_envelope": self.wire_admission_envelope(),
+                "admission_commitment": self.wire_admission_commitment,
                 "admission_receipt_version": RECEIPT_VERSION,
                 "admission_readiness_headers": [HEADER_ADMISSION, HEADER_CONTRACT_CORE],
             }
@@ -334,8 +348,8 @@ class BoundAdmissionSessionBridge(BoundFeePacedSessionBridge):
         @app.post("/ready", dependencies=ready_route.dependencies)
         def ready(request: Request) -> dict[str, Any]:
             if (
-                request.headers.get(HEADER_ADMISSION) != self._admission.admission_commitment
-                or request.headers.get(HEADER_CONTRACT_CORE) != self._admission.public_contract_core_sha256
+                request.headers.get(HEADER_ADMISSION) != self.wire_admission_commitment
+                or request.headers.get(HEADER_CONTRACT_CORE) != self.wire_contract_core_sha256
             ):
                 raise HTTPException(409, "explicit external admission and contract core mismatch")
             response = self.wrap_actual_payload(ready_endpoint(request))
