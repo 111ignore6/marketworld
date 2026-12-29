@@ -1,0 +1,207 @@
+{
+  "file_hashes": {
+    "safe-artifact.zip.base64": {
+      "bytes": 24097,
+      "sha": "50ada1c37c0c9ee82accc11d457f2ca42a6d92124e2bc4585ed8ef1a4b086162"
+    },
+    "safe-independent-local-result.json": {
+      "bytes": 171785,
+      "sha": "f7155451024506fe615d68d7b9bad1109e10b677d6e1bc59110ecf4afae4e0d4"
+    },
+    "safe-independent-selector-parity.json": {
+      "bytes": 1075,
+      "sha": "0117a1bf053854d80f7a8f1aea1694ef6ecc4ef37161aa78d1d53ab25096f52b"
+    },
+    "safe-local-slot-status.json": {
+      "bytes": 1767,
+      "sha": "ae4c4ba73ffc28ce1588ed2c625c1e890b6c1cfcf4fd73e6b2414743e45f83bd"
+    },
+    "safe-preimport.json": {
+      "bytes": 148,
+      "sha": "3f951d075eed847ea1f92247556a3a9b08ae73536375841c27df7ad33077099d"
+    }
+  },
+  "summary": {
+    "action_counts": {
+      "background_formal_actions": 151553,
+      "entrant_accepted": 173,
+      "entrant_actions": 173,
+      "entrant_party_fills": 173,
+      "entrant_rejected": 0
+    },
+    "active_receipts": 173,
+    "actual_ack": true,
+    "actual_decisions": 180,
+    "actual_windows": 720,
+    "all_actor_generation": 84000,
+    "cash_pnl_pct": 16.548955,
+    "execution_category": "own-fills-positive-fee",
+    "financial": {
+      "actual_cash_only_pnl_minor": 16548955,
+      "actual_last_trade_mark_equity_minor": 116548955,
+      "actual_paid_fee_minor": 202927,
+      "actual_paid_turnover_minor": 405854114,
+      "actual_settled_cash_minor": 116548955,
+      "fully_flat": true,
+      "holdings_flat": true,
+      "hypothetical_exit_equity_minor": 116548955,
+      "orders_flat": true,
+      "terminal_fully_immediately_executable": true,
+      "terminal_quote_supported": true
+    },
+    "hold_count": 117,
+    "host": {
+      "actual_process_exit_code": 0,
+      "failure": null,
+      "label": "host",
+      "peak_db_bytes": 66637824,
+      "peak_sampled_tree_rss_bytes": 307232768,
+      "peak_workspace_bytes": 154411908,
+      "resource_samples": 1618,
+      "scope": "sampled trusted same-owner process tree; not hostile sandbox",
+      "wall_seconds": 815.0352669
+    },
+    "job_conclusion": "success",
+    "label": "A",
+    "liquidity": {
+      "actual_trade_count": 32271,
+      "actual_turnover_minor": 5424592392,
+      "actual_volume_shares": 1677777,
+      "ask_missing_points": 5,
+      "bid_missing_points": 16,
+      "crossed_two_sided_points": 0,
+      "distinct_market_windows_with_any_trade": 720,
+      "halted_points": 0,
+      "locked_two_sided_points": 0,
+      "neither_side_points": 0,
+      "nonhalted_ordered_two_sided_points": 14379,
+      "nonhalted_points": 14400,
+      "nonhalted_two_sided_points": 14379,
+      "public_symbol_window_points": 14400,
+      "traded_symbol_window_cells": 14264,
+      "two_sided_points": 14379
+    },
+    "member_count": 4,
+    "own_cuts": 181,
+    "participant_exit": 0,
+    "passive_receipts": 0,
+    "positive_paid_receipts": 173,
+    "preimport_verified": true,
+    "primary_process": {
+      "actual_process_exit_code": 0,
+      "failure": null,
+      "label": "verifier",
+      "peak_db_bytes": 17862656,
+      "peak_sampled_tree_rss_bytes": 369790976,
+      "peak_workspace_bytes": 59363755,
+      "resource_samples": 400,
+      "scope": "sampled trusted same-owner process tree; not hostile sandbox",
+      "wall_seconds": 201.49496749999992
+    },
+    "primary_sha": "f7155451024506fe615d68d7b9bad1109e10b677d6e1bc59110ecf4afae4e0d4",
+    "receipt_count": 173,
+    "replay_scope": "trusted-local endogenous logical participant session, exact actual HTTP/cuts/ACK, all-account settlement, independent background policy and actual entrant receipt replay, no independent entrant policy selection, blind rank or real-hour claim",
+    "resources": {
+      "host_recorded_elapsed_wall_seconds": 811.4900982,
+      "host_recorded_pre_compaction_database_bytes": 66637824,
+      "host_sampled_peak_operator_process_rss_bytes": 217022464,
+      "host_sampled_peak_operator_root_workspace_bytes": 94265143,
+      "independently_verified_sealed_database_bytes": 17862656,
+      "scope": "host process/root samples and host elapsed record; not independent total-process or system peak, not a market-clock duration"
+    },
+    "risk_coverage": {
+      "expected_decision_points": 181,
+      "expected_market_points": 721,
+      "fully_executable_points": 634,
+      "supported_quote_decision_points": 72,
+      "supported_quote_points": 298
+    },
+    "risk_cuts": 721,
+    "risk_decision_grid": {
+      "cash_only_points": 33,
+      "fully_immediately_executable_points_including_cash_only": 159,
+      "grid_points": 181,
+      "held_fully_immediately_executable_points": 126,
+      "held_points": 148,
+      "held_quote_supported_points": 39,
+      "held_quote_unsupported_points": 109
+    },
+    "risk_decision_held_symbols": 739,
+    "risk_drawdown_exit": {
+      "decision": null,
+      "market": null
+    },
+    "risk_drawdown_quote": {
+      "decision": null,
+      "market": null
+    },
+    "risk_market_grid": {
+      "cash_only_points": 129,
+      "fully_immediately_executable_points_including_cash_only": 634,
+      "grid_points": 721,
+      "held_fully_immediately_executable_points": 505,
+      "held_points": 592,
+      "held_quote_supported_points": 169,
+      "held_quote_unsupported_points": 423
+    },
+    "risk_market_held_failure_reasons": {
+      "ask_age_only_best_level_below_required": 0,
+      "ask_missing": 4,
+      "ask_total_best_level_below_required": 243,
+      "bid_age_only_best_level_below_required": 0,
+      "bid_missing": 14,
+      "bid_total_best_level_below_required": 264,
+      "halted": 0,
+      "independent_locked_or_crossed_two_sided_top": 0
+    },
+    "risk_market_held_symbols": 2956,
+    "safe_projectors_crosslinks_verified": true,
+    "selector_process": {
+      "actual_process_exit_code": 0,
+      "failure": null,
+      "label": "selector-verifier",
+      "peak_db_bytes": 17862656,
+      "peak_sampled_tree_rss_bytes": 79486976,
+      "peak_workspace_bytes": 59364830,
+      "resource_samples": 2,
+      "scope": "sampled trusted same-owner process tree; not hostile sandbox",
+      "wall_seconds": 1.0106263999998646
+    },
+    "selector_sha": "0117a1bf053854d80f7a8f1aea1694ef6ecc4ef37161aa78d1d53ab25096f52b",
+    "settlement": {
+      "actual_cash_minor": 116548955,
+      "actual_nonzero_position_count": 0,
+      "actual_open_order_count": 0,
+      "actual_own_fee_remainder": 570,
+      "actual_own_paid_fee_minor": 202927,
+      "actual_own_receipt_count": 173,
+      "actual_own_turnover_minor": 405854114,
+      "actual_positive_paid_receipts": 173,
+      "actual_terminal_records_sha256": "ca9fd260b74457f3288dd7ac8d2524c419d59b8027feb4784f4a108f6e5fc4d3",
+      "category": "own-fills-positive-fee",
+      "fee_execution_binding_sha256": "536a45dd3e9100d2455de0a1b19d24cf48790e9ac7ea9e7947bb03c874775527",
+      "independent_own_receipts_sha256": "d0712e09c250814ad7bafa672a35738ea88efe574ecffe43289156f986e4398d",
+      "independent_terminal_fee_state_sha256": "07def9f267a6027ca60638ac6b35cfa72f0beb0abb5b09fff0a00bfe394e814a",
+      "plan_commitment": "6bdb7a6e8319049bae843ff2cdf748bb8636bf3e7340a9bad85b22789445de37",
+      "ranking_eligible": false,
+      "score_eligible": false,
+      "terminal_completion_profile": "trusted-owner-bound-preview-completion-v1",
+      "transport_commitment": "9b0d9942386d46286107ad30a8ac9bed4c40f5c47abfa8f879b9b215f9baa4c6",
+      "version": "marketworld-bound-local-preview-actual-outcome-v1"
+    },
+    "slot_status_sha": "ae4c4ba73ffc28ce1588ed2c625c1e890b6c1cfcf4fd73e6b2414743e45f83bd",
+    "target_reference_bp": 48.88635125062438,
+    "target_vwap_bp": 558.2661185179292,
+    "target_vwap_per_symbol": {
+      "F01": 1012.9277131094124,
+      "F06": 1218.8934188271005,
+      "F11": 30.171606011079568,
+      "F16": -28.92826387587588
+    },
+    "target_vwap_scope": "all paid trade parties per day; equal-day daily VWAP then equal-symbol relative change; missing day null; last published reference not traded price; no H0 comparison",
+    "technical_status": "independently-replayed-local-participant-unranked",
+    "zip_bytes": 24097,
+    "zip_sha": "50ada1c37c0c9ee82accc11d457f2ca42a6d92124e2bc4585ed8ef1a4b086162",
+    "artifact_id": 18164333627
+  }
+}

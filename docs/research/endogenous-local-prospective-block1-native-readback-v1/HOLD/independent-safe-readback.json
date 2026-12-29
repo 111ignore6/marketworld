@@ -1,0 +1,207 @@
+{
+  "file_hashes": {
+    "safe-artifact.zip.base64": {
+      "bytes": 23163,
+      "sha": "4134a5579735bc6e977f259234588f5e130d5c079ff037dff53df4dc2a30d1a9"
+    },
+    "safe-independent-local-result.json": {
+      "bytes": 169646,
+      "sha": "64dee0dc9a8694acd5b894750f05b9f14a068127dbb60b1302bb5b8fce2d07f1"
+    },
+    "safe-independent-selector-parity.json": {
+      "bytes": 1076,
+      "sha": "e49b08b3a20e71d3a5bd0861c978db8b3f7bd5602f0ddad4190c93328ea0c140"
+    },
+    "safe-local-slot-status.json": {
+      "bytes": 1759,
+      "sha": "02d36b3d7ac960ac06a6c7105e9dd203dbc3e45f45142eaab7a8b095be9c13a9"
+    },
+    "safe-preimport.json": {
+      "bytes": 148,
+      "sha": "3f951d075eed847ea1f92247556a3a9b08ae73536375841c27df7ad33077099d"
+    }
+  },
+  "summary": {
+    "action_counts": {
+      "background_formal_actions": 150343,
+      "entrant_accepted": 0,
+      "entrant_actions": 0,
+      "entrant_party_fills": 0,
+      "entrant_rejected": 0
+    },
+    "active_receipts": 0,
+    "actual_ack": true,
+    "actual_decisions": 180,
+    "actual_windows": 720,
+    "all_actor_generation": 84000,
+    "cash_pnl_pct": 0,
+    "execution_category": "no-own-fills",
+    "financial": {
+      "actual_cash_only_pnl_minor": 0,
+      "actual_last_trade_mark_equity_minor": 100000000,
+      "actual_paid_fee_minor": 0,
+      "actual_paid_turnover_minor": 0,
+      "actual_settled_cash_minor": 100000000,
+      "fully_flat": true,
+      "holdings_flat": true,
+      "hypothetical_exit_equity_minor": 100000000,
+      "orders_flat": true,
+      "terminal_fully_immediately_executable": true,
+      "terminal_quote_supported": true
+    },
+    "hold_count": 180,
+    "host": {
+      "actual_process_exit_code": 0,
+      "failure": null,
+      "label": "host",
+      "peak_db_bytes": 66084864,
+      "peak_sampled_tree_rss_bytes": 301375488,
+      "peak_workspace_bytes": 153077257,
+      "resource_samples": 1682,
+      "scope": "sampled trusted same-owner process tree; not hostile sandbox",
+      "wall_seconds": 847.7428061
+    },
+    "job_conclusion": "success",
+    "label": "HOLD",
+    "liquidity": {
+      "actual_trade_count": 31965,
+      "actual_turnover_minor": 4595696196,
+      "actual_volume_shares": 1440522,
+      "ask_missing_points": 2,
+      "bid_missing_points": 8,
+      "crossed_two_sided_points": 0,
+      "distinct_market_windows_with_any_trade": 720,
+      "halted_points": 0,
+      "locked_two_sided_points": 0,
+      "neither_side_points": 0,
+      "nonhalted_ordered_two_sided_points": 14390,
+      "nonhalted_points": 14400,
+      "nonhalted_two_sided_points": 14390,
+      "public_symbol_window_points": 14400,
+      "traded_symbol_window_cells": 14268,
+      "two_sided_points": 14390
+    },
+    "member_count": 4,
+    "own_cuts": 181,
+    "participant_exit": 0,
+    "passive_receipts": 0,
+    "positive_paid_receipts": 0,
+    "preimport_verified": true,
+    "primary_process": {
+      "actual_process_exit_code": 0,
+      "failure": null,
+      "label": "verifier",
+      "peak_db_bytes": 17686528,
+      "peak_sampled_tree_rss_bytes": 360706048,
+      "peak_workspace_bytes": 52237752,
+      "resource_samples": 469,
+      "scope": "sampled trusted same-owner process tree; not hostile sandbox",
+      "wall_seconds": 236.37124400000005
+    },
+    "primary_sha": "64dee0dc9a8694acd5b894750f05b9f14a068127dbb60b1302bb5b8fce2d07f1",
+    "receipt_count": 0,
+    "replay_scope": "trusted-local endogenous logical participant session, exact actual HTTP/cuts/ACK, all-account settlement, independent background policy and actual entrant receipt replay, no independent entrant policy selection, blind rank or real-hour claim",
+    "resources": {
+      "host_recorded_elapsed_wall_seconds": 843.4602433,
+      "host_recorded_pre_compaction_database_bytes": 66084864,
+      "host_sampled_peak_operator_process_rss_bytes": 216334336,
+      "host_sampled_peak_operator_root_workspace_bytes": 93419410,
+      "independently_verified_sealed_database_bytes": 17686528,
+      "scope": "host process/root samples and host elapsed record; not independent total-process or system peak, not a market-clock duration"
+    },
+    "risk_coverage": {
+      "expected_decision_points": 181,
+      "expected_market_points": 721,
+      "fully_executable_points": 721,
+      "supported_quote_decision_points": 181,
+      "supported_quote_points": 721
+    },
+    "risk_cuts": 721,
+    "risk_decision_grid": {
+      "cash_only_points": 181,
+      "fully_immediately_executable_points_including_cash_only": 181,
+      "grid_points": 181,
+      "held_fully_immediately_executable_points": 0,
+      "held_points": 0,
+      "held_quote_supported_points": 0,
+      "held_quote_unsupported_points": 0
+    },
+    "risk_decision_held_symbols": 0,
+    "risk_drawdown_exit": {
+      "decision": 0,
+      "market": 0
+    },
+    "risk_drawdown_quote": {
+      "decision": 0,
+      "market": 0
+    },
+    "risk_market_grid": {
+      "cash_only_points": 721,
+      "fully_immediately_executable_points_including_cash_only": 721,
+      "grid_points": 721,
+      "held_fully_immediately_executable_points": 0,
+      "held_points": 0,
+      "held_quote_supported_points": 0,
+      "held_quote_unsupported_points": 0
+    },
+    "risk_market_held_failure_reasons": {
+      "ask_age_only_best_level_below_required": 0,
+      "ask_missing": 0,
+      "ask_total_best_level_below_required": 0,
+      "bid_age_only_best_level_below_required": 0,
+      "bid_missing": 0,
+      "bid_total_best_level_below_required": 0,
+      "halted": 0,
+      "independent_locked_or_crossed_two_sided_top": 0
+    },
+    "risk_market_held_symbols": 0,
+    "safe_projectors_crosslinks_verified": true,
+    "selector_process": {
+      "actual_process_exit_code": 0,
+      "failure": null,
+      "label": "selector-verifier",
+      "peak_db_bytes": 17686528,
+      "peak_sampled_tree_rss_bytes": 2945024,
+      "peak_workspace_bytes": 52238828,
+      "resource_samples": 1,
+      "scope": "sampled trusted same-owner process tree; not hostile sandbox",
+      "wall_seconds": 0.5073081000000457
+    },
+    "selector_sha": "e49b08b3a20e71d3a5bd0861c978db8b3f7bd5602f0ddad4190c93328ea0c140",
+    "settlement": {
+      "actual_cash_minor": 100000000,
+      "actual_nonzero_position_count": 0,
+      "actual_open_order_count": 0,
+      "actual_own_fee_remainder": 0,
+      "actual_own_paid_fee_minor": 0,
+      "actual_own_receipt_count": 0,
+      "actual_own_turnover_minor": 0,
+      "actual_positive_paid_receipts": 0,
+      "actual_terminal_records_sha256": "9434744a67646d90e7cc90c824a6e3de10ae15b69cf4e328f2ef1a856d31e5fa",
+      "category": "no-own-fills",
+      "fee_execution_binding_sha256": "536a45dd3e9100d2455de0a1b19d24cf48790e9ac7ea9e7947bb03c874775527",
+      "independent_own_receipts_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "independent_terminal_fee_state_sha256": "8d8276cd21a9b7d375dff97fdaa26e4675ff2cd5d733ceb8fc1763c38abd507c",
+      "plan_commitment": "6bdb7a6e8319049bae843ff2cdf748bb8636bf3e7340a9bad85b22789445de37",
+      "ranking_eligible": false,
+      "score_eligible": false,
+      "terminal_completion_profile": "trusted-owner-bound-preview-completion-v1",
+      "transport_commitment": "9b0d9942386d46286107ad30a8ac9bed4c40f5c47abfa8f879b9b215f9baa4c6",
+      "version": "marketworld-bound-local-preview-actual-outcome-v1"
+    },
+    "slot_status_sha": "02d36b3d7ac960ac06a6c7105e9dd203dbc3e45f45142eaab7a8b095be9c13a9",
+    "target_reference_bp": 48.88635125062438,
+    "target_vwap_bp": 484.0608173753528,
+    "target_vwap_per_symbol": {
+      "F01": 918.2488908251903,
+      "F06": 1068.2803638402752,
+      "F11": -20.416670353107865,
+      "F16": -29.869314810946367
+    },
+    "target_vwap_scope": "all paid trade parties per day; equal-day daily VWAP then equal-symbol relative change; missing day null; last published reference not traded price; no H0 comparison",
+    "technical_status": "independently-replayed-local-participant-unranked",
+    "zip_bytes": 23163,
+    "zip_sha": "4134a5579735bc6e977f259234588f5e130d5c079ff037dff53df4dc2a30d1a9",
+    "artifact_id": 18165683889
+  }
+}
