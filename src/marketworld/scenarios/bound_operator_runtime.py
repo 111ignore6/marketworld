@@ -659,7 +659,7 @@ def _run_bound_operator(
                 **({"participant_profile": LOCAL_PROFILE, "qualification_only": False}
                    if local is not None else {}),
             })
-            with open_hybrid_manager(db) as manager:
+            with open_hybrid_manager(db, checkpoint_zstd_buffered=local is not None) as manager:
                 _require(manager._store is not None, "actual bound writer unavailable")
                 actors = {
                     r.participant_id: manager.authenticate(run_id, tokens[r.participant_id])
