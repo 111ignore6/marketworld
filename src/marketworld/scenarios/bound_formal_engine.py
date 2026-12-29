@@ -104,6 +104,7 @@ class BoundFormalEngine:
     # Frozen public-known H/H0 subclasses manually initialize the legacy base.
     # They intentionally inherit the absent/default profile, without any new state.
     _endogenous: EndogenousPolicy | None = None
+    _group_entrant_actions: bool = False
 
     def __init__(
         self, manager: RunManager, context: PreparedFeeExecution,
@@ -113,7 +114,11 @@ class BoundFormalEngine:
         private_physical_path: Path, *, stimulus: StimulusProjectionV1,
         expected_stimulus_sha256: str, check_budget: Callable[[], None],
         endogenous: EndogenousPolicy | None = None,
+        group_entrant_actions: bool = False,
     ) -> None:
+        if type(group_entrant_actions) is not bool:
+            raise ValueError("exact optional entrant action group policy required")
+        self._group_entrant_actions = group_entrant_actions
         if (type(context) is not PreparedFeeExecution
                 or type(adapter) is not NominalPhysicalAdapterV1
                 or context.expected_economic_plan_sha256 != adapter.core_sha256
@@ -379,18 +384,7 @@ class BoundFormalEngine:
                 next_ids.add(action.order_id)
         self._check_budget()
         self._poisoned = True
-        receipts: list[ActionReceipt] = []
-        for i, action in enumerate(decision.actions):
-            aid = f"paced-http-full:{n}:{i}"
-            oid = "entrant:" + action.order_id
-            if isinstance(action, Submit):
-                rr = self._manager.submit_order(
-                    self._entrant, aid, oid, action.instrument_id, Side(action.side),
-                    action.price_ticks, action.quantity,
-                )
-            else:
-                rr = self._manager.cancel_order(self._entrant, aid, oid)
-            receipts.append(rr)
+        receipts = self._apply_entrant_actions(decision)
         after = self._cut()
         if after.logical_tick != pending.cut.logical_tick:
             raise RuntimeError("actual decision applied outside designated logical tick")
@@ -403,6 +397,47 @@ class BoundFormalEngine:
         )
         self._close_window()
         return result
+
+    def _apply_entrant_actions(self, decision: EconomicDecision) -> list[ActionReceipt]:
+        """Apply validated actions in original order; only the new local host opts in.
+
+        A bounded FULL transaction encloses already-received action bytes only.
+        No HTTP, entrant code or budget wait is inside. Ordinary market rejection
+        remains a durable receipt. On exception never expose speculative state.
+        """
+        n = decision.round
+
+        def execute() -> list[ActionReceipt]:
+            receipts: list[ActionReceipt] = []
+            for i, action in enumerate(decision.actions):
+                aid = f"paced-http-full:{n}:{i}"
+                oid = "entrant:" + action.order_id
+                if isinstance(action, Submit):
+                    rr = self._manager.submit_order(
+                        self._entrant, aid, oid, action.instrument_id, Side(action.side),
+                        action.price_ticks, action.quantity,
+                    )
+                else:
+                    rr = self._manager.cancel_order(self._entrant, aid, oid)
+                receipts.append(rr)
+            return receipts
+
+        if not self._group_entrant_actions or len(decision.actions) < 2:
+            return execute()
+        run = self._manager.get_run(self._run_id)
+        try:
+            with self._store.action_group():
+                self._store.prefetch_absent_actions(self._run_id, tuple(
+                    (self._entrant.participant_id, f"paced-http-full:{n}:{i}")
+                    for i in range(len(decision.actions))
+                ))
+                receipts = execute()
+            return receipts
+        except BaseException:
+            # The durable prefix is the only recoverable state after a
+            # failed or uncertain group; do not reuse this manager.
+            self._manager._quarantine(run, RuntimeError("entrant action group failed"))
+            raise
 
     def _close_window(self) -> None:
         pending = self._pending
