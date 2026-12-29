@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from marketworld.control.resources import sample_process, workspace_size
+from marketworld.evaluation.endogenous_local_fee_pages import iter_local_final_fee_pages
 from marketworld.evaluation.fee_settlement_trace_v2 import FeeReceiptV2, FeeSettlementTraceV2
 from marketworld.evaluation.intraday_bound_quote_risk_v2 import replay_fee_bound_quote_risk_v2
 from marketworld.evaluation.intraday_research_scoring import _match_action
@@ -216,15 +217,34 @@ def _pages(
 
 
 def _actual_own_orders(manager: RunManager, principal: ParticipantPrincipal,
-                       used_orders: set[str]) -> list[dict[str, Any]]:
+                       used_orders: set[str], *,
+                       prune_inactive: bool = False) -> list[dict[str, Any]]:
+    """Read the actual scoped active orders, optionally shrinking query candidates.
+
+    The opt-in local participant transport and formal engine permanently
+    consume every submitted order ID, including rejected ones. A trusted
+    scoped lookup that actually returns OpenOrderNotFoundError proves that
+    candidate is no longer live and cannot become live in a future cut.
+    Keep live/partially filled/unresolved-cancel IDs; this set is NOT either
+    consumed-ID registry. Preserve the original default historical lookup.
+    """
+    if type(prune_inactive) is not bool:
+        raise ValueError("exact optional local own-order candidate policy required")
     result = []
+    inactive: set[str] = set()
     for oid in sorted(used_orders):
         try:
             found = asdict(manager.own_order(principal, "entrant:" + oid))
         except OpenOrderNotFoundError:
+            if prune_inactive:
+                inactive.add(oid)
             continue
         found["order_id"] = oid
         result.append(found)
+    # Mutate candidate set only after the whole scoped observation succeeds;
+    # stale run, wrong authorization or other lookup failure propagates.
+    if prune_inactive:
+        used_orders.difference_update(inactive)
     return result
 
 
@@ -275,12 +295,14 @@ def _verify_applied_actions(
 def _verify_live_fee_pages(
     db: Path, prepared: PreparedPolicyGenesis, token: str,
     page_groups: Sequence[tuple[BoundFeeWindowCutV2, ...]], final: FormalFinal,
+    *, local_stream: bool = False,
 ) -> dict[str, Any]:
     """Independent sealed account/fee replay compares every live emitted cut.
 
     The independent all-account reducer is absent from the live path. Exact
     actual emitted own receipts are compared once in original durable order.
     """
+    _require(type(local_stream) is bool, "exact optional local fee replay policy required")
     _require(len(page_groups) == DECISIONS + 1 and all(page_groups), "missing actual live own fee cuts")
     originals: list[FeeReceiptV2] = []
     cursor = (1, 0)
@@ -312,18 +334,36 @@ def _verify_live_fee_pages(
                      "independent ordered paid settlement differs from actual live fee cut")
         independent: list[FeeReceiptV2] = []
         request_cursor = (1, 0)
-        for _ in range(len(originals) // 256 + 2):
-            page = trace.private_fee_receipts(
-                token, sequence=request_cursor[0], trade_index=request_cursor[1], limit=256,
-                through_sequence=final.cut.head_sequence,
+        if local_stream:
+            # The new local participant requests exactly the entire immutable
+            # terminal snapshot. Share one independent reducer across pages,
+            # but preserve the old inclusive cursor and exact receipt equality.
+            final_page_seen = False
+            for count, page in enumerate(iter_local_final_fee_pages(
+                trace, token, limit=256,
                 expected_snapshot_head_sha256=final.cut.head_sha256,
-            )
-            independent.extend(page.receipts)
-            request_cursor = (page.next_sequence, page.next_trade_index)
-            if not page.has_more:
-                break
+            ), 1):
+                _require(not final_page_seen and count <= len(originals) // 256 + 2,
+                         "independent streamed own page count differs")
+                _require((page.next_sequence, page.next_trade_index) > request_cursor,
+                         "independent streamed own receipt cursor did not advance")
+                independent.extend(page.receipts)
+                request_cursor = (page.next_sequence, page.next_trade_index)
+                final_page_seen = not page.has_more
+            _require(final_page_seen, "independent streamed own receipt reconstruction incomplete")
         else:
-            raise RuntimeError("independent own receipt reconstruction incomplete")
+            for _ in range(len(originals) // 256 + 2):
+                page = trace.private_fee_receipts(
+                    token, sequence=request_cursor[0], trade_index=request_cursor[1], limit=256,
+                    through_sequence=final.cut.head_sequence,
+                    expected_snapshot_head_sha256=final.cut.head_sha256,
+                )
+                independent.extend(page.receipts)
+                request_cursor = (page.next_sequence, page.next_trade_index)
+                if not page.has_more:
+                    break
+            else:
+                raise RuntimeError("independent own receipt reconstruction incomplete")
         _require(independent == originals and cursor == request_cursor,
                  "live emitted own paid receipts differ from independent actual durable sequence")
         _require(terminal is not None and terminal.sequence == final.cut.head_sequence,
@@ -687,7 +727,10 @@ def _run_bound_operator(
                             "round": n, "tick": frame.cut.logical_tick, "market_window": w,
                             "observation": obs, "world": public["world"],
                             "previous_receipts": prior,
-                            "own_orders": _actual_own_orders(manager, entrant, used_orders),
+                            "own_orders": _actual_own_orders(
+                                manager, entrant, used_orders,
+                                prune_inactive=local is not None,
+                            ),
                             "public_company_profiles": bridge.company_profiles, "max_actions": MAX_ACTIONS,
                             "trading_rules": {
                                 "fee_bps": fee.config.fee_bps,
@@ -768,7 +811,9 @@ def _run_bound_operator(
                          "actual persisted D5 physical branch receipt differs")
                 final_obs = asdict(manager.observation(entrant))
                 _, final_mark = manager.get_run(run_id).value_portfolio(ENTRANT)
-                final_orders = _actual_own_orders(manager, entrant, used_orders)
+                final_orders = _actual_own_orders(
+                    manager, entrant, used_orders, prune_inactive=local is not None,
+                )
                 _require(final_obs["current_tick"] == final.cut.logical_tick
                          and final_obs["market_revision"] == final.cut.revision,
                          "actual final observation differs")
@@ -822,7 +867,10 @@ def _run_bound_operator(
             phase = "independent-live-paid-and-quote-risk-replay"
             bridge.set_operator_phase("independent_paid_risk_replay")
             check_budget()
-            paid = _verify_live_fee_pages(db, prepared, tokens[ENTRANT], live_page_groups, final)
+            paid = _verify_live_fee_pages(
+                db, prepared, tokens[ENTRANT], live_page_groups, final,
+                local_stream=local is not None,
+            )
             _require(paid["independent_terminal_fee_state_sha256"] == engine_fee_sha,
                      "independent actual settled fee state differs")
             risk = replay_fee_bound_quote_risk_v2(
