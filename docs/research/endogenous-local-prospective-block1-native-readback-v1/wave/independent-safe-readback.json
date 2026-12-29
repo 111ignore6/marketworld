@@ -1,0 +1,12 @@
+{
+  "artifact_id": 18165649985,
+  "zip_sha256": "2f10ec786e5b8e02af6523a8b880015467f41be09f5e7a555fc7a3c16b5fa562",
+  "raw_sha256": "443e2b8d71658366a84a34e4321f34421b5176a6a8ab57c481da4c2e68671392",
+  "verified_exact_crc_member": true,
+  "seed": 956294129,
+  "block_index": 1,
+  "first_wave_result": "success",
+  "second_wave_result": "success",
+  "no_reroll": true,
+  "ranking_eligible": false
+}
