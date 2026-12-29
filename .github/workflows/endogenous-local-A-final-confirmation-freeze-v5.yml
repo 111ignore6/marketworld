@@ -1,0 +1,154 @@
+# INERT template outside .github/workflows. Root renders only after exact pre-seed
+# design publication and separate one known-material A-only no-exchange Stage A approval.
+name: Endogenous local A-only technical reproduction freeze
+on:
+  push:
+    branches: [evidence/endogenous-local-A-technical-reproduction-freeze-approved-v5]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: endogenous-local-A-technical-reproduction-freeze-v5
+  cancel-in-progress: false
+jobs:
+  freeze:
+    if: ${{ github.run_attempt == 1 }} # exact one approved no-exchange freeze
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.10'
+          architecture: x64
+      - name: Exact published design, no-exchange approval and native runtime
+        shell: pwsh
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference="Stop"
+          if ($env:GITHUB_RUN_ATTEMPT -ne "1") {throw "no rerun"}
+          $hc="dde80d96073231d73795b2865c453759583ecf10";$ht="cad26702bdd13f105b399ae597badf288cf41c9a"
+          $dc="6dd3895019fca9cb396dd91a91ecafdf8cbad655";$dt="ade3109912c68d0f901f86db02838bb09726ec7f"
+          $ac="41a5fc064bd9d600a9299b6f841614368e62e918";$at="66950e4fceab7e9b411b63a272eac3856fb68019"
+          $vc="e5b003ca382d08dd2ac888b52a7cd677b7a98378";$vt="e20014151eb231eae12c3f03968aeb5da708a838"
+          $sc="2d1b98c4c33e10dd36eae12406fc0207dd77ea10";$st="45ca96ce07317fed2455ac56f73234b463af8368"
+          $bc="6f9b9641207cb543e5f12ef4c88cec7a3af5e9da";$bt="f8bca3ecff210aade9a81a52726048eb4242b9fd"
+          $pa="07f84ffc4ec5128a0ef19fe770f44ff7fb04a406"
+          $designSha="dd991176c2a07fcd0ae8605323e9711c80012d4fdd993c5c65463f8ac14db3d4"
+          $approvalSha="f009053ca1719a57513c44ff2176825bbbdd1258c0d3404cd953094059654ea2"
+          foreach ($pair in @(@($hc,$ht),@($dc,$dt),@($ac,$at),@($vc,$vt),@($sc,$st),@($bc,$bt))) {
+            if ((git rev-parse "$($pair[0])^{tree}") -ne $pair[1]) {throw "exact external source tree differs"}
+          }
+          function Archive([string]$commit,[string]$label,[string[]]$paths) {
+            $out="$env:RUNNER_TEMP\$label"
+            git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$out.zip" $commit @paths
+            if ($LASTEXITCODE -ne 0) {throw "exact git archive failed"}
+            Expand-Archive "$out.zip" $out
+            return $out
+          }
+          $hpath="tools/endogenous_local_participant_launch"
+          $hr=Archive $hc "local-harness" @("$hpath/local_launch.py","$hpath/participant_client.py","$hpath/prior_preview_session.py.txt","$hpath/native_diagnostic_freeze.ps1","$hpath/native_diagnostic_session.ps1","$hpath/native_diagnostic_freeze_workflow_inert.yml.txt","$hpath/native_diagnostic_session_workflow_inert.yml.txt")
+          $runnerDir="$hr\$hpath"
+          $bp="tools/public_known_hold_pair_native/native_driver.py"
+          $base=Archive $bc "local-prior-helper" @($bp)
+          Copy-Item "$base\$bp" "$runnerDir\prior_native_driver.py"
+          $sp="tools/endogenous_local_participant"
+          $sdk=Archive $sc "local-sdk" @("$sp/endogenous_local_participant_sdk_v1.py","$sp/base_bound_admission_sdk.py.txt")
+          Copy-Item "$sdk\$sp\endogenous_local_participant_sdk_v1.py","$sdk\$sp\base_bound_admission_sdk.py.txt" $runnerDir
+          $apol="docs/research/entrant-independent-a-next-v1/policy.py"
+          $apr=Archive $pa "local-policy-a" @($apol)
+          Copy-Item "$apr\$apol" "$runnerDir\policy-A.py"
+          $sel="7901b515e5aab4f5799c410d7420844ee123eefb";$selt="fce21846bf19e253a3d5607210ba3a7edfe1f587"
+          if ((git rev-parse "$sel^{tree}") -ne $selt -or (git rev-parse "$pa^{commit}") -ne $pa) {throw "exact selector/policy commit differs"}
+          $vp="tools/endogenous_local_external_verifier"
+          $v=Archive $vc "local-external-verifier" @("$vp/verify_endogenous_local_external_v1.py","$vp/endogenous_participant_actor_replay_v1.py","$vp/endogenous_actor_replay_v1.py","$vp/verify_bound_external_v3.py")
+          $verifierDir="$v\$vp"
+          $selectorPath="$vp/verify_local_selector_parity_v1.py"
+          $selector=Archive $sel "local-selector-verifier" @($selectorPath)
+          Copy-Item "$selector\$selectorPath" "$runnerDir\verify_local_selector_parity_v1.py"
+          $oc="2fcbe9d7389c3de1e269002c0f92189c54eef531";$ot="f7723472599ffdacf7efdd3e54546f0ddc7028c0"
+          if ((git rev-parse "$oc^{tree}") -ne $ot) {throw "exact original RED archive tree differs"}
+          $odp="docs/research/endogenous-local-participant-stage-a-actual-v1/frozen-local/design.json"
+          $obp="docs/research/endogenous-local-participant-stage-a-actual-v1/frozen-local/block.json"
+          $osp="docs/research/endogenous-local-participant-stage-b-safe-readback-v1/A/safe-local-slot-status.json"
+          $owp="docs/research/endogenous-local-participant-stage-b-safe-readback-v1/wave/endogenous-wave-status.json"
+          $old=Archive $oc "original-A-safe-proof" @($odp,$obp,$osp,$owp)
+          $oldDesign="$old\$odp";$oldBlock="$old\$obp";$oldStatus="$old\$osp";$oldWave="$old\$owp"
+          $rc="c88c45fb53662346521a967fd6e80cd3ad902dcc";$rt="b425ddf5b42492bdd1edeb887d73a1606bef24ea"
+          if ((git rev-parse "$rc^{tree}") -ne $rt) {throw "prior diagnostic RED tree differs"}
+          $rp="docs/research/endogenous-local-A-technical-reproduction-stage-b-safe-readback-v1/safe-local-slot-status.json"
+          $red=Archive $rc "prior-diagnostic-A-red" @($rp)
+          if ((Get-FileHash "$red\$rp" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "16cc58bb3c4aeae94a7123150f64dbe4fec4caf30bfc35936012240ccf20d487") {throw "prior diagnostic RED bytes differ"}
+          $r3c="1c76e3ca0590523ac8e3dc602faf99d95e7de34c";$r3t="19b15ec843e50850f4d8296e8116c24e0fdb6195"
+          if ((git rev-parse "$r3c^{tree}") -ne $r3t) {throw "prior digest confirmation RED tree differs"}
+          $r3p="docs/research/endogenous-local-A-digest-confirmation-stage-b-safe-readback-v2/safe-local-slot-status.json"
+          $red3=Archive $r3c "prior-digest-confirmation-A-red" @($r3p)
+          if ((Get-FileHash "$red3\$r3p" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "5a0e4831f2ee1f9808ffe302de9b56a0e2f9f3fbfb58dad829f086e31387bcf9") {throw "prior digest confirmation RED bytes differ"}
+          $r4c="ec2cb92526f773629f43982cc16ecdd5e3baff32";$r4t="aa5998a7e69cc781fda97fac8b7856daaa69982e"
+          if ((git rev-parse "$r4c^{tree}") -ne $r4t) {throw "prior integrated confirmation RED tree differs"}
+          $r4p="docs/research/endogenous-local-A-final-confirmation-stage-b-safe-readback-v3/safe-local-slot-status.json"
+          $red4=Archive $r4c "prior-integrated-confirmation-A-red" @($r4p)
+          if ((Get-FileHash "$red4\$r4p" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "0a6e530cd49a750ca9abad4ba8c63a3bb2bb3b77ab6b863a34bf114f018ff0f2") {throw "prior integrated confirmation RED bytes differ"}
+          $r5c="ceb66f2feb963044a852941f0bf8066d5505165c";$r5t="f1ce698879342b2e764d8aff4b2a347c44294385"
+          if ((git rev-parse "$r5c^{tree}") -ne $r5t) {throw "prior group checkpoint confirmation RED tree differs"}
+          $r5p="docs/research/endogenous-local-A-final-confirmation-stage-b-safe-readback-v4/safe-local-slot-status.json"
+          $red5=Archive $r5c "prior-group-checkpoint-A-red" @($r5p)
+          if ((Get-FileHash "$red5\$r5p" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "da574275deaee8f031fdf51b62cc2d24ca7b28991a7b3595fda25c317d3c3470") {throw "prior group checkpoint confirmation RED bytes differ"}
+          $frc="dd5b6b2906d99b0f0d08437df703e21a1000db4f";$frt="42d2ea35b4fd36a7e4d5b36639b4c0301aef6268"
+          if ((git rev-parse "$frc^{tree}") -ne $frt) {throw "first production actual regression readback tree differs"}
+          $frp="docs/research/endogenous-local-production-first-entry-readback-v1/safe-readback.json"
+          $fr=Archive $frc "actual-production-first-window-regression" @($frp)
+          if ((Get-FileHash "$fr\$frp" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "f976773541789502a257bede39b27cbca70032aab3e7f2ecd617c3fd75192218") {throw "first production regression safe readback differs"}
+
+
+          $gc="715f1fe004fafc49f0015b47228e34d3cdec98c7";$gt="6fb8424dcdb590a75fab862fb848c47e2eb87304"
+          if ((git rev-parse "$gc^{tree}") -ne $gt) {throw "actual native formal group short readback tree differs"}
+          $gp="docs/research/endogenous-local-native-background-group-profile-v1/native-group-profile-safe-exact.zip"
+          $gpr=Archive $gc "native-formal-group-abba-proof" @($gp)
+          if ((Get-FileHash "$gpr\$gp" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "c8ddd8f3686a1e80c5d9b56e546f9deba10359b567fdec464be5bfeaac6efae0") {throw "native formal group ABBA safe ZIP differs"}
+          $cc="cfb94d7cc8f87fb88b701c0f9a13b4bc0e2043d7";$ct="d664c954ae9a363e9e1b90edfb48beef8a337a16"
+          if ((git rev-parse "$cc^{tree}") -ne $ct) {throw "actual native checkpoint short readback tree differs"}
+          $cp="docs/research/endogenous-local-checkpoint-native-parity-v1/native-checkpoint-safe-exact.zip"
+          $csp="docs/research/endogenous-local-checkpoint-native-parity-v1/safe-status.json"
+          $cpr=Archive $cc "native-checkpoint-parity-proof" @($cp,$csp)
+          if ((Get-FileHash "$cpr\$cp" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "74c65409b4de8d3fab6368af731dfb699e4f18da69543d3c09d98f044e551440" -or (Get-FileHash "$cpr\$csp" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "6911650f471787db56c9345d94a639b971185adb6dc0bdac9d30d4f8615a48d5") {throw "native checkpoint safe proof differs"}
+
+
+
+
+          $dp="docs/research/endogenous-local-A-final-confirmation-v5/design.json"
+          $dr=Archive $dc "endogenous-design" @($dp)
+          $design="$dr\$dp"
+          $ap="docs/research/endogenous-local-A-final-confirmation-v5/freeze-approval.json"
+          $ar=Archive $ac "endogenous-stage-a-approval" @($ap)
+          $approval="$ar\$ap"
+          if ((Get-FileHash $design -Algorithm SHA256).Hash.ToLowerInvariant() -ne $designSha -or (Get-FileHash $approval -Algorithm SHA256).Hash.ToLowerInvariant() -ne $approvalSha) {throw "exact design/approval raw bytes differ"}
+          $owner=Get-Content $approval -Raw | ConvertFrom-Json -AsHashtable
+          if ($owner.design_commit -ne $dc -or $owner.source_commit -ne $sc -or $owner.source_tree -ne $st) {throw "approval not bound to published design commit"}
+          $prior="$env:RUNNER_TEMP\exact-prior-runtime.zip"
+          $headers=@{Authorization="Bearer $env:GH_READ_TOKEN";Accept="application/vnd.github+json"}
+          Invoke-WebRequest -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/18076524963/zip" -OutFile $prior
+          Remove-Item Env:GH_READ_TOKEN
+          & "$runnerDir\native_diagnostic_freeze.ps1" -PriorRuntimeZip $prior -Design $design -ExpectedDesignSha $designSha -Approval $approval -ExpectedApprovalSha $approvalSha -RunnerDir $runnerDir -VerifierDir $verifierDir -OriginDesign $oldDesign -OriginBlock $oldBlock -OriginAStatus $oldStatus -OriginWaveStatus $oldWave -OutputRoot "$env:RUNNER_TEMP\endogenous-local-A-diagnostic-freeze"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: success()
+        with:
+          name: endogenous-local-A-technical-reproduction-frozen-no-market
+          path: ${{ runner.temp }}/endogenous-local-A-diagnostic-freeze/bundle/
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: failure()
+        with:
+          name: endogenous-local-A-technical-reproduction-freeze-red-safe-only
+          path: |
+            ${{ runner.temp }}/endogenous-local-A-diagnostic-freeze/bundle/safe-dependency-closure.json
+            ${{ runner.temp }}/endogenous-local-A-diagnostic-freeze/bundle/expected-artifacts.json
+            ${{ runner.temp }}/endogenous-local-A-diagnostic-freeze/bundle/safe-preimport.json
+            ${{ runner.temp }}/endogenous-local-A-diagnostic-freeze/bundle/frozen-local/safe-freeze-summary.json
+          if-no-files-found: warn
+# No actual exchange, DB, raw nominal ledger, new seed/key, Stage B dispatch or implicit approval.
