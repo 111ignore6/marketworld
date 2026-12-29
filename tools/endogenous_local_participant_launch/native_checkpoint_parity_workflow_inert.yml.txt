@@ -1,0 +1,141 @@
+# INERT native checkpoint exact-byte/recovery and large synthetic timing. No market or private snapshot.
+name: Endogenous local checkpoint encoding native parity and timing v1
+on:
+  push:
+    branches: [evidence/endogenous-local-checkpoint-native-parity-approved-v1]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: endogenous-local-checkpoint-native-parity-v1
+  cancel-in-progress: false
+jobs:
+  checkpoint-native-parity:
+    if: ${{ false }} # separate exact reviewed native activation only
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.10'
+          architecture: x64
+      - name: Exact offline native install and checkpoint parity/timing
+        shell: pwsh
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference="Stop"
+          $out="$env:RUNNER_TEMP\endogenous-local-checkpoint-native"
+          $safe="$out\safe"
+          New-Item -ItemType Directory -Force $safe | Out-Null
+          $hc="01e7a8a109cdd5e9233d2c2b425d6b90b8352978";$ht="ea62b88e6f849e4bd0fd625c5725f85f418b5a96"
+          $lc="__EXACT_CHECKPOINT_LAUNCHER_COMMIT__";$lt="__EXACT_CHECKPOINT_LAUNCHER_TREE__"
+          $bc="9f0f06f8f1ea667e771d4b86d7d7fee50f622693";$bt="44765cd2658df1c4e3eba78b94d58effdeeb212f"
+          $priorSha="28283a2cf8e4794644bbd335c1b908c98da4d6b7dd7cf714bfe465ad57e8f41d"
+          $priorManifest="f3621d58d392dd39ed14d160e4dc5aa6a8050ed27ca76abe9ffb5b6a00e410f0"
+          $lockSha="e71afbb5bab082075688fc431eed842754dd49a8b94c2ce3146357d0fa2ad0af"
+          $mapSha="38ee72735f01af7d0fd20fc508245a25f074185e1a6b19beedf87fd552c956e9"
+          $status=[ordered]@{version="marketworld-endogenous-local-checkpoint-native-status-v1";host_commit=$hc;host_tree=$ht;launcher_commit=$lc;launcher_tree=$lt;actual_full_market=$false;actual_local_terminal_ack=$false;ranking_eligible=$false;score_eligible=$false;no_reroll=$true;success=$false;phase="bootstrap"}
+          function RunChecked([scriptblock]$Cmd) { & $Cmd; if ($LASTEXITCODE -ne 0) {throw "external command failed"} }
+          function CheckSha([string]$p,[string]$sha) {
+            if ($sha -notmatch '^[0-9a-f]{64}$' -or (Get-FileHash $p -Algorithm SHA256).Hash.ToLowerInvariant() -ne $sha) {throw "exact raw hash differs"}
+          }
+          try {
+            if ($env:GITHUB_RUN_ATTEMPT -ne "1") {throw "attempt1 only"}
+            RunChecked {python -I -B -c "import sys,platform;assert sys.version_info[:3]==(3,12,10) and platform.system()=='Windows' and platform.machine().lower() in ('amd64','x86_64')"}
+            foreach ($pair in @(@($hc,$ht),@($lc,$lt),@($bc,$bt))) {
+              if ((git rev-parse "$($pair[0])^{tree}") -ne $pair[1]) {throw "exact source tree differs"}
+            }
+            $hpath="docs/research/bound-native-qualification-v1"
+            $rpath="tools/endogenous_local_participant_launch"
+            RunChecked {git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$out\harness.zip" $bc $hpath}
+            Expand-Archive "$out\harness.zip" "$out\harness"
+            $h="$out\harness\$hpath"
+            CheckSha "$h\harness-input-map.json" $mapSha
+            $map=Get-Content "$h\harness-input-map.json" -Raw | ConvertFrom-Json -AsHashtable
+            foreach ($name in $map.Keys) {CheckSha "$h\$name" $map[$name]}
+            RunChecked {git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$out\runner.zip" $lc "$rpath/benchmark_checkpoint_native.py"}
+            Expand-Archive "$out\runner.zip" "$out\runner-raw"
+            $runner="$out\runner-raw\$rpath"
+            CheckSha "$runner\benchmark_checkpoint_native.py" "a999759698735553df73c9a487970d241ebc146d9e687dfc3a9256f9f9b8dbbe"
+            $status.phase="exact-offline-runtime"
+            $prior="$out\prior.zip"
+            $headers=@{Authorization="Bearer $env:GH_READ_TOKEN";Accept="application/vnd.github+json"}
+            Invoke-WebRequest -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/18076524963/zip" -OutFile $prior
+            Remove-Item Env:GH_READ_TOKEN
+            CheckSha $prior $priorSha
+            Expand-Archive $prior "$out\prior"
+            $p="$out\prior"
+            RunChecked {python -I -B "$h\artifact_manifest.py" verify $p $priorManifest}
+            CheckSha "$p\runtime-win-cp312-hashes.txt" $lockSha
+            $bundle="$out\bundle"
+            New-Item -ItemType Directory $bundle,"$bundle\host" | Out-Null
+            Copy-Item "$p\builder-lock.txt","$p\runtime-win-cp312-hashes.txt","$p\prior-runtime-win-cp312-hashes.txt" $bundle
+            Copy-Item -Recurse "$p\builder-wheelhouse","$p\wheelhouse" $bundle
+            if ((Get-ChildItem "$bundle\wheelhouse" -File).Count -ne 20) {throw "runtime wheel count differs"}
+            RunChecked {git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$bundle\source.zip" $hc}
+            Expand-Archive "$bundle\source.zip" "$out\raw-source"
+            RunChecked {python -m venv --copies "$out\builder"}
+            $builder="$out\builder\Scripts\python.exe"
+            RunChecked {& $builder -m pip install --require-hashes --no-deps --no-index --find-links "$bundle\builder-wheelhouse" -r "$bundle\builder-lock.txt"}
+            RunChecked {& $builder -m pip check}
+            RunChecked {& $builder -m pip wheel --no-index --no-build-isolation --no-deps --wheel-dir "$bundle\host" "$out\raw-source"}
+            $hostWheel=Get-ChildItem "$bundle\host\*.whl"
+            if ($hostWheel.Count -ne 1) {throw "exactly one host wheel"}
+            RunChecked {& $builder -I -B "$h\dependency_closure.py" $hostWheel.FullName "$bundle\wheelhouse" "$bundle\prior-runtime-win-cp312-hashes.txt" "$bundle\runtime-win-cp312-hashes.txt" "$safe\safe-dependency-closure.json"}
+            RunChecked {python -I -B "$h\artifact_manifest.py" expected $bundle $hc $ht $lockSha}
+            RunChecked {python -I -B "$h\artifact_manifest.py" preinstall $bundle}
+            RunChecked {python -m venv --copies --without-pip "$out\runtime"}
+            $runtime="$out\runtime\Scripts\python.exe"
+            RunChecked {python -m pip --python $runtime install --require-hashes --no-deps --no-index --no-compile --find-links "$bundle\wheelhouse" -r "$bundle\runtime-win-cp312-hashes.txt"}
+            RunChecked {python -m pip --python $runtime install --no-index --no-deps --no-compile $hostWheel.FullName}
+            RunChecked {python -m pip --python $runtime check}
+            RunChecked {python -I -B "$h\artifact_manifest.py" preimport $bundle "$out\runtime\Lib\site-packages\marketworld" "$safe\safe-preimport.json"}
+            $raw="$out\raw-source\tools\endogenous_local_participant"
+            $status.phase="actual-checkpoint-parity"
+            $timer=[Diagnostics.Stopwatch]::StartNew()
+            & $runtime -I -B "$raw\test_checkpoint_fragment_parity.py" 1>"$out\fragment.stdout" 2>"$out\fragment.stderr"
+            $status.fragment_exit_code=$LASTEXITCODE
+            $frag=@(Get-Content "$out\fragment.stderr" | Where-Object {$_ -match '^Ran 3 tests in [0-9.]+s$'})
+            if ($status.fragment_exit_code -ne 0 -or $frag.Count -ne 1) {throw "actual previous/fragment checkpoint parity RED"}
+            $status.fragment_tests=3
+            & $runtime -I -B "$raw\test_checkpoint_buffered_parity.py" 1>"$out\bounded.stdout" 2>"$out\bounded.stderr"
+            $status.bounded_exit_code=$LASTEXITCODE
+            $bounded=@(Get-Content "$out\bounded.stderr" | Where-Object {$_ -match '^Ran 3 tests in [0-9.]+s$'})
+            if ($status.bounded_exit_code -ne 0 -or $bounded.Count -ne 1) {throw "actual fragment/bounded checkpoint parity RED"}
+            $status.bounded_tests=3
+            $status.phase="large-synthetic-checkpoint-timing"
+            & $runtime -I -B "$runner\benchmark_checkpoint_native.py" --reference-test-file "$raw\test_checkpoint_fragment_parity.py" --host-commit $hc --host-tree $ht --safe-output "$safe\safe-checkpoint-timing.json" 1>"$out\timing.stdout" 2>"$out\timing.stderr"
+            $status.timing_exit_code=$LASTEXITCODE
+            $timer.Stop()
+            $status.probes_wall_seconds=$timer.Elapsed.TotalSeconds
+            if ($status.timing_exit_code -ne 0 -or -not (Test-Path "$safe\safe-checkpoint-timing.json")) {throw "native checkpoint timing RED"}
+            $timing=Get-Content "$safe\safe-checkpoint-timing.json" -Raw | ConvertFrom-Json -AsHashtable
+            if ($timing.version -ne "marketworld-native-large-checkpoint-fragment-timing-v1" -or $timing.host_commit -ne $hc -or $timing.host_tree -ne $ht -or $timing.exact_all_compressed_decoded_bytes_equal -ne $true -or $timing.actual_market -ne $false -or $timing.ranking_eligible -ne $false -or $timing.raw_canonical_bytes -ne 7728020 -or $timing.raw_sha256 -ne "2435771be819f144fa8b0fbbf7daedcec489b18e98439362080eff726a027aef" -or $timing.bounded_raw_cap_bytes -ne 16777216 -or $timing.bounded_raw_segment_capacity_bytes -gt 16777216 -or $timing.results.Count -ne 6 -or (($timing.results | ForEach-Object {$_.encoder}) -join ",") -ne "previous,fragment,bounded,bounded,fragment,previous") {throw "exact timing scope/order differs"}
+            foreach ($r in $timing.results) {
+              if ($r.compressed_sha256 -ne $timing.compressed_sha256 -or $r.raw_sha256 -ne $timing.raw_sha256 -or $r.compressed_bytes -ne $timing.compressed_bytes -or $r.rss_sampling_count -lt 2) {throw "native exact checkpoint hash/RSS parity differs"}
+            }
+            $status.success=$true
+            $status.phase="complete-checkpoint-engineering-only"
+          } catch {
+            $status.failure_class=$_.Exception.GetType().Name
+            throw
+          } finally {
+            $status | ConvertTo-Json -Depth 8 -Compress | Set-Content -Encoding utf8 "$safe\safe-status.json"
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: endogenous-local-checkpoint-native-safe-only
+          path: |
+            ${{ runner.temp }}/endogenous-local-checkpoint-native/safe/safe-status.json
+            ${{ runner.temp }}/endogenous-local-checkpoint-native/safe/safe-dependency-closure.json
+            ${{ runner.temp }}/endogenous-local-checkpoint-native/safe/safe-preimport.json
+            ${{ runner.temp }}/endogenous-local-checkpoint-native/safe/safe-checkpoint-timing.json
+          if-no-files-found: warn
+          retention-days: 90
+# No actual DB, private checkpoint, raw snapshot or process-log upload.
