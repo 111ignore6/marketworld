@@ -1,14 +1,14 @@
 # INERT template outside .github/workflows. Root renders only after exact pre-seed
 # design publication and separate one-block, no-exchange Stage A approval.
-name: Endogenous local participant Windows block freeze
+name: Endogenous local participant fresh public Windows block freeze v2
 on:
   push:
-    branches: [evidence/endogenous-local-participant-native-freeze-approved-v1]
+    branches: [evidence/endogenous-local-participant-native-fresh-freeze-approved-v2]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: endogenous-local-participant-one-freeze-v1
+  group: endogenous-local-participant-fresh-freeze-v2
   cancel-in-progress: false
 jobs:
   freeze:
@@ -51,6 +51,11 @@ jobs:
             Expand-Archive "$out.zip" $out
             return $out
           }
+          $greenCommit="09dcda036e90a4b7207a3a37bfa303b830ce7067";$greenTree="c1551ac5eda269e45601da20bdf7fa9004cf70e9"
+          if ((git rev-parse "$greenCommit^{tree}") -ne $greenTree) {throw "actual V5 independent A readback tree differs"}
+          $gp="docs/research/endogenous-local-A-final-confirmation-stage-b-safe-readback-v5"
+          $green=Archive $greenCommit "actual-independent-A-v5-green" @("$gp/safe-local-slot-status.json","$gp/safe-independent-local-result.json","$gp/safe-independent-selector-parity.json")
+          if ((Get-FileHash "$green\$gp\safe-local-slot-status.json" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "f3fd51140a78ce74c2b62a74fa98abd2a2fc2c856a99d7a23152dec758ac0e4f" -or (Get-FileHash "$green\$gp\safe-independent-local-result.json" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "1d94739cb3f1eefb5cbe74bb2f95f1377d395afadc1a98331231de63a34c96e1" -or (Get-FileHash "$green\$gp\safe-independent-selector-parity.json" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "52db2f8317576dbcd32ae8281b70025a8193dbe5b0cb5cee26e3b50c2fd15063") {throw "actual A independent raw safe readback differs"}
           $hpath="tools/endogenous_local_participant_launch"
           $hr=Archive $hc "local-harness" @("$hpath/local_launch.py","$hpath/participant_client.py","$hpath/policy-HOLD.py","$hpath/policy-RANDOM.py","$hpath/prior_preview_session.py.txt","$hpath/native_freeze.ps1","$hpath/native_session.ps1","$hpath/native_freeze_workflow_inert.yml.txt","$hpath/native_session_workflow_inert.yml.txt")
           $runnerDir="$hr\$hpath"

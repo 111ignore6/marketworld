@@ -1,4 +1,4 @@
-# INERT source-only hosted Windows one fresh local participant session.
+# INERT source-only hosted Windows one fresh public cohort v2 participant session.
 param(
  [Parameter(Mandatory=$true)][string]$FrozenZip,
  [Parameter(Mandatory=$true)][string]$ExpectedZipSha,
@@ -42,6 +42,9 @@ try {
  CheckSha "$bundle\runtime-win-cp312-hashes.txt" $RuntimeLockSha
  CheckSha "$bundle\frozen-local\block.json" $ExpectedBlockSha
  $b=Get-Content "$bundle\frozen-local\block.json" -Raw | ConvertFrom-Json -AsHashtable
+ CheckSha "$bundle\frozen-local\design.json" $b.design_sha256
+ $d=Get-Content "$bundle\frozen-local\design.json" -Raw | ConvertFrom-Json -AsHashtable
+ if ($d.version -ne "marketworld-endogenous-local-public-fresh-block-design-v2" -or $d.source_commit -ne "2d1b98c4c33e10dd36eae12406fc0207dd77ea10" -or $d.source_tree -ne "45ca96ce07317fed2455ac56f73234b463af8368" -or $d.local_operational_policy_sha256 -ne "d6621fa5ae3275bafd8a5cba1c7899e451c90c8f8151e13a0f96ca9e8bb50ad3") {throw "fresh corrected cohort only"}
  CheckSha "$bundle\frozen-local\freeze-approval.json" $b.freeze_approval_sha256
  $owner=Get-Content "$bundle\frozen-local\freeze-approval.json" -Raw | ConvertFrom-Json -AsHashtable
  CheckSha $PSCommandPath $owner.runner_files_sha256["native_session.ps1"]
