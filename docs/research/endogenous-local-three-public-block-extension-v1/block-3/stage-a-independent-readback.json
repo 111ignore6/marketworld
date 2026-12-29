@@ -1,0 +1,62 @@
+{
+  "actual_native_preimport": {
+    "all_raw_package_files_equal": true,
+    "package_files_checked": 309,
+    "package_sha256": "dcc9fa7ff79261ba2307685bc25c40664e9e9585492e069bff53a8c289dd6f25"
+  },
+  "all_manifest_files_verified": true,
+  "approval_sha256": "e1ab156757c330755f750f214c526ec13a6a184981d49781ab76ce6592ea5dd3",
+  "block_sha256": "b9b16882ba95102eae583d403ad215951982924ef1a5c5a878d4721ddc2ee46c",
+  "control_key_commitment": "713b21e7d0acf550c6057f9078cba23b67020fce6130e906fb99ec5536e40f97",
+  "design_sha256": "e6953b8f96cfadade867c5dc8818b817ea915192572cc018f01cdb15444f85d7",
+  "launch_authorized": false,
+  "manifest_sha256": "4a6e190788eaca44ee0829efd039c8e614fda8f8b39d5ab6d26e197ab86b4237",
+  "material": {
+    "counter": 0,
+    "nonce": "5dd394fd961c2ce6acb8522453abbe3cab897e2ff0b2ed9fcb5762643bff2067",
+    "seed": 169673649
+  },
+  "members": 73,
+  "no_exchange_no_DB": true,
+  "nominal_baseline_ledger_sha256": "96c56256da84ae624811d03645bbde66d2fc6eafbd436884ec56a705c4941aa6",
+  "nominal_shocked_ledger_sha256": "3704a3b00017da99c1ddb35c1230ecc0d49a01aee2a1d7a175a5d4997fe460e9",
+  "same_precommit_except_policy": true,
+  "slots": [
+    {
+      "label": "HOLD",
+      "policy_commit": "de226a6b90edc8bd64811f17563155742f29f431",
+      "policy_sha256": "ee8f56ab57da0bcb39556318df23dcde1d65ac4a5291c6584ee2a128d7738ca7",
+      "precommit_sha256": "150f6799c5d9f9e5599f4512cafb9940fc346f49f9d3ada650508d4dad9097cc"
+    },
+    {
+      "label": "A",
+      "policy_commit": "07f84ffc4ec5128a0ef19fe770f44ff7fb04a406",
+      "policy_sha256": "8baebae3bd358783ffd696c443087a9b0f4bf8eecf20e2382126c6baa7ab0239",
+      "precommit_sha256": "628ca8237c09ac831ffe01f91402ce0d2c15caf616ac8a0490605969b7316733"
+    },
+    {
+      "label": "B",
+      "policy_commit": "ad4c424679f3861cd5c10eb58d073286c869a8c8",
+      "policy_sha256": "4c1496dc64db673969cbbd3bb7f64fc300fafa17caec276282b0d130c4e71d9f",
+      "precommit_sha256": "872522bbc5ac4ae3c70f28ce282558dc73c240718abfa8c0386cb749f6040133"
+    },
+    {
+      "label": "RANDOM",
+      "policy_commit": "de226a6b90edc8bd64811f17563155742f29f431",
+      "policy_sha256": "036150ecaa7736d011e3062b226e6d7069f3df77be468807c9e2a8d8ef7b1317",
+      "precommit_sha256": "535a75e198e94315ec96f10ff8759e0133db1710c8a6cd5e729afde5ba71748f"
+    }
+  ],
+  "source_commit": "2d1b98c4c33e10dd36eae12406fc0207dd77ea10",
+  "source_tree": "45ca96ce07317fed2455ac56f73234b463af8368",
+  "zip_bytes": 11408987,
+  "zip_sha256": "5e66a4e03469f5558e9f93c8879d5b96f7c48feabb2afb60a82f1214da1d96e5",
+  "index": 3,
+  "artifact_id": 18164801588,
+  "run_id": 52567641865,
+  "run_head": "892fd5f9a640f74ed0006b9e47746e895e537063",
+  "master_design_sha256": "6fe281577eb91d2fa08f0fdcef090394f80640d4c5bf87eccbab410341479925",
+  "master_draw_sha256": "d5778359ab91e9f80c761caa40777080ce6f0ba3427d989863f17b73982152d1",
+  "computed_independently_from_raw_zip": true,
+  "no_actual_sessions": true
+}
