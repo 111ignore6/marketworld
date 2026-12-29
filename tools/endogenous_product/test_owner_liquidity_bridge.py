@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import runpy
 import tempfile
+import os
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -85,6 +86,121 @@ class BridgeGuardTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "digest mismatch"):
                     B["diagnose"](a, runner, h)
                 child.assert_not_called()
+
+
+class CopyGuardTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="mw-liquidity-copy-guard-")
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)/"primary"
+        self.diag = Path(self.temp.name)/"diagnostic"
+        self.operator = self.root/"operator"
+        self.operator.mkdir(parents=True)
+        self.diag.mkdir()
+        self.db = self.operator/"full.sqlite3"
+        self.db.write_bytes(b"disposable expected source bytes"*10)
+        self.sid = "test-owner"
+        self.sha = U["file_sha"](self.db)
+        self.iv = {"files":{"full.sqlite3":{"bytes":self.db.stat().st_size,"sha256":self.sha}}}
+        self.primary = {"sealed_database_sha256":self.sha}
+        self.legacy = {"protected":True,"owner":"S-1-5-32-544","rules":[
+            {"sid":principal,"access":"Allow","inherited":False,"rights":2032127,
+             "inheritance":0,"propagation":0}
+            for principal in ("S-1-5-18","S-1-5-32-544","S-1-3-4")
+        ]}
+        self.target_acl = {"protected":False,"owner":"S-1-5-32-544","rules":[]}
+        self.acl = Mock()
+        self.acl.no_reparse.side_effect = lambda path: (
+            (_ for _ in ()).throw(ValueError("reparse prohibited"))
+            if path.is_symlink() else None
+        )
+        self.acl.directory_acl_ok.return_value=True
+        self.acl.read_acl.side_effect=lambda path,sid,file=False: (
+            self.legacy if path==self.db else self.target_acl
+        )
+        self.acl.inherited_file_acl_ok.side_effect=lambda a,sid:a is self.target_acl
+        self.h=SimpleNamespace(GIB=1<<30,file_sha=U["file_sha"])
+
+    def copy(self, root=None, diag=None, iv=None, primary=None):
+        return B["copy_verified_db"](self.h,self.acl,self.sid,self.sid,root or self.root,
+                                     diag or self.diag,iv or self.iv,primary or self.primary)
+
+    def test_exact_known_legacy_acl_and_copy_cleanup(self):
+        self.assertEqual(B["original_db_acl_profile"](self.legacy,self.acl,self.sid),
+                         "exact-python0700-owner-rights-system-administrators-v1")
+        p, proof = self.copy()
+        self.assertEqual(U["file_sha"](self.db),self.sha)
+        self.assertEqual(U["file_sha"](p),self.sha)
+        self.assertFalse(os.path.samefile(self.db,p))
+        self.assertEqual(proof["transient_copy_disk_bytes"],self.db.stat().st_size)
+        self.assertEqual(proof["copy_buffer_limit_bytes"],1<<20)
+        self.assertGreater(proof["copy_rss_samples"],0)
+        self.assertTrue(proof["strict_inherited_target_acl"])
+        B["remove_owned_copy"](self.acl,p)
+        self.assertFalse(p.exists())
+        self.assertEqual(U["file_sha"](self.db),self.sha)
+
+    def test_arbitrary_acl_owner_flags_are_not_accepted(self):
+        import copy
+        for transform in (
+            lambda x:x["rules"][0].update(sid="arbitrary-grant"),
+            lambda x:x.update(owner="unrelated-owner"),
+            lambda x:x["rules"][0].update(inherited=True),
+            lambda x:x["rules"].append(dict(x["rules"][0])),
+            lambda x:x["rules"][0].update(access="Deny"),
+        ):
+            a=copy.deepcopy(self.legacy);transform(a)
+            with self.assertRaises(ValueError):
+                B["original_db_acl_profile"](a,self.acl,self.sid)
+        self.acl.directory_acl_ok.return_value=False
+        with self.assertRaisesRegex(ValueError,"protection differs"):
+            self.copy()
+        self.assertFalse((self.diag/B["COPY_NAME"]).exists())
+
+    def test_no_arbitrary_path_hash_size_disk_or_hardlinks(self):
+        target=self.diag/B["COPY_NAME"]
+        badiv={"files":{"full.sqlite3":{"bytes":self.db.stat().st_size+1,"sha256":self.sha}}}
+        with self.assertRaises(ValueError):
+            self.copy(iv=badiv)
+        with self.assertRaises(ValueError):
+            self.copy(primary={"sealed_database_sha256":"0"*64})
+        with self.assertRaises(ValueError):
+            self.copy(diag=self.operator)
+        with patch.object(B["copy_verified_db"].__globals__["shutil"],"disk_usage",
+                          return_value=SimpleNamespace(free=0)):
+            with self.assertRaisesRegex(ValueError,"reserve"):
+                self.copy()
+        self.h.GIB=16
+        with self.assertRaises(ValueError):
+            self.copy()
+        self.h.GIB=1<<30
+        hardlink=self.operator/"extra-link"
+        os.link(self.db,hardlink)
+        try:
+            with self.assertRaisesRegex(ValueError,"hardlink"):
+                self.copy()
+        finally:
+            hardlink.unlink()
+        target.write_bytes(b"unrelated existing destination")
+        with self.assertRaises(ValueError):
+            self.copy()
+        self.assertEqual(target.read_bytes(),b"unrelated existing destination")
+        self.assertEqual(U["file_sha"](self.db),self.sha)
+
+    def test_bad_copied_hash_and_wrong_target_acl_cleanup(self):
+        target=self.diag/B["COPY_NAME"]
+        self.h.file_sha=lambda p: "0"*64 if p==target else U["file_sha"](p)
+        with self.assertRaisesRegex(ValueError,"copy/hash"):
+            self.copy()
+        self.assertFalse(target.exists())
+        self.assertEqual(U["file_sha"](self.db),self.sha)
+        self.h.file_sha=U["file_sha"]
+        self.acl.inherited_file_acl_ok.return_value=False
+        self.acl.inherited_file_acl_ok.side_effect=lambda a,sid: False
+        with self.assertRaisesRegex(ValueError,"copy/hash"):
+            self.copy()
+        self.assertFalse(target.exists())
+        self.assertEqual(U["file_sha"](self.db),self.sha)
 
 
 if __name__ == "__main__":

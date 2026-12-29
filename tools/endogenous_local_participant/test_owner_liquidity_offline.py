@@ -4,6 +4,9 @@ from __future__ import annotations
 import hashlib
 import tempfile
 import unittest
+import runpy
+from types import SimpleNamespace
+from unittest.mock import Mock
 from pathlib import Path
 
 from marketworld.evaluation.intraday_bound_quote_risk_v2 import (
@@ -24,7 +27,11 @@ from marketworld.storage.v10_init import InitManifest
 class OfflineReplayTests(unittest.TestCase):
     def test_actual_five_closed_cuts_and_original_identity(self):
         with tempfile.TemporaryDirectory(prefix="marketworld-liquidity-offline-") as tmp:
-            db = Path(tmp) / "actual.sqlite3"
+            root = Path(tmp)/"primary"
+            diag = Path(tmp)/"diagnostic"
+            (root/"operator").mkdir(parents=True)
+            diag.mkdir()
+            db = root/"operator/full.sqlite3"
             manifest = FeePolicyInitManifestV2(
                 schema_version=2, fee_policy="account-carry-fee-v1",
                 genesis=InitManifest.model_validate({
@@ -118,6 +125,36 @@ class OfflineReplayTests(unittest.TestCase):
             )
             self.assertEqual(old, again)
             self.assertEqual(file_sha(db), before)
+            # Actual short V14 replay from an exact distinct copied DB. ACLs
+            # are controlled test doubles on Linux; separate native original
+            # genesis probe measured real DACL and exclusive-copy primitive.
+            bridge = runpy.run_path(str(Path(__file__).resolve().parents[1]/
+                                       "endogenous_product/owner_liquidity_bridge.py"))
+            sid="fixture-owner"
+            acl=Mock()
+            acl.directory_acl_ok.return_value=True
+            legacy={"owner":"S-1-5-32-544","protected":True,"rules":[
+                {"sid":p,"access":"Allow","inherited":False,"rights":2032127,
+                 "inheritance":0,"propagation":0}
+                for p in ("S-1-5-18","S-1-5-32-544","S-1-3-4")]}
+            target_acl={"owner":"S-1-5-32-544","protected":False,"rules":[]}
+            acl.read_acl.side_effect=lambda p,*a,**k: legacy if p==db else target_acl
+            acl.inherited_file_acl_ok.side_effect=lambda a,s: a is target_acl
+            h=SimpleNamespace(GIB=1<<30,file_sha=file_sha)
+            iv={"files":{"full.sqlite3":{"bytes":db.stat().st_size,"sha256":before}}}
+            snap, copy_report=bridge["copy_verified_db"](
+                h,acl,sid,sid,root,diag,iv,{"sealed_database_sha256":before})
+            try:
+                self.assertEqual(evaluate_diagnostic(snap,context,"entrant",risk,policy,**kwargs),result)
+                self.assertEqual(file_sha(db),file_sha(snap))
+                self.assertTrue(copy_report["copy_distinct_identity"])
+                print("short V14 copy bytes=%d sampled RSS=%d samples=%d" %
+                      (copy_report["transient_copy_disk_bytes"],copy_report["copy_sampled_process_rss_bytes"],
+                       copy_report["copy_rss_samples"]))
+            finally:
+                bridge["remove_owned_copy"](acl,snap)
+            self.assertFalse(snap.exists())
+            self.assertEqual(file_sha(db),before)
 
 
 if __name__ == "__main__":

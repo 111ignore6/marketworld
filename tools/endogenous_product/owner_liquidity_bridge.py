@@ -11,7 +11,9 @@ import json
 import os
 from pathlib import Path
 import runpy
+import shutil
 import subprocess
+import time
 import sys
 import types
 
@@ -20,7 +22,11 @@ ADDON = HERE.parents[1]
 UTIL = runpy.run_path(str(HERE / "owner_liquidity_identity.py"))
 RUNNER_SHA = "ad6c63741221a63f1969d69a22205af47ea295b518abe5db75da42e89b67add4"
 FREEZE_VERSION = "marketworld-owner-liquidity-sibling-precommit-v1"
-INPUT_VERSION = "marketworld-owner-liquidity-offline-input-v1"
+INPUT_VERSION = "marketworld-owner-liquidity-offline-copy-input-v2"
+COPY_NAME = "private-liquidity-evaluation-copy.sqlite3"
+COPY_BUFFER = 1 << 20
+COPY_DISK_RESERVE = 64 << 20
+LEGACY_DACL_SIDS = {"S-1-5-18", "S-1-5-32-544", "S-1-3-4"}
 TIERS = (100_000, 1_000_000, 10_000_000)
 
 
@@ -117,6 +123,131 @@ def protected_read(h, acl, sid, path, expected=None, *, lf=False):
     return h.read(path, expected or h.file_sha(path), lf=lf)
 
 
+def original_db_acl_profile(a, acl, sid):
+    # CPython 3.12.10 mkdir(0700) protects SYSTEM, Administrators and
+    # Owner Rights (S-1-3-4); original V14 stages in this directory and
+    # publishes via hard link. Accept no arbitrary other principals.
+    owner_ok = a["owner"] in {sid, "S-1-5-18", "S-1-5-32-544"}
+    if owner_ok and acl.inherited_file_acl_ok(a, sid):
+        return "direct-inherited-owner-system-v1"
+    rules = a["rules"]
+    if (
+        owner_ok and a["protected"] is True and len(rules) == 3
+        and {r["sid"] for r in rules} == LEGACY_DACL_SIDS
+        and all(r["access"] == "Allow" and r["inherited"] is False
+                and r["rights"] == 2032127 and r["inheritance"] == 0
+                and r["propagation"] == 0 for r in rules)
+    ):
+        return "exact-python0700-owner-rights-system-administrators-v1"
+    raise ValueError("original DB ACL differs from strict known publication profiles")
+
+
+def authorize_original_db(h, acl, sid, root, iv, independent):
+    operator = root / "operator"
+    source = operator / "full.sqlite3"
+    acl.no_reparse(root); acl.no_reparse(operator); acl.no_reparse(source)
+    need(acl.directory_acl_ok(acl.read_acl(root, sid), sid)
+         and acl.directory_acl_ok(acl.read_acl(operator, sid), sid),
+         "original owner/operator protection differs")
+    UTIL["regular"](source)
+    stat = source.stat()
+    nlink = getattr(stat, "st_nlink", None)
+    need(nlink is None or nlink == 1, "original DB unexpected hardlink count")
+    item = iv["files"]["full.sqlite3"]
+    need(type(item["bytes"]) is int and 0 < item["bytes"] <= h.GIB
+         and stat.st_size == item["bytes"]
+         and item["sha256"] == independent["sealed_database_sha256"] == h.file_sha(source)
+         and not any(source.with_name(source.name + suffix).exists()
+                     for suffix in ("-wal", "-shm", "-journal", ".writer-lock")),
+         "original sealed DB size/hash/sidecar identity differs")
+    profile = original_db_acl_profile(acl.read_acl(source, sid, file=True), acl, sid)
+    return source, item, profile
+
+
+def remove_owned_copy(acl, copy_path):
+    # Destination and sidecars were verified absent before exclusive creation;
+    # no symlink/junction is ever followed or removed through its target.
+    for p in (copy_path, *(copy_path.with_name(copy_path.name+s)
+                           for s in ("-wal", "-shm", "-journal", ".writer-lock"))):
+        acl.no_reparse(p)
+        if p.exists():
+            need(p.is_file(), "unexpected non-file evaluation copy artifact")
+            p.unlink()
+
+
+def copy_verified_db(h, acl, sid, dsid, root, diagnostic_root, iv, independent):
+    # Trusted completed original root/primary result/inventory already checked.
+    # Recheck source publication and use a new strict-inherited regular file.
+    from marketworld.control.resources import sample_process
+    source, item, profile = authorize_original_db(h, acl, sid, root, iv, independent)
+    target = diagnostic_root / COPY_NAME
+    acl.no_reparse(diagnostic_root); acl.no_reparse(target)
+    need(diagnostic_root != root and diagnostic_root.parent == root.parent
+         and acl.directory_acl_ok(acl.read_acl(diagnostic_root, dsid), dsid)
+         and not target.exists()
+         and not any(target.with_name(target.name+s).exists()
+                     for s in ("-wal", "-shm", "-journal", ".writer-lock")),
+         "fresh protected sibling evaluation destination required")
+    retained_bytes = 0
+    for directory, dirs, files in os.walk(root, followlinks=False):
+        for name in dirs + files:
+            path = Path(directory)/name
+            acl.no_reparse(path)
+            if path.is_file():
+                retained_bytes += path.stat().st_size
+    need(retained_bytes + item["bytes"] + COPY_DISK_RESERVE <= h.GIB
+         and shutil.disk_usage(diagnostic_root).free >= item["bytes"] + COPY_DISK_RESERVE,
+         "evaluation copy transient storage reserve unavailable")
+    before = time.perf_counter()
+    total = samples = peak_rss = 0
+    def sample():
+        nonlocal samples, peak_rss
+        measured = sample_process(os.getpid())
+        if measured is not None:
+            samples += 1
+            peak_rss = max(peak_rss, measured.rss_bytes)
+            need(measured.rss_bytes <= h.GIB, "evaluation copy process RSS cap exceeded")
+    created = False
+    try:
+        sample()
+        with source.open("rb") as src, target.open("xb") as dst:
+            created = True
+            while True:
+                block = src.read(COPY_BUFFER)
+                if not block:
+                    break
+                total += len(block)
+                need(total <= item["bytes"], "original DB grew during snapshot copy")
+                dst.write(block)
+                sample()
+            dst.flush(); os.fsync(dst.fileno())
+        acl.no_reparse(target)
+        UTIL["regular"](target)
+        ta = acl.read_acl(target, dsid, file=True)
+        need(acl.inherited_file_acl_ok(ta, dsid)
+             and ta["owner"] in {dsid, "S-1-5-18", "S-1-5-32-544"}
+             and not os.path.samefile(source, target)
+             and getattr(target.stat(), "st_nlink", 1) == 1
+             and total == target.stat().st_size == item["bytes"]
+             and h.file_sha(target) == h.file_sha(source) == item["sha256"],
+             "exclusive inherited evaluation copy/hash differs")
+        sample()
+        need(samples > 0, "evaluation copy RSS sampling unavailable")
+        return target, {
+            "source_acl_profile": profile, "copy_bytes": total,
+            "copy_sha256": item["sha256"], "copy_buffer_limit_bytes": COPY_BUFFER,
+            "transient_copy_disk_bytes": total, "disk_reserve_bytes": COPY_DISK_RESERVE,
+            "original_retained_workspace_bytes": retained_bytes,
+            "copy_sampled_process_rss_bytes": peak_rss, "copy_rss_samples": samples,
+            "copy_elapsed_seconds": time.perf_counter()-before,
+            "copy_distinct_identity": True, "strict_inherited_target_acl": True,
+        }
+    except BaseException:
+        if created:
+            remove_owned_copy(acl, target)
+        raise
+
+
 def verify_completed(a, runner, h, root, acl, sid, pre):
     need(runner.gate_decision(a, h, root, acl, sid) == "complete", "original completion gate missing")
     status = protected_read(h, acl, sid, root / "safe-local-product-status.json")
@@ -145,8 +276,7 @@ def verify_completed(a, runner, h, root, acl, sid, pre):
     for path, key in ((trace, "client_trace_sha256"), (binding, "callback_binding_sha256")):
         need(acl.inherited_file_acl_ok(acl.read_acl(path, sid, file=True), sid)
              and h.file_sha(path) == iv[key], "original protected participant binding differs")
-    for p in (operator / "full.sqlite3",):
-        need(acl.inherited_file_acl_ok(acl.read_acl(p, sid, file=True), sid), "original DB ACL differs")
+    authorize_original_db(h, acl, sid, root, iv, independent)
     risk = protected_read(h, acl, sid, operator / "private-bound-risk-evidence.json",
                           iv["files"]["private-bound-risk-evidence.json"]["sha256"], lf=True)
     evidence = protected_read(h, acl, sid, operator / "private-full-local-participant-evidence.json",
@@ -207,41 +337,63 @@ def diagnose(a, runner, h):
     tmp = a.diagnostic_root / "private-liquidity-pending.json"
     final = a.diagnostic_root / "safe-liquidity-diagnostic.json"
     need(not tmp.exists() and not final.exists(), "retained diagnostic attempt already exists")
-    h.record(inp, descriptor)
-    need(acl.inherited_file_acl_ok(acl.read_acl(inp, dsid, file=True), dsid), "diagnostic input ACL differs")
-    # This child is intentionally a DIFFERENT evaluator module tree and identity,
-    # but shares the delivered CPython/runtime dependencies; no host invocation.
-    bootstrap = ("import runpy,sys; src,script,*args=sys.argv[1:]; "
-                 "sys.path.insert(0,src); sys.argv=[script,*args]; "
-                 "runpy.run_path(script,run_name='__main__')")
-    result = subprocess.run(
-        [sys.executable, "-I", "-B", "-X", "utf8", "-c", bootstrap, str(ADDON / "src"),
-         str(HERE / "evaluate_owner_liquidity.py"), str(inp), h.file_sha(inp), str(tmp)],
-        cwd=a.diagnostic_root, env=h._clean_env(), stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1800, check=False,
-    )
-    need(result.returncode == 0, "isolated evaluator failed")
-    aggregate = protected_read(h, acl, dsid, tmp)
-    need(aggregate["evaluator_source_sha256"] == frozen["evaluator_source_sha256"]
-         and aggregate["original_independent_result_sha256"] == status["independent_result_sha256"]
-         and aggregate["diagnostic_precommit_sha256"] == a.diagnostic_precommit_sha256
-         and aggregate["policy_sha256"] == frozen["liquidity_policy_sha256"]
-         and aggregate["original_db_sha256"] == independent["sealed_database_sha256"]
-         and aggregate["original_verified_head_sha256"] == descriptor["verified_head_sha256"]
-         and aggregate["symbol_cells"] == 721 * len(fee.config.instruments)
-         and aggregate["ranking_eligible"] is False and aggregate["score_eligible"] is False
-         and aggregate["original_db_unchanged"] is True
-         and h.inventory(root / "operator") == iv["files"]
-         and h.file_sha(root / "safe-independent-local-result.json") == status["independent_result_sha256"]
-         and h.file_sha(root / "private-precommit.json") == a.precommit_sha256
-         and h.file_sha(root / "private-activation-seal.json") == a.activation_sha256
-         and h.file_sha(root / "private-local-external-inventory.json") == independent["inventory_sha256"]
-         and h.file_sha(root / "participant" / "private-sdk-trace.jsonl") == iv["client_trace_sha256"]
-         and h.file_sha(root / "private-callback-binding.json") == iv["callback_binding_sha256"]
-         and all(h.file_sha(root / name) == pre[key] for name, key in runner.FILE_KEYS.items()),
-         "isolated evaluator evidence or original retained input differs")
+    need(not inp.exists(), "retained diagnostic descriptor already exists")
+    snapshot, copy_report = copy_verified_db(h, acl, sid, dsid, root, a.diagnostic_root, iv, independent)
+    try:
+        descriptor.update(copy_db_name=COPY_NAME, copy_db_sha256=copy_report["copy_sha256"],
+                          copy_db_bytes=copy_report["copy_bytes"])
+        h.record(inp, descriptor)
+        need(acl.inherited_file_acl_ok(acl.read_acl(inp, dsid, file=True), dsid), "diagnostic input ACL differs")
+        # This child is intentionally a DIFFERENT evaluator module tree and identity,
+        # but shares the delivered CPython/runtime dependencies; no host invocation.
+        bootstrap = ("import runpy,sys; src,script,*args=sys.argv[1:]; "
+                     "sys.path.insert(0,src); sys.argv=[script,*args]; "
+                     "runpy.run_path(script,run_name='__main__')")
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", "-X", "utf8", "-c", bootstrap, str(ADDON / "src"),
+             str(HERE / "evaluate_owner_liquidity.py"), str(inp), h.file_sha(inp), str(tmp)],
+            cwd=a.diagnostic_root, env=h._clean_env(), stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1800, check=False,
+        )
+        need(result.returncode == 0, "isolated evaluator failed")
+        aggregate = protected_read(h, acl, dsid, tmp)
+        need(aggregate["evaluator_source_sha256"] == frozen["evaluator_source_sha256"]
+             and aggregate["original_independent_result_sha256"] == status["independent_result_sha256"]
+             and aggregate["diagnostic_precommit_sha256"] == a.diagnostic_precommit_sha256
+             and aggregate["policy_sha256"] == frozen["liquidity_policy_sha256"]
+             and aggregate["original_db_sha256"] == independent["sealed_database_sha256"]
+             and aggregate["evaluation_reads_copy_only"] is True
+             and aggregate["evaluation_copy_sha256"] == h.file_sha(snapshot) == copy_report["copy_sha256"]
+             and not any(snapshot.with_name(snapshot.name+x).exists() for x in ("-wal","-shm","-journal",".writer-lock"))
+             and h.file_sha(root/"operator/full.sqlite3") == copy_report["copy_sha256"]
+             and aggregate["original_verified_head_sha256"] == descriptor["verified_head_sha256"]
+             and aggregate["symbol_cells"] == 721 * len(fee.config.instruments)
+             and aggregate["ranking_eligible"] is False and aggregate["score_eligible"] is False
+             and aggregate["original_db_unchanged"] is True
+             and h.inventory(root / "operator") == iv["files"]
+             and h.file_sha(root / "safe-independent-local-result.json") == status["independent_result_sha256"]
+             and h.file_sha(root / "private-precommit.json") == a.precommit_sha256
+             and h.file_sha(root / "private-activation-seal.json") == a.activation_sha256
+             and h.file_sha(root / "private-local-external-inventory.json") == independent["inventory_sha256"]
+             and h.file_sha(root / "participant" / "private-sdk-trace.jsonl") == iv["client_trace_sha256"]
+             and h.file_sha(root / "private-callback-binding.json") == iv["callback_binding_sha256"]
+             and all(h.file_sha(root / name) == pre[key] for name, key in runner.FILE_KEYS.items()),
+             "isolated evaluator evidence or original retained input differs")
+    finally:
+        remove_owned_copy(acl, snapshot)
+    need(not snapshot.exists() and h.file_sha(root/"operator/full.sqlite3")==copy_report["copy_sha256"],
+         "evaluation copy cleanup or original sealed DB differs")
+    aggregate = {**aggregate, "copy_resource_report": copy_report,
+                 "evaluation_copy_cleanup_verified": True,
+                 "original_source_db_unchanged": True,
+                 "child_aggregate_sha256": h.file_sha(tmp)}
+    staged = final.with_name(final.name+".tmp")
+    h.record(staged, aggregate)
+    need(acl.inherited_file_acl_ok(acl.read_acl(staged, dsid, file=True), dsid),
+         "final aggregate ACL differs")
+    tmp.unlink()
     # Windows rename without replacement, as primary owner runner gate uses.
-    os.rename(tmp, final)
+    os.rename(staged, final)
     print(json.dumps({"diagnostic_result": str(final), "result_sha256": h.file_sha(final),
                       "ranking_eligible": False, "original_session_unchanged": True}), flush=True)
 

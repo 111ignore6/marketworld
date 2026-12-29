@@ -20,7 +20,7 @@ def main():
     inp, expected, out = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3])
     desc = U["read"](inp, expected)
     if (
-        desc["version"] != "marketworld-owner-liquidity-offline-input-v1"
+        desc["version"] != "marketworld-owner-liquidity-offline-copy-input-v2"
         or desc["evaluator_source_sha256"] != U["evaluator_sha"](ADDON)
         or desc["ranking_eligible"] is not False or desc["score_eligible"] is not False
         or inp.parent != out.parent or out.name != "private-liquidity-pending.json"
@@ -66,13 +66,28 @@ def main():
         expected_economic_plan_sha256=desc["economic_plan_sha256"],
         expected_actual_source_sha256=desc["actual_source_sha256"],
     )
+    # This independent evaluator opens only the pre-authorized exclusive
+    # diagnostic sibling copy, never the legacy-published original DB.
+    source = root / "operator" / "full.sqlite3"
+    copied = inp.parent / "private-liquidity-evaluation-copy.sqlite3"
+    U["regular"](copied)
+    if (desc["copy_db_name"] != copied.name
+        or desc["copy_db_sha256"] != desc["db_sha256"]
+        or type(desc["copy_db_bytes"]) is not int
+        or not 0 < desc["copy_db_bytes"] <= 1 << 30
+        or copied.stat().st_size != desc["copy_db_bytes"]
+        or copied.samefile(source)
+        or getattr(copied.stat(), "st_nlink", 1) != 1
+        or U["file_sha"](copied) != desc["copy_db_sha256"]
+    ):
+        raise ValueError("exact protected evaluation copy differs")
     lp = dict(desc["liquidity_policy"])
     lp["reference_prices_ticks"] = tuple(tuple(p) for p in lp["reference_prices_ticks"])
     lp["notional_tiers_minor"] = tuple(lp["notional_tiers_minor"])
     policy = LiquidityPolicy(**lp)
     risk = BoundQuoteRiskPolicyV2(**desc["risk_policy"])
     aggregate = evaluate_diagnostic(
-        root / "operator" / "full.sqlite3", context, desc["entrant"], risk, policy,
+        copied, context, desc["entrant"], risk, policy,
         expected_liquidity_policy_sha256=desc["liquidity_policy_sha256"],
         expected_risk_policy_sha256=desc["risk_policy_sha256"],
         expected_risk_execution_sha256=desc["risk_execution_sha256"],
@@ -82,8 +97,11 @@ def main():
         expected_state_fingerprint=desc["state_fingerprint"],
         expected_risk_rows_sha256=desc["risk_rows_sha256"],
     )
+    if U["file_sha"](source) != desc["db_sha256"] or U["file_sha"](copied) != desc["copy_db_sha256"]:
+        raise ValueError("source or exact evaluation copy changed")
     U["write"](out, {
-        **aggregate, "evaluator_source_sha256": desc["evaluator_source_sha256"],
+        **aggregate, "evaluation_copy_sha256": desc["copy_db_sha256"],
+        "evaluation_reads_copy_only": True, "evaluator_source_sha256": desc["evaluator_source_sha256"],
         "diagnostic_precommit_sha256": desc["diagnostic_precommit_sha256"],
         "original_independent_result_sha256": desc["original_independent_result_sha256"],
         "original_inventory_sha256": desc["original_inventory_sha256"],

@@ -51,14 +51,29 @@ $diagnosticPrecommit = "<diagnostic_precommit_sha256 printed before run>"
 
 The bridge verifies original completion gate, terminal ACK, independent result,
 source commitments, manifest/edition, protected retained inventory, original
-DB hash and replay head. It starts a separate process with the precommitted
+DB hash and replay head. It requires exact protected owner/SYSTEM parent and
+operator directory ACLs. The original V14 publication uses Python 3.12.10
+mode-0700 staging and hardlink publication; the only additional permitted
+source DACL is the exact known protected full-control SYSTEM / builtin
+Administrators / Owner Rights layout, with verified expected owner and
+single-link file identity. Unknown principals, extra grants, reparse points,
+sidecars or changed inventory/hash remain rejected. The bridge copies into a
+fresh exclusive sibling file, enforces the original strict inherited
+owner/SYSTEM target ACL and exact source/copy digest, and never changes the
+original source ACL. Copy uses a 1 MiB buffer and checks 64 MiB disk reserve
+plus a 1 GiB retained-workspace/copy ceiling; sampled process RSS and transient
+copy bytes are reported. It starts a separate process with the precommitted
 add-on source checkout at the front of its import path. This uses the same
 delivered CPython/dependencies, but explicitly a **different evaluator source
 identity**, not the original installed host module. No files are replaced in
 the portable product. No host/Agent is launched, no network, no credentials are
-transmitted. Every exact closed cut is reconciled against the independent fee
-trace. Original risk rows hash, final head, state fingerprint and DB hash must
-agree. The bridge verifies the complete original retained inventory again.
+transmitted. Every exact closed cut from the distinct copy is
+reconciled against the independent fee trace. Original risk rows hash, final
+head, state fingerprint and DB hash must agree. The bridge verifies the
+complete original retained inventory again and removes the exclusive copy
+on success or error. A successful aggregate exposes the copy cleanup and
+source unchanged checks. No old declaration can be silently reused after
+this source revision.
 
 Success publishes only protected sibling `safe-liquidity-diagnostic.json`.
 If failure occurs, no successful diagnostic is published; the original primary
@@ -86,11 +101,32 @@ or generalized market-effectiveness claim follows from this metric.
 
 ## Verification scope
 
+The first full completed-owner optional gate 52565004034 retained a genuine
+primary 720/180/181/721 ACK and full independent verification, but the old
+optional bridge failed before evaluator input was written. No diagnostic
+result was published and the original primary and package bytes stayed
+unchanged (readback e6370fcd). The original V14 native genesis-only publication
+ACL probe 52568126786 found that the original published DB fails the old
+strict-inherited-file ACL check, whereas an exclusive clean sibling copy passes
+with exact bytes and independently recovered head/state. The native proof
+readback is 542f3ecf. This is a source-specific blocker, not evidence of
+arbitrary unauthorized principals: exact [CPython 3.12.10 mkdir implementation](https://github.com/python/cpython/blob/v3.12.10/Modules/posixmodule.c#L5024-L5034)
+and [Microsoft Owner Rights SID documentation](https://learn.microsoft.com/en-us/windows/security/identity-protection/access-control/security-identifiers)
+identify the known legacy protected source ACL; this revision checks exact
+well-known SIDs rather than inferring any unknown ACE. The source hardlink
+publication must remain regular, single-link after staging cleanup, with
+verified committed bytes and strictly protected parent directories. The
+new bridge copy guards are tested locally; a full completed-owner run of
+this corrected optional bridge is **not** yet verified. Do not reuse the
+previous preview freeze with this revised evaluator source identity.
+
 The standalone diagnostic and separate offline adapter have local short real
 fee-bound V14 SQLite fixture coverage: actual fills, thin/one-sided/empty books,
 FIFO/fee arithmetic, five independently verified closed cuts, original risk
 output equality, failed identity checks and unchanged durable bytes. Fixture
 and platform-neutral bridge guard tests do not qualify Windows ACL or the
-full product add-on command. No prior full sample was replayed or rerun for
-this add-on. Before routine use, run a separate native short fixture/smoke
-against the exact approved source; retain failures.
+full product add-on command. One explicitly approved same known engineering sample was run for the first
+optional full gate; its primary passed and diagnostic RED is retained. No
+new full owner rerun was performed for the narrow copy correction. Before
+routine use, complete a separately predeclared actual owner session diagnostic;
+retain failures.
