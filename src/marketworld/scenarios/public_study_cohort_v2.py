@@ -121,6 +121,8 @@ def _rules() -> dict[str, Any]:
         },
         "grid": {"history_sessions": 120, "market_windows": 720, "decisions": 180,
                  "terminal_logical_tick": 841, "hold_cuts": 181, "pre_effect_windows": 192,
+                 "calendar": "zero-based-public-day-D0=w1-D8=w193-D10=w241",
+                 "nominal_truth_absolute_day": "120+public.day",
                  "physical_acceptance": [144, 264, 36], "own_fact": [145, 265, 37],
                  "physical_effect": [193, 313], "physical_public_release": [241, 361]},
         "H0": {"physical_command": None, "fact_grant": None, "physical_announcement": False},
@@ -477,6 +479,9 @@ def compute_nominal_contrast(baseline: NetworkWorld, shocked: NetworkWorld) -> N
              and len(baseline.truth) == len(shocked.truth) == 150
              and len(baseline.trading) == len(shocked.trading) == 720,
              "nominal contrast exact pair/horizon required")
+    # PublicWindow.day is zero-based on the formal horizon: D8 starts w193,
+    # D10 starts w241. Nominal AccountedDay.day is absolute, with 120 history
+    # sessions before D0. Do not subtract one from either coordinate.
     reference: dict[tuple[str, str, int], Fraction] = {}
     seller: dict[tuple[str, str, int], dict[str, Any]] = {}
     seller_rows: list[dict[str, Any]] = []
@@ -488,9 +493,9 @@ def compute_nominal_contrast(baseline: NetworkWorld, shocked: NetworkWorld) -> N
     for role, world in (("H0", baseline), ("H", shocked)):
         for day in (3, 4, 5, 10, 11, 12):
             prices: dict[str, list[int]] = {sym: [] for sym in TARGETS}
-            for offset, window in enumerate(world.trading[(day-1)*24:day*24]):
+            for offset, window in enumerate(world.trading[day*24:(day+1)*24]):
                 marks = dict(window.reference_ticks)
-                _require((window.day, window.window) == (day-1, offset)
+                _require((window.day, window.window) == (day, offset)
                          and len(window.reference_ticks) == 20 and set(marks) == all_symbols
                          and all(type(v) is int and v > 0 for v in marks.values()),
                          "nominal public reference window support differs")
@@ -501,9 +506,9 @@ def compute_nominal_contrast(baseline: NetworkWorld, shocked: NetworkWorld) -> N
                 reference[role, sym, day] = Fraction(sum(prices[sym]), 24)
         for sym in TARGETS:
             for day in range(8, 18):
-                ledger = world.truth[120+day-1]
+                ledger = world.truth[120+day]
                 flows = {r.symbol: r for r in ledger.flows}
-                _require(ledger.day == 120+day-1 and len(ledger.flows) == 20
+                _require(ledger.day == 120+day and len(ledger.flows) == 20
                          and set(flows) == all_symbols,
                          "nominal seller flow chronology/roster differs")
                 f = flows[sym]

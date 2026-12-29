@@ -33,6 +33,8 @@ defect justifies stopping unattempted slots.
    exact source runtime artifact lock. Instantiate `NominalSlotV2` for
    each, including exact `compute_nominal_contrast(baseline,shocked)`: all 24 public
    reference windows D3–5/D10–12, equal-day/equal-symbol rational paired DiD;
+   zero-based public calendar: D0 begins w1, D8 begins w193, D10 begins
+   w241, and nominal truth day is 120+public.day (do not subtract one);
    seller-side final/internal paid quantities and receipt components D8–17,
    ordered H0 then H, target symbol then day, with row digest, pooled H−H0
    deltas and per-supplier/day divergence flags. No buyer-side double count.
@@ -84,9 +86,17 @@ wrong slot/nonce/stimulus, changed fixed rules despite recomputed hashes,
 wrong source lineage, nested unknown fields, duplicate fee editions, wrong
 template, and unexpected physical H0 announcements. Positive fixtures check
 separate H0/H commitments and actual authored public news timing. Synthetic
-full-window reference and seller-row cancellation fixture yields exact −25/2bp,
-zero pooled paid deltas but true component divergence (binding), and rejects
-missing reference support or malformed seller chronology. No nominal
+full-window reference and seller-row cancellation fixture now uses a distinct
+price and paid quantity for each day, deliberate D9/D13 decoy marks, and D8/D17
+seller changes. The independently derived expected contrast is −125/2bp,
+with zero pooled paid deltas but true component divergence (binding), and the
+exact ordered seller row digest. The first source-only implementation
+(bc6b729…) mistakenly treated formal days as one-based and computed
++2750/13bp instead (wrong sign), excluded D17 and included D7 in seller rows.
+The corrected calendar test is RED on that prior exact source and GREEN on
+the corrected source (all nine tests), including against coordinated profile
+dependencies. Missing D10 first-window reference or malformed D8 absolute
+seller chronology are rejected. No nominal
 ledger generated, no market or DB opened, no workflow activated.
 
 This source-only branch depends on the coordinated endogenous policy/core
