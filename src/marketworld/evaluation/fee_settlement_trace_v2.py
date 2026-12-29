@@ -734,6 +734,15 @@ class _Reducer:
         )
 
 
+def _reuse_file_identity(database: Path) -> tuple[Path, int, int, int, int]:
+    """Private immutable-file check for explicitly shared live trace instance."""
+    path = database.resolve(strict=True)
+    stat = path.stat()
+    if not path.is_file() or stat.st_ino <= 0 or stat.st_size <= 0:
+        raise ValueError("shared fee replay requires identifiable regular sealed DB")
+    return path, stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
+
+
 class FeeSettlementTraceV2:
     """One fixed, chain-verified read-only snapshot; operator-only cut provider.
 
@@ -742,10 +751,16 @@ class FeeSettlementTraceV2:
     Use on sealed/stable offline snapshot, not a long-lived live writer cursor.
     """
 
-    def __init__(self, database: Path, context: PreparedFeeExecution):
+    def __init__(
+        self, database: Path, context: PreparedFeeExecution, *,
+        reusable_snapshot: bool = False,
+    ):
+        if type(reusable_snapshot) is not bool:
+            raise ValueError("exact optional shared snapshot flag required")
         if type(context) is not PreparedFeeExecution:
             raise ValueError("verified immutable execution context required")
         self._context = context
+        self._reusable_file_identity = _reuse_file_identity(database) if reusable_snapshot else None
         self._genesis = context.genesis()
         self._config = context.config
         self._store = _HybridReadStore(database)
@@ -792,9 +807,24 @@ class FeeSettlementTraceV2:
             recovered = RunManager(self._store).get_run(self._config.run_id)
             reducer.reconcile(recovered, self._head_cut)
             self._check_snapshot()
+            if reusable_snapshot:
+                self.require_reusable_snapshot(database, context)
         except BaseException:
             self.close()
             raise
+
+    def require_reusable_snapshot(
+        self, database: Path, context: PreparedFeeExecution,
+    ) -> Self:
+        """Only an explicitly reusable, still-open verified exact source snapshot."""
+        if (
+            self._reusable_file_identity is None or type(context) is not PreparedFeeExecution
+            or self._context != context or self._config != context.config
+            or _reuse_file_identity(database) != self._reusable_file_identity
+        ):
+            raise ValueError("shared fee snapshot DB or exact context differs")
+        self._check_snapshot()
+        return self
 
     @property
     def identity(self) -> FeeTraceIdentityV2:

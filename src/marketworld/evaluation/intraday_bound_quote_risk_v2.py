@@ -7,7 +7,7 @@ requested fee cut; hypothetical exit never modifies the paid settlement trace.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from contextlib import closing
+from contextlib import closing, nullcontext
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -298,6 +298,7 @@ def _reconcile_cut(
 def _capture(
     run: ExperimentRun, entrant: str, policy: BoundQuoteRiskPolicyV2,
     latest: dict[str,Trade], independent: dict[str,Trade], cut: FeeSettlementCutV2,
+    *, skip_unheld_quote_projection: bool = False,
 ) -> dict[str,Any]:
     """Only after the exact cut has been reconciled with actual replay state."""
     tick = run.current_tick
@@ -328,6 +329,16 @@ def _capture(
                    or not spec.min_price_ticks <= o.price_ticks <= spec.max_price_ticks
                    for o,q,_ in all_orders):
                 raise ValueError("invalid reconstructed resting state")
+            # Presence of all actual resting entries and latest print was
+            # checked above. For an unheld symbol without an entrant print,
+            # none of the downstream quote/exit fields can be emitted or
+            # change portfolio values; retain future-print validation.
+            if skip_unheld_quote_projection and not held:
+                checked_print = _print_info(
+                    last, entrant, tick, held, policy.small_print_bps_of_held_quantity,
+                )
+                if not (checked_print and checked_print["entrant_involved"]):
+                    continue
             other = [(o,q,seq) for o,q,seq in all_orders if o.participant_id != entrant]
             ours = [(o,q,seq) for o,q,seq in all_orders if o.participant_id == entrant]
             bid = _top(other,Side.BUY,tick,policy.maximum_quote_age_ticks)
@@ -460,12 +471,18 @@ def _read_one(cuts: Iterator[FeeSettlementCutV2]) -> FeeSettlementCutV2:
 def replay_fee_bound_quote_risk_v2(
     database: Path, context: PreparedFeeExecution, entrant: str, policy: BoundQuoteRiskPolicyV2,
     *, expected_risk_policy_sha256: str, expected_risk_execution_sha256: str,
+    shared_verified_trace: FeeSettlementTraceV2 | None = None,
+    skip_unheld_quote_projection: bool = False,
 ) -> dict[str,Any]:
     """Experimental operator-only offline replay; no positive bound-fill proof yet.
 
     Two private read-only transactions on same immutable chain and exact head.
-    Independent fee provider is instantiated here, never caller-supplied.
+    The default instantiates its independent fee provider here. A separate\n    explicit local operator path may reuse the exact still-open verified trace;\n    this function still opens and validates its own bound book snapshot.
     """
+    if type(skip_unheld_quote_projection) is not bool:
+        raise ValueError("exact optional risk projection policy required")
+    if shared_verified_trace is not None and type(shared_verified_trace) is not FeeSettlementTraceV2:
+        raise ValueError("exact independently verified shared fee trace required")
     execution = _require_risk_execution(context,entrant,policy,expected_risk_policy_sha256,
                                         expected_risk_execution_sha256)
     config = context.config
@@ -474,7 +491,11 @@ def replay_fee_bound_quote_risk_v2(
     if len(participants) != len(genesis.participants):
         raise ValueError("duplicate bound participant")
     account_ids = set(participants)
-    with FeeSettlementTraceV2(database,context) as trace, closing(_HybridReadStore(database)) as store:
+    trace_scope = (
+        FeeSettlementTraceV2(database,context) if shared_verified_trace is None
+        else nullcontext(shared_verified_trace.require_reusable_snapshot(database,context))
+    )
+    with trace_scope as trace, closing(_HybridReadStore(database)) as store:
         identity = trace.identity
         if _require_snapshot(store,context,identity) != trace.start_sequence:
             raise ValueError("bound risk and fee trace opening cut differs")
@@ -532,7 +553,8 @@ def replay_fee_bound_quote_risk_v2(
                                 or own.cumulative_turnover_minor or own.reserved_cash_minor
                                 or own.reserved_positions):
                             raise ValueError("bound risk entrant not idle cash-only through history")
-                    rows.append(_capture(run,entrant,policy,latest,independent,cut))
+                    rows.append(_capture(run,entrant,policy,latest,independent,cut,
+                                         skip_unheld_quote_projection=skip_unheld_quote_projection))
                     location_idx += 1
                 actual = run.advance(payload["until_tick"])
                 if RunManager._advance_response(actual) != row["response"]:
@@ -589,6 +611,8 @@ def replay_fee_bound_quote_risk_v2(
         _reconcile_cut(recovered,final_cut,identity,final_location,account_ids,trade_count,last_paid_cursor)
         _require_snapshot(store,context,identity)
         final = next(a for a in final_cut.accounts if a.account_id == entrant)
+        if shared_verified_trace is not None:
+            shared_verified_trace.require_reusable_snapshot(database,context)
 
     decision = rows[::policy.decision_stride]
     quote_market = _metrics(rows,"quote_mark_equity_minor_x2",2)

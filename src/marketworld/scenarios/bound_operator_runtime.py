@@ -298,7 +298,7 @@ def _verify_applied_actions(
 def _verify_live_fee_pages(
     db: Path, prepared: PreparedPolicyGenesis, token: str,
     page_groups: Sequence[tuple[BoundFeeWindowCutV2, ...]], final: FormalFinal,
-    *, local_stream: bool = False,
+    *, local_stream: bool = False, shared_verified_trace: FeeSettlementTraceV2 | None = None,
 ) -> dict[str, Any]:
     """Independent sealed account/fee replay compares every live emitted cut.
 
@@ -306,6 +306,8 @@ def _verify_live_fee_pages(
     actual emitted own receipts are compared once in original durable order.
     """
     _require(type(local_stream) is bool, "exact optional local fee replay policy required")
+    _require(shared_verified_trace is None or (local_stream and type(shared_verified_trace) is FeeSettlementTraceV2),
+             "shared independent paid trace is local-only")
     _require(len(page_groups) == DECISIONS + 1 and all(page_groups), "missing actual live own fee cuts")
     originals: list[FeeReceiptV2] = []
     cursor = (1, 0)
@@ -318,7 +320,11 @@ def _verify_live_fee_pages(
     heads = tuple(pages[0].head_sequence for pages in page_groups)
     _require(heads == tuple(sorted(set(heads))) and heads[-1] == final.cut.head_sequence,
              "actual live own cut chronology differs")
-    with FeeSettlementTraceV2(db, prepared.fee) as trace:
+    trace_scope = (
+        FeeSettlementTraceV2(db, prepared.fee) if shared_verified_trace is None
+        else nullcontext(shared_verified_trace.require_reusable_snapshot(db, prepared.fee))
+    )
+    with trace_scope as trace:
         _require(trace.identity.verified_head_sequence == final.cut.head_sequence
                  and trace.identity.verified_head_sha256 == final.cut.head_sha256,
                  "sealed independent trace head differs from actual terminal")
@@ -378,6 +384,8 @@ def _verify_live_fee_pages(
                  "independent actual terminal cut missing")
         assert terminal is not None
         own = next(a for a in terminal.accounts if a.account_id == ENTRANT)
+        if shared_verified_trace is not None:
+            shared_verified_trace.require_reusable_snapshot(db, prepared.fee)
         return {
             "verified_cut_count": len(page_groups),
             "verified_own_receipts": len(independent),
@@ -508,6 +516,7 @@ def run_endogenous_local_participant(
     trusted_announce: Callable[[dict[str, Any]], None],
     trusted_prepare_output: Callable[[Path], None] | None = None,
     trusted_progress: Callable[[dict[str, Any]], None] | None = None,
+    shared_paid_risk_replay: bool = False,
 ) -> dict[str, Any]:
     """Actual trusted-local H participant workflow, opt-in and always unranked.
 
@@ -519,7 +528,8 @@ def run_endogenous_local_participant(
         raise ValueError("exact externally frozen local participant inputs required")
     return _run_bound_operator(output, inputs, trusted_announce=trusted_announce,
                                local_inputs=local_inputs, trusted_prepare_output=trusted_prepare_output,
-                               trusted_progress=trusted_progress)
+                               trusted_progress=trusted_progress,
+                               shared_paid_risk_replay=shared_paid_risk_replay)
 
 
 def _run_bound_operator(
@@ -528,7 +538,10 @@ def _run_bound_operator(
     local_inputs: FrozenEndogenousLocalAdmission | None,
     trusted_prepare_output: Callable[[Path], None] | None = None,
     trusted_progress: Callable[[dict[str, Any]], None] | None = None,
+    shared_paid_risk_replay: bool = False,
 ) -> dict[str, Any]:
+    if type(shared_paid_risk_replay) is not bool or (shared_paid_risk_replay and local_inputs is None):
+        raise ValueError("exact optional shared paid/risk replay is local-only")
     started = time.perf_counter()
     admission = _prepare(inputs)
     local = (prepare_endogenous_local_admission(admission, local_inputs)
@@ -924,17 +937,27 @@ def _run_bound_operator(
             enter_phase("independent-live-paid-and-quote-risk-replay")
             bridge.set_operator_phase("independent_paid_risk_replay")
             check_budget()
-            paid = _verify_live_fee_pages(
-                db, prepared, tokens[ENTRANT], live_page_groups, final,
-                local_stream=local is not None,
+            # Separate opt-in: reuse only a live exact immutable verified fee
+            # provider; both paid and risk consumers still perform their
+            # independent ordered cut scans and full reconciliation.
+            shared_scope = (
+                FeeSettlementTraceV2(db, fee, reusable_snapshot=True)
+                if shared_paid_risk_replay else nullcontext(None)
             )
-            _require(paid["independent_terminal_fee_state_sha256"] == engine_fee_sha,
-                     "independent actual settled fee state differs")
-            risk = replay_fee_bound_quote_risk_v2(
-                db, fee, ENTRANT, prepared.risk,
-                expected_risk_policy_sha256=prepared.risk.commitment,
-                expected_risk_execution_sha256=admission.risk_execution_sha256,
-            )
+            with shared_scope as shared_trace:
+                paid = _verify_live_fee_pages(
+                    db, prepared, tokens[ENTRANT], live_page_groups, final,
+                    local_stream=local is not None, shared_verified_trace=shared_trace,
+                )
+                _require(paid["independent_terminal_fee_state_sha256"] == engine_fee_sha,
+                         "independent actual settled fee state differs")
+                risk = replay_fee_bound_quote_risk_v2(
+                    db, fee, ENTRANT, prepared.risk,
+                    expected_risk_policy_sha256=prepared.risk.commitment,
+                    expected_risk_execution_sha256=admission.risk_execution_sha256,
+                    shared_verified_trace=shared_trace,
+                    skip_unheld_quote_projection=shared_paid_risk_replay,
+                )
             _require(risk["state_fingerprint"] == final.state_fingerprint
                      and risk["actual_paid_settlement"]["fee_state_sha256"] == engine_fee_sha
                      and risk["actual_paid_settlement"]["paid_fees_minor"] == paid["actual_entrant_paid_fee_minor"]
