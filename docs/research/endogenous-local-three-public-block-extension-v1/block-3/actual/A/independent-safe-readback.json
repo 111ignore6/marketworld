@@ -1,0 +1,674 @@
+{
+  "action_counts": {
+    "background_formal_actions": 147196,
+    "entrant_accepted": 198,
+    "entrant_actions": 198,
+    "entrant_party_fills": 198,
+    "entrant_rejected": 0
+  },
+  "actor_generations": 84000,
+  "actual_720_180_181_721_ACK": [
+    720,
+    180,
+    181,
+    721,
+    true
+  ],
+  "actual_cash_only_return_percent": 11.981479,
+  "artifact_id": 18165002236,
+  "financial": {
+    "actual_cash_only_pnl_minor": 11981479,
+    "actual_last_trade_mark_equity_minor": 111981479,
+    "actual_paid_fee_minor": 261907,
+    "actual_paid_turnover_minor": 523815194,
+    "actual_settled_cash_minor": 111981479,
+    "fully_flat": true,
+    "holdings_flat": true,
+    "hypothetical_exit_equity_minor": 111981479,
+    "orders_flat": true,
+    "terminal_fully_immediately_executable": true,
+    "terminal_quote_supported": true
+  },
+  "flat": true,
+  "hold_count": 95,
+  "host": {
+    "actual_process_exit_code": 0,
+    "failure": null,
+    "label": "host",
+    "peak_db_bytes": 65216512,
+    "peak_sampled_tree_rss_bytes": 302465024,
+    "peak_workspace_bytes": 151741273,
+    "resource_samples": 1286,
+    "scope": "sampled trusted same-owner process tree; not hostile sandbox",
+    "wall_seconds": 647.9022694
+  },
+  "index": 3,
+  "job_conclusion": "success",
+  "label": "A",
+  "liquidity": {
+    "actual_trade_count": 32747,
+    "actual_turnover_minor": 6277788286,
+    "actual_volume_shares": 2186655,
+    "ask_missing_points": 10,
+    "bid_missing_points": 9,
+    "crossed_two_sided_points": 0,
+    "distinct_market_windows_with_any_trade": 720,
+    "halted_points": 0,
+    "locked_two_sided_points": 0,
+    "neither_side_points": 0,
+    "nonhalted_ordered_two_sided_points": 14381,
+    "nonhalted_points": 14400,
+    "nonhalted_two_sided_points": 14381,
+    "public_symbol_window_points": 14400,
+    "traded_symbol_window_cells": 14303,
+    "two_sided_points": 14381
+  },
+  "member_count": 4,
+  "positive_paid_receipts": 198,
+  "primary_process": {
+    "actual_process_exit_code": 0,
+    "failure": null,
+    "label": "verifier",
+    "peak_db_bytes": 17465344,
+    "peak_sampled_tree_rss_bytes": 376057856,
+    "peak_workspace_bytes": 59378536,
+    "resource_samples": 272,
+    "scope": "sampled trusted same-owner process tree; not hostile sandbox",
+    "wall_seconds": 136.98842309999998
+  },
+  "raw_sha": {
+    "safe-independent-local-result.json": "9b5b0f8e7d808e66aa82d05ea7dcbfe309cbeb9f2ebc28c82d5926bf10b38427",
+    "safe-independent-selector-parity.json": "1ede590124a291bc97974d3ab56b9a5ba1268b4490adbdc976971069769dc181",
+    "safe-local-slot-status.json": "468069f1a015efb8a2f970e4bc5b49785442d7db461a9152096a13999866c8d4",
+    "safe-preimport.json": "3f951d075eed847ea1f92247556a3a9b08ae73536375841c27df7ad33077099d"
+  },
+  "receipt_count": 198,
+  "resources": {
+    "host_recorded_elapsed_wall_seconds": 644.9944204999999,
+    "host_recorded_pre_compaction_database_bytes": 65216512,
+    "host_sampled_peak_operator_process_rss_bytes": 213508096,
+    "host_sampled_peak_operator_root_workspace_bytes": 92879095,
+    "independently_verified_sealed_database_bytes": 17465344,
+    "scope": "host process/root samples and host elapsed record; not independent total-process or system peak, not a market-clock duration"
+  },
+  "risk_decision_grid": {
+    "best_level_depth_and_age": {
+      "ask": {
+        "fresh_depth_bps_of_required": {
+          "count": 819,
+          "max": 112850000,
+          "median": 498917,
+          "min": 46
+        },
+        "fully_stale_top_held_cells": 0,
+        "newest_age_ticks": {
+          "count": 819,
+          "max": 0,
+          "median": 0,
+          "min": 0
+        },
+        "oldest_age_ticks": {
+          "count": 819,
+          "max": 0,
+          "median": 0,
+          "min": 0
+        },
+        "own_equal_top_held_cells": 0,
+        "own_top_present_held_cells": 0,
+        "own_would_supply_missing_or_improve_top_held_cells": 0,
+        "partly_stale_top_held_cells": 0,
+        "top_present_held_cells": 819,
+        "total_depth_bps_of_required": {
+          "count": 819,
+          "max": 112850000,
+          "median": 498917,
+          "min": 46
+        }
+      },
+      "bid": {
+        "fresh_depth_bps_of_required": {
+          "count": 818,
+          "max": 114540000,
+          "median": 492859.5,
+          "min": 46
+        },
+        "fully_stale_top_held_cells": 0,
+        "newest_age_ticks": {
+          "count": 818,
+          "max": 0,
+          "median": 0,
+          "min": 0
+        },
+        "oldest_age_ticks": {
+          "count": 818,
+          "max": 0,
+          "median": 0,
+          "min": 0
+        },
+        "own_equal_top_held_cells": 0,
+        "own_top_present_held_cells": 0,
+        "own_would_supply_missing_or_improve_top_held_cells": 0,
+        "partly_stale_top_held_cells": 0,
+        "top_present_held_cells": 818,
+        "total_depth_bps_of_required": {
+          "count": 818,
+          "max": 114540000,
+          "median": 492859.5,
+          "min": 46
+        }
+      }
+    },
+    "by_public_instrument_aggregate": {
+      "F01": {
+        "exit_residual_points": 0,
+        "held_points": 53,
+        "quote_unsupported_points": 21
+      },
+      "F02": {
+        "exit_residual_points": 0,
+        "held_points": 122,
+        "quote_unsupported_points": 42
+      },
+      "F03": {
+        "exit_residual_points": 0,
+        "held_points": 33,
+        "quote_unsupported_points": 0
+      },
+      "F06": {
+        "exit_residual_points": 0,
+        "held_points": 47,
+        "quote_unsupported_points": 16
+      },
+      "F07": {
+        "exit_residual_points": 3,
+        "held_points": 114,
+        "quote_unsupported_points": 37
+      },
+      "F08": {
+        "exit_residual_points": 9,
+        "held_points": 31,
+        "quote_unsupported_points": 8
+      },
+      "F09": {
+        "exit_residual_points": 2,
+        "held_points": 8,
+        "quote_unsupported_points": 0
+      },
+      "F12": {
+        "exit_residual_points": 2,
+        "held_points": 25,
+        "quote_unsupported_points": 9
+      },
+      "F13": {
+        "exit_residual_points": 0,
+        "held_points": 32,
+        "quote_unsupported_points": 10
+      },
+      "F15": {
+        "exit_residual_points": 0,
+        "held_points": 114,
+        "quote_unsupported_points": 0
+      },
+      "F16": {
+        "exit_residual_points": 0,
+        "held_points": 98,
+        "quote_unsupported_points": 22
+      },
+      "F17": {
+        "exit_residual_points": 0,
+        "held_points": 43,
+        "quote_unsupported_points": 21
+      },
+      "F18": {
+        "exit_residual_points": 0,
+        "held_points": 86,
+        "quote_unsupported_points": 0
+      },
+      "F19": {
+        "exit_residual_points": 0,
+        "held_points": 13,
+        "quote_unsupported_points": 0
+      }
+    },
+    "cash_only_points": 33,
+    "fully_immediately_executable_points_including_cash_only": 167,
+    "grid_points": 181,
+    "held_fully_immediately_executable_points": 134,
+    "held_not_fully_immediately_executable_points": 14,
+    "held_points": 148,
+    "held_quote_supported_points": 35,
+    "held_quote_unsupported_points": 113,
+    "held_symbol_cells": 819,
+    "held_symbol_count_histogram": {
+      "0": 33,
+      "2": 1,
+      "3": 1,
+      "4": 6,
+      "5": 54,
+      "6": 82,
+      "7": 4
+    },
+    "hypothetical_exit_fee_minor_per_held_point_not_actual_or_summed": {
+      "count": 148,
+      "max": 33327,
+      "median": 30545.5,
+      "min": 432
+    },
+    "hypothetical_exit_gross_minor_per_held_point_not_actual_or_summed": {
+      "count": 148,
+      "max": 66654030,
+      "median": 61090249.5,
+      "min": 863118
+    },
+    "independent_quote_mark_less_full_hypothetical_exit_twice_minor_per_held_joint_point": {
+      "count": 31,
+      "max": 185248,
+      "median": 159311,
+      "min": 2356
+    },
+    "nonexclusive_unsupported_reason_held_symbol_cells": {
+      "ask_age_only_best_level_below_required": 0,
+      "ask_missing": 0,
+      "ask_total_best_level_below_required": 64,
+      "bid_age_only_best_level_below_required": 0,
+      "bid_missing": 1,
+      "bid_total_best_level_below_required": 121,
+      "halted": 0,
+      "independent_locked_or_crossed_two_sided_top": 0
+    },
+    "nonexclusive_unsupported_reason_points": {
+      "ask_age_only_best_level_below_required": 0,
+      "ask_missing": 0,
+      "ask_total_best_level_below_required": 55,
+      "bid_age_only_best_level_below_required": 0,
+      "bid_missing": 1,
+      "bid_total_best_level_below_required": 87,
+      "halted": 0,
+      "independent_locked_or_crossed_two_sided_top": 0
+    },
+    "quote_supported_points_including_cash_only": 68,
+    "quote_unsupported_held_symbol_cells": 186,
+    "residual_fraction_floored_bps_per_held_symbol_cell": {
+      "count": 819,
+      "max": 10000,
+      "median": 0,
+      "min": 0
+    },
+    "residual_unsold_held_symbol_cells": 16,
+    "signed_last_trade_mark_less_full_hypothetical_exit_minor_per_held_full_point": {
+      "count": 134,
+      "max": 137578,
+      "median": 94932,
+      "min": 1644
+    },
+    "small_entrant_involved_print_held_symbol_cells": 0,
+    "unsupported_held_symbol_cells_that_would_pass_if_own_top_included_diagnostic_only": 0,
+    "unsupported_points_that_would_pass_if_own_top_included_diagnostic_only": 0
+  },
+  "risk_drawdown_exit": {
+    "decision": null,
+    "market": null
+  },
+  "risk_drawdown_quote": {
+    "decision": null,
+    "market": null
+  },
+  "risk_market_grid": {
+    "best_level_depth_and_age": {
+      "ask": {
+        "fresh_depth_bps_of_required": {
+          "count": 3275,
+          "max": 112850000,
+          "median": 498961,
+          "min": 46
+        },
+        "fully_stale_top_held_cells": 0,
+        "newest_age_ticks": {
+          "count": 3275,
+          "max": 0,
+          "median": 0,
+          "min": 0
+        },
+        "oldest_age_ticks": {
+          "count": 3275,
+          "max": 0,
+          "median": 0,
+          "min": 0
+        },
+        "own_equal_top_held_cells": 0,
+        "own_top_present_held_cells": 0,
+        "own_would_supply_missing_or_improve_top_held_cells": 0,
+        "partly_stale_top_held_cells": 0,
+        "top_present_held_cells": 3275,
+        "total_depth_bps_of_required": {
+          "count": 3275,
+          "max": 112850000,
+          "median": 498961,
+          "min": 46
+        }
+      },
+      "bid": {
+        "fresh_depth_bps_of_required": {
+          "count": 3267,
+          "max": 114540000,
+          "median": 466818,
+          "min": 46
+        },
+        "fully_stale_top_held_cells": 0,
+        "newest_age_ticks": {
+          "count": 3267,
+          "max": 0,
+          "median": 0,
+          "min": 0
+        },
+        "oldest_age_ticks": {
+          "count": 3267,
+          "max": 0,
+          "median": 0,
+          "min": 0
+        },
+        "own_equal_top_held_cells": 0,
+        "own_top_present_held_cells": 0,
+        "own_would_supply_missing_or_improve_top_held_cells": 0,
+        "partly_stale_top_held_cells": 0,
+        "top_present_held_cells": 3267,
+        "total_depth_bps_of_required": {
+          "count": 3267,
+          "max": 114540000,
+          "median": 466818,
+          "min": 46
+        }
+      }
+    },
+    "by_public_instrument_aggregate": {
+      "F01": {
+        "exit_residual_points": 0,
+        "held_points": 212,
+        "quote_unsupported_points": 82
+      },
+      "F02": {
+        "exit_residual_points": 0,
+        "held_points": 488,
+        "quote_unsupported_points": 179
+      },
+      "F03": {
+        "exit_residual_points": 0,
+        "held_points": 132,
+        "quote_unsupported_points": 0
+      },
+      "F06": {
+        "exit_residual_points": 0,
+        "held_points": 188,
+        "quote_unsupported_points": 60
+      },
+      "F07": {
+        "exit_residual_points": 14,
+        "held_points": 456,
+        "quote_unsupported_points": 132
+      },
+      "F08": {
+        "exit_residual_points": 37,
+        "held_points": 124,
+        "quote_unsupported_points": 27
+      },
+      "F09": {
+        "exit_residual_points": 8,
+        "held_points": 32,
+        "quote_unsupported_points": 9
+      },
+      "F12": {
+        "exit_residual_points": 8,
+        "held_points": 100,
+        "quote_unsupported_points": 39
+      },
+      "F13": {
+        "exit_residual_points": 0,
+        "held_points": 128,
+        "quote_unsupported_points": 41
+      },
+      "F15": {
+        "exit_residual_points": 0,
+        "held_points": 456,
+        "quote_unsupported_points": 0
+      },
+      "F16": {
+        "exit_residual_points": 0,
+        "held_points": 392,
+        "quote_unsupported_points": 122
+      },
+      "F17": {
+        "exit_residual_points": 0,
+        "held_points": 172,
+        "quote_unsupported_points": 85
+      },
+      "F18": {
+        "exit_residual_points": 0,
+        "held_points": 344,
+        "quote_unsupported_points": 0
+      },
+      "F19": {
+        "exit_residual_points": 0,
+        "held_points": 52,
+        "quote_unsupported_points": 0
+      }
+    },
+    "cash_only_points": 129,
+    "fully_immediately_executable_points_including_cash_only": 662,
+    "grid_points": 721,
+    "held_fully_immediately_executable_points": 533,
+    "held_not_fully_immediately_executable_points": 59,
+    "held_points": 592,
+    "held_quote_supported_points": 114,
+    "held_quote_unsupported_points": 478,
+    "held_symbol_cells": 3276,
+    "held_symbol_count_histogram": {
+      "0": 129,
+      "2": 4,
+      "3": 4,
+      "4": 24,
+      "5": 216,
+      "6": 328,
+      "7": 16
+    },
+    "hypothetical_exit_fee_minor_per_held_point_not_actual_or_summed": {
+      "count": 592,
+      "max": 33327,
+      "median": 30528,
+      "min": 432
+    },
+    "hypothetical_exit_gross_minor_per_held_point_not_actual_or_summed": {
+      "count": 592,
+      "max": 66654030,
+      "median": 61055011.5,
+      "min": 862784
+    },
+    "independent_quote_mark_less_full_hypothetical_exit_twice_minor_per_held_joint_point": {
+      "count": 103,
+      "max": 199246,
+      "median": 152295,
+      "min": 2146
+    },
+    "nonexclusive_unsupported_reason_held_symbol_cells": {
+      "ask_age_only_best_level_below_required": 0,
+      "ask_missing": 1,
+      "ask_total_best_level_below_required": 265,
+      "bid_age_only_best_level_below_required": 0,
+      "bid_missing": 9,
+      "bid_total_best_level_below_required": 507,
+      "halted": 0,
+      "independent_locked_or_crossed_two_sided_top": 0
+    },
+    "nonexclusive_unsupported_reason_points": {
+      "ask_age_only_best_level_below_required": 0,
+      "ask_missing": 1,
+      "ask_total_best_level_below_required": 226,
+      "bid_age_only_best_level_below_required": 0,
+      "bid_missing": 9,
+      "bid_total_best_level_below_required": 367,
+      "halted": 0,
+      "independent_locked_or_crossed_two_sided_top": 0
+    },
+    "quote_supported_points_including_cash_only": 243,
+    "quote_unsupported_held_symbol_cells": 776,
+    "residual_fraction_floored_bps_per_held_symbol_cell": {
+      "count": 3276,
+      "max": 10000,
+      "median": 0,
+      "min": 0
+    },
+    "residual_unsold_held_symbol_cells": 67,
+    "signed_last_trade_mark_less_full_hypothetical_exit_minor_per_held_full_point": {
+      "count": 533,
+      "max": 176509,
+      "median": 96557,
+      "min": 432
+    },
+    "small_entrant_involved_print_held_symbol_cells": 30,
+    "unsupported_held_symbol_cells_that_would_pass_if_own_top_included_diagnostic_only": 0,
+    "unsupported_points_that_would_pass_if_own_top_included_diagnostic_only": 0
+  },
+  "safe_projectors_crosslinks_verified": true,
+  "seed": 169673649,
+  "selector_process": {
+    "actual_process_exit_code": 0,
+    "failure": null,
+    "label": "selector-verifier",
+    "peak_db_bytes": 17465344,
+    "peak_sampled_tree_rss_bytes": 3436544,
+    "peak_workspace_bytes": 59379610,
+    "resource_samples": 1,
+    "scope": "sampled trusted same-owner process tree; not hostile sandbox",
+    "wall_seconds": 0.5057901000000129
+  },
+  "settlement": {
+    "actual_cash_minor": 111981479,
+    "actual_nonzero_position_count": 0,
+    "actual_open_order_count": 0,
+    "actual_own_fee_remainder": 5970,
+    "actual_own_paid_fee_minor": 261907,
+    "actual_own_receipt_count": 198,
+    "actual_own_turnover_minor": 523815194,
+    "actual_positive_paid_receipts": 198,
+    "actual_terminal_records_sha256": "fd1f3226f737832900483e74c383c92876fa37da1ee59ed14b655144cb6d37b6",
+    "category": "own-fills-positive-fee",
+    "fee_execution_binding_sha256": "7bbf18ed35e6492dac266348a0fd32f0a2e499f66c268d5807918404021f8593",
+    "independent_own_receipts_sha256": "37e0c482224b6807c7b59cf98986cf75c0f1f901833fd5d98bdf5691064e81a2",
+    "independent_terminal_fee_state_sha256": "0b992bd011ec9db7ff93a0c12d8dc849d2676acb9b61bd39ed11ac34ccad404d",
+    "plan_commitment": "5f14c0abb95c55fcb9b817a4b1b44cf055c6f63523ceefdb12d526a3b34d95d3",
+    "ranking_eligible": false,
+    "score_eligible": false,
+    "terminal_completion_profile": "trusted-owner-bound-preview-completion-v1",
+    "transport_commitment": "7278f0671486dd33ad0a180483bab94a8accd17f983d578d81d1d22f7c09e756",
+    "version": "marketworld-bound-local-preview-actual-outcome-v1"
+  },
+  "target_paid_vwap": {
+    "causal_inference": false,
+    "complete_actual_vwap_target_symbols": 4,
+    "equal_symbol_mean_actual_vwap_change_bps": 529.8917623080538,
+    "equal_symbol_mean_published_reference_change_bps": 51.37695092621267,
+    "per_public_target_symbol": {
+      "F01": {
+        "actual_daily_vwap_pre_post_change_bps": 751.5270096263832,
+        "post": {
+          "actual_paid_turnover_minor": 20450076,
+          "actual_paid_volume_shares": 6058,
+          "actually_traded_symbol_days": 3,
+          "equal_day_mean_actual_daily_vwap_minor": 3358.616118726601,
+          "equal_day_mean_published_day_close_reference_minor": 4376.333333333333,
+          "expected_symbol_days": 3
+        },
+        "pre": {
+          "actual_paid_turnover_minor": 7589957,
+          "actual_paid_volume_shares": 2430,
+          "actually_traded_symbol_days": 3,
+          "equal_day_mean_actual_daily_vwap_minor": 3123.850329092289,
+          "equal_day_mean_published_day_close_reference_minor": 4325,
+          "expected_symbol_days": 3
+        },
+        "published_reference_pre_post_change_bps": 118.6897880539499
+      },
+      "F06": {
+        "actual_daily_vwap_pre_post_change_bps": 412.14531916399596,
+        "post": {
+          "actual_paid_turnover_minor": 6481952,
+          "actual_paid_volume_shares": 2124,
+          "actually_traded_symbol_days": 3,
+          "equal_day_mean_actual_daily_vwap_minor": 3052.6099672033574,
+          "equal_day_mean_published_day_close_reference_minor": 4075.6666666666665,
+          "expected_symbol_days": 3
+        },
+        "pre": {
+          "actual_paid_turnover_minor": 19131453,
+          "actual_paid_volume_shares": 6495,
+          "actually_traded_symbol_days": 3,
+          "equal_day_mean_actual_daily_vwap_minor": 2931.77810492608,
+          "equal_day_mean_published_day_close_reference_minor": 4028.3333333333335,
+          "expected_symbol_days": 3
+        },
+        "published_reference_pre_post_change_bps": 117.50103434009102
+      },
+      "F11": {
+        "actual_daily_vwap_pre_post_change_bps": 16.36443188106407,
+        "post": {
+          "actual_paid_turnover_minor": 8585118,
+          "actual_paid_volume_shares": 2550,
+          "actually_traded_symbol_days": 3,
+          "equal_day_mean_actual_daily_vwap_minor": 3366.695137946362,
+          "equal_day_mean_published_day_close_reference_minor": 3407,
+          "expected_symbol_days": 3
+        },
+        "pre": {
+          "actual_paid_turnover_minor": 5271839,
+          "actual_paid_volume_shares": 1569,
+          "actually_traded_symbol_days": 3,
+          "equal_day_mean_actual_daily_vwap_minor": 3361.194733720466,
+          "equal_day_mean_published_day_close_reference_minor": 3412.3333333333335,
+          "expected_symbol_days": 3
+        },
+        "published_reference_pre_post_change_bps": -15.629578978216275
+      },
+      "F16": {
+        "actual_daily_vwap_pre_post_change_bps": 939.530288560772,
+        "post": {
+          "actual_paid_turnover_minor": 3436640,
+          "actual_paid_volume_shares": 1385,
+          "actually_traded_symbol_days": 3,
+          "equal_day_mean_actual_daily_vwap_minor": 2482.1961398325043,
+          "equal_day_mean_published_day_close_reference_minor": 2211,
+          "expected_symbol_days": 3
+        },
+        "pre": {
+          "actual_paid_turnover_minor": 3246148,
+          "actual_paid_volume_shares": 1432,
+          "actually_traded_symbol_days": 3,
+          "equal_day_mean_actual_daily_vwap_minor": 2269.0152816049904,
+          "equal_day_mean_published_day_close_reference_minor": 2214.3333333333335,
+          "expected_symbol_days": 3
+        },
+        "published_reference_pre_post_change_bps": -15.053439710973958
+      }
+    },
+    "post_public_days": [
+      10,
+      11,
+      12
+    ],
+    "pre_public_days": [
+      3,
+      4,
+      5
+    ],
+    "public_target_symbols": [
+      "F01",
+      "F06",
+      "F11",
+      "F16"
+    ],
+    "scope": "all paid trade parties per day; equal-day daily VWAP then equal-symbol relative change; missing day null; last published reference not traded price; no H0 comparison",
+    "status": "descriptive_single_shocked_arm_not_causal"
+  },
+  "technical_green": true,
+  "technical_status": "independently-replayed-local-participant-unranked",
+  "zip_bytes": 24155,
+  "zip_sha": "b5dc23fbbacdd1ecf42c24946d1b636173c07b680bcada9ea07a68b9235b9db9"
+}
