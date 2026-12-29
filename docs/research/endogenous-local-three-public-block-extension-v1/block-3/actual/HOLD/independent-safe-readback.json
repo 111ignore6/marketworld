@@ -1,0 +1,520 @@
+{
+  "action_counts": {
+    "background_formal_actions": 147112,
+    "entrant_accepted": 0,
+    "entrant_actions": 0,
+    "entrant_party_fills": 0,
+    "entrant_rejected": 0
+  },
+  "actor_generations": 84000,
+  "actual_720_180_181_721_ACK": [
+    720,
+    180,
+    181,
+    721,
+    true
+  ],
+  "actual_cash_only_return_percent": 0,
+  "artifact_id": 18166890256,
+  "financial": {
+    "actual_cash_only_pnl_minor": 0,
+    "actual_last_trade_mark_equity_minor": 100000000,
+    "actual_paid_fee_minor": 0,
+    "actual_paid_turnover_minor": 0,
+    "actual_settled_cash_minor": 100000000,
+    "fully_flat": true,
+    "holdings_flat": true,
+    "hypothetical_exit_equity_minor": 100000000,
+    "orders_flat": true,
+    "terminal_fully_immediately_executable": true,
+    "terminal_quote_supported": true
+  },
+  "flat": true,
+  "hold_count": 180,
+  "host": {
+    "actual_process_exit_code": 0,
+    "failure": null,
+    "label": "host",
+    "peak_db_bytes": 65200128,
+    "peak_sampled_tree_rss_bytes": 302477312,
+    "peak_workspace_bytes": 150297005,
+    "resource_samples": 1466,
+    "scope": "sampled trusted same-owner process tree; not hostile sandbox",
+    "wall_seconds": 739.068117
+  },
+  "index": 3,
+  "job_conclusion": "success",
+  "label": "HOLD",
+  "liquidity": {
+    "actual_trade_count": 32580,
+    "actual_turnover_minor": 6424524035,
+    "actual_volume_shares": 2253412,
+    "ask_missing_points": 8,
+    "bid_missing_points": 8,
+    "crossed_two_sided_points": 0,
+    "distinct_market_windows_with_any_trade": 720,
+    "halted_points": 0,
+    "locked_two_sided_points": 0,
+    "neither_side_points": 0,
+    "nonhalted_ordered_two_sided_points": 14384,
+    "nonhalted_points": 14400,
+    "nonhalted_two_sided_points": 14384,
+    "public_symbol_window_points": 14400,
+    "traded_symbol_window_cells": 14290,
+    "two_sided_points": 14384
+  },
+  "member_count": 4,
+  "positive_paid_receipts": 0,
+  "primary_process": {
+    "actual_process_exit_code": 0,
+    "failure": null,
+    "label": "verifier",
+    "peak_db_bytes": 17428480,
+    "peak_sampled_tree_rss_bytes": 358858752,
+    "peak_workspace_bytes": 51972981,
+    "resource_samples": 442,
+    "scope": "sampled trusted same-owner process tree; not hostile sandbox",
+    "wall_seconds": 222.80066269999998
+  },
+  "raw_sha": {
+    "safe-independent-local-result.json": "218abdadab4d19d15d19547ea7a947d691f227ce1b8f81481b1234edcb38028d",
+    "safe-independent-selector-parity.json": "69b9fb1c31075856be39aee5166222ff5ae6888b180bf712008309471240e062",
+    "safe-local-slot-status.json": "091b7b96347fbceb9c8ea17589f7544b406f7501c465fbc85ae8cd6cb646fc3d",
+    "safe-preimport.json": "3f951d075eed847ea1f92247556a3a9b08ae73536375841c27df7ad33077099d"
+  },
+  "receipt_count": 0,
+  "resources": {
+    "host_recorded_elapsed_wall_seconds": 735.1396197999999,
+    "host_recorded_pre_compaction_database_bytes": 65200128,
+    "host_sampled_peak_operator_process_rss_bytes": 214462464,
+    "host_sampled_peak_operator_root_workspace_bytes": 92527430,
+    "independently_verified_sealed_database_bytes": 17428480,
+    "scope": "host process/root samples and host elapsed record; not independent total-process or system peak, not a market-clock duration"
+  },
+  "risk_decision_grid": {
+    "best_level_depth_and_age": {
+      "ask": {
+        "fresh_depth_bps_of_required": {
+          "count": 0,
+          "max": null,
+          "median": null,
+          "min": null
+        },
+        "fully_stale_top_held_cells": 0,
+        "newest_age_ticks": {
+          "count": 0,
+          "max": null,
+          "median": null,
+          "min": null
+        },
+        "oldest_age_ticks": {
+          "count": 0,
+          "max": null,
+          "median": null,
+          "min": null
+        },
+        "own_equal_top_held_cells": 0,
+        "own_top_present_held_cells": 0,
+        "own_would_supply_missing_or_improve_top_held_cells": 0,
+        "partly_stale_top_held_cells": 0,
+        "top_present_held_cells": 0,
+        "total_depth_bps_of_required": {
+          "count": 0,
+          "max": null,
+          "median": null,
+          "min": null
+        }
+      },
+      "bid": {
+        "fresh_depth_bps_of_required": {
+          "count": 0,
+          "max": null,
+          "median": null,
+          "min": null
+        },
+        "fully_stale_top_held_cells": 0,
+        "newest_age_ticks": {
+          "count": 0,
+          "max": null,
+          "median": null,
+          "min": null
+        },
+        "oldest_age_ticks": {
+          "count": 0,
+          "max": null,
+          "median": null,
+          "min": null
+        },
+        "own_equal_top_held_cells": 0,
+        "own_top_present_held_cells": 0,
+        "own_would_supply_missing_or_improve_top_held_cells": 0,
+        "partly_stale_top_held_cells": 0,
+        "top_present_held_cells": 0,
+        "total_depth_bps_of_required": {
+          "count": 0,
+          "max": null,
+          "median": null,
+          "min": null
+        }
+      }
+    },
+    "by_public_instrument_aggregate": {},
+    "cash_only_points": 181,
+    "fully_immediately_executable_points_including_cash_only": 181,
+    "grid_points": 181,
+    "held_fully_immediately_executable_points": 0,
+    "held_not_fully_immediately_executable_points": 0,
+    "held_points": 0,
+    "held_quote_supported_points": 0,
+    "held_quote_unsupported_points": 0,
+    "held_symbol_cells": 0,
+    "held_symbol_count_histogram": {
+      "0": 181
+    },
+    "hypothetical_exit_fee_minor_per_held_point_not_actual_or_summed": {
+      "count": 0,
+      "max": null,
+      "median": null,
+      "min": null
+    },
+    "hypothetical_exit_gross_minor_per_held_point_not_actual_or_summed": {
+      "count": 0,
+      "max": null,
+      "median": null,
+      "min": null
+    },
+    "independent_quote_mark_less_full_hypothetical_exit_twice_minor_per_held_joint_point": {
+      "count": 0,
+      "max": null,
+      "median": null,
+      "min": null
+    },
+    "nonexclusive_unsupported_reason_held_symbol_cells": {
+      "ask_age_only_best_level_below_required": 0,
+      "ask_missing": 0,
+      "ask_total_best_level_below_required": 0,
+      "bid_age_only_best_level_below_required": 0,
+      "bid_missing": 0,
+      "bid_total_best_level_below_required": 0,
+      "halted": 0,
+      "independent_locked_or_crossed_two_sided_top": 0
+    },
+    "nonexclusive_unsupported_reason_points": {
+      "ask_age_only_best_level_below_required": 0,
+      "ask_missing": 0,
+      "ask_total_best_level_below_required": 0,
+      "bid_age_only_best_level_below_required": 0,
+      "bid_missing": 0,
+      "bid_total_best_level_below_required": 0,
+      "halted": 0,
+      "independent_locked_or_crossed_two_sided_top": 0
+    },
+    "quote_supported_points_including_cash_only": 181,
+    "quote_unsupported_held_symbol_cells": 0,
+    "residual_fraction_floored_bps_per_held_symbol_cell": {
+      "count": 0,
+      "max": null,
+      "median": null,
+      "min": null
+    },
+    "residual_unsold_held_symbol_cells": 0,
+    "signed_last_trade_mark_less_full_hypothetical_exit_minor_per_held_full_point": {
+      "count": 0,
+      "max": null,
+      "median": null,
+      "min": null
+    },
+    "small_entrant_involved_print_held_symbol_cells": 0,
+    "unsupported_held_symbol_cells_that_would_pass_if_own_top_included_diagnostic_only": 0,
+    "unsupported_points_that_would_pass_if_own_top_included_diagnostic_only": 0
+  },
+  "risk_drawdown_exit": {
+    "decision": 0,
+    "market": 0
+  },
+  "risk_drawdown_quote": {
+    "decision": 0,
+    "market": 0
+  },
+  "risk_market_grid": {
+    "best_level_depth_and_age": {
+      "ask": {
+        "fresh_depth_bps_of_required": {
+          "count": 0,
+          "max": null,
+          "median": null,
+          "min": null
+        },
+        "fully_stale_top_held_cells": 0,
+        "newest_age_ticks": {
+          "count": 0,
+          "max": null,
+          "median": null,
+          "min": null
+        },
+        "oldest_age_ticks": {
+          "count": 0,
+          "max": null,
+          "median": null,
+          "min": null
+        },
+        "own_equal_top_held_cells": 0,
+        "own_top_present_held_cells": 0,
+        "own_would_supply_missing_or_improve_top_held_cells": 0,
+        "partly_stale_top_held_cells": 0,
+        "top_present_held_cells": 0,
+        "total_depth_bps_of_required": {
+          "count": 0,
+          "max": null,
+          "median": null,
+          "min": null
+        }
+      },
+      "bid": {
+        "fresh_depth_bps_of_required": {
+          "count": 0,
+          "max": null,
+          "median": null,
+          "min": null
+        },
+        "fully_stale_top_held_cells": 0,
+        "newest_age_ticks": {
+          "count": 0,
+          "max": null,
+          "median": null,
+          "min": null
+        },
+        "oldest_age_ticks": {
+          "count": 0,
+          "max": null,
+          "median": null,
+          "min": null
+        },
+        "own_equal_top_held_cells": 0,
+        "own_top_present_held_cells": 0,
+        "own_would_supply_missing_or_improve_top_held_cells": 0,
+        "partly_stale_top_held_cells": 0,
+        "top_present_held_cells": 0,
+        "total_depth_bps_of_required": {
+          "count": 0,
+          "max": null,
+          "median": null,
+          "min": null
+        }
+      }
+    },
+    "by_public_instrument_aggregate": {},
+    "cash_only_points": 721,
+    "fully_immediately_executable_points_including_cash_only": 721,
+    "grid_points": 721,
+    "held_fully_immediately_executable_points": 0,
+    "held_not_fully_immediately_executable_points": 0,
+    "held_points": 0,
+    "held_quote_supported_points": 0,
+    "held_quote_unsupported_points": 0,
+    "held_symbol_cells": 0,
+    "held_symbol_count_histogram": {
+      "0": 721
+    },
+    "hypothetical_exit_fee_minor_per_held_point_not_actual_or_summed": {
+      "count": 0,
+      "max": null,
+      "median": null,
+      "min": null
+    },
+    "hypothetical_exit_gross_minor_per_held_point_not_actual_or_summed": {
+      "count": 0,
+      "max": null,
+      "median": null,
+      "min": null
+    },
+    "independent_quote_mark_less_full_hypothetical_exit_twice_minor_per_held_joint_point": {
+      "count": 0,
+      "max": null,
+      "median": null,
+      "min": null
+    },
+    "nonexclusive_unsupported_reason_held_symbol_cells": {
+      "ask_age_only_best_level_below_required": 0,
+      "ask_missing": 0,
+      "ask_total_best_level_below_required": 0,
+      "bid_age_only_best_level_below_required": 0,
+      "bid_missing": 0,
+      "bid_total_best_level_below_required": 0,
+      "halted": 0,
+      "independent_locked_or_crossed_two_sided_top": 0
+    },
+    "nonexclusive_unsupported_reason_points": {
+      "ask_age_only_best_level_below_required": 0,
+      "ask_missing": 0,
+      "ask_total_best_level_below_required": 0,
+      "bid_age_only_best_level_below_required": 0,
+      "bid_missing": 0,
+      "bid_total_best_level_below_required": 0,
+      "halted": 0,
+      "independent_locked_or_crossed_two_sided_top": 0
+    },
+    "quote_supported_points_including_cash_only": 721,
+    "quote_unsupported_held_symbol_cells": 0,
+    "residual_fraction_floored_bps_per_held_symbol_cell": {
+      "count": 0,
+      "max": null,
+      "median": null,
+      "min": null
+    },
+    "residual_unsold_held_symbol_cells": 0,
+    "signed_last_trade_mark_less_full_hypothetical_exit_minor_per_held_full_point": {
+      "count": 0,
+      "max": null,
+      "median": null,
+      "min": null
+    },
+    "small_entrant_involved_print_held_symbol_cells": 0,
+    "unsupported_held_symbol_cells_that_would_pass_if_own_top_included_diagnostic_only": 0,
+    "unsupported_points_that_would_pass_if_own_top_included_diagnostic_only": 0
+  },
+  "safe_projectors_crosslinks_verified": true,
+  "seed": 169673649,
+  "selector_process": {
+    "actual_process_exit_code": 0,
+    "failure": null,
+    "label": "selector-verifier",
+    "peak_db_bytes": 17428480,
+    "peak_sampled_tree_rss_bytes": 2977792,
+    "peak_workspace_bytes": 51974057,
+    "resource_samples": 1,
+    "scope": "sampled trusted same-owner process tree; not hostile sandbox",
+    "wall_seconds": 0.507161300000007
+  },
+  "settlement": {
+    "actual_cash_minor": 100000000,
+    "actual_nonzero_position_count": 0,
+    "actual_open_order_count": 0,
+    "actual_own_fee_remainder": 0,
+    "actual_own_paid_fee_minor": 0,
+    "actual_own_receipt_count": 0,
+    "actual_own_turnover_minor": 0,
+    "actual_positive_paid_receipts": 0,
+    "actual_terminal_records_sha256": "16ab27f31120dee81cd7ab9d2ead5958cd44c738223ba561d127126d59db517f",
+    "category": "no-own-fills",
+    "fee_execution_binding_sha256": "7bbf18ed35e6492dac266348a0fd32f0a2e499f66c268d5807918404021f8593",
+    "independent_own_receipts_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "independent_terminal_fee_state_sha256": "82f49eca7395b0eb4aba50028f37d3258529b00aea9e8120ea182f7bab131f30",
+    "plan_commitment": "5f14c0abb95c55fcb9b817a4b1b44cf055c6f63523ceefdb12d526a3b34d95d3",
+    "ranking_eligible": false,
+    "score_eligible": false,
+    "terminal_completion_profile": "trusted-owner-bound-preview-completion-v1",
+    "transport_commitment": "7278f0671486dd33ad0a180483bab94a8accd17f983d578d81d1d22f7c09e756",
+    "version": "marketworld-bound-local-preview-actual-outcome-v1"
+  },
+  "target_paid_vwap": {
+    "causal_inference": false,
+    "complete_actual_vwap_target_symbols": 4,
+    "equal_symbol_mean_actual_vwap_change_bps": 607.052037465535,
+    "equal_symbol_mean_published_reference_change_bps": 51.37695092621267,
+    "per_public_target_symbol": {
+      "F01": {
+        "actual_daily_vwap_pre_post_change_bps": 759.0500661051018,
+        "post": {
+          "actual_paid_turnover_minor": 7982218,
+          "actual_paid_volume_shares": 2375,
+          "actually_traded_symbol_days": 3,
+          "equal_day_mean_actual_daily_vwap_minor": 3360.9662089722838,
+          "equal_day_mean_published_day_close_reference_minor": 4376.333333333333,
+          "expected_symbol_days": 3
+        },
+        "pre": {
+          "actual_paid_turnover_minor": 7589957,
+          "actual_paid_volume_shares": 2430,
+          "actually_traded_symbol_days": 3,
+          "equal_day_mean_actual_daily_vwap_minor": 3123.850329092289,
+          "equal_day_mean_published_day_close_reference_minor": 4325,
+          "expected_symbol_days": 3
+        },
+        "published_reference_pre_post_change_bps": 118.6897880539499
+      },
+      "F06": {
+        "actual_daily_vwap_pre_post_change_bps": 714.7601047157901,
+        "post": {
+          "actual_paid_turnover_minor": 6551070,
+          "actual_paid_volume_shares": 2083,
+          "actually_traded_symbol_days": 3,
+          "equal_day_mean_actual_daily_vwap_minor": 3145.625536950184,
+          "equal_day_mean_published_day_close_reference_minor": 4075.6666666666665,
+          "expected_symbol_days": 3
+        },
+        "pre": {
+          "actual_paid_turnover_minor": 6547151,
+          "actual_paid_volume_shares": 2230,
+          "actually_traded_symbol_days": 3,
+          "equal_day_mean_actual_daily_vwap_minor": 2935.78718161476,
+          "equal_day_mean_published_day_close_reference_minor": 4028.3333333333335,
+          "expected_symbol_days": 3
+        },
+        "published_reference_pre_post_change_bps": 117.50103434009102
+      },
+      "F11": {
+        "actual_daily_vwap_pre_post_change_bps": 16.36443188106407,
+        "post": {
+          "actual_paid_turnover_minor": 8585118,
+          "actual_paid_volume_shares": 2550,
+          "actually_traded_symbol_days": 3,
+          "equal_day_mean_actual_daily_vwap_minor": 3366.695137946362,
+          "equal_day_mean_published_day_close_reference_minor": 3407,
+          "expected_symbol_days": 3
+        },
+        "pre": {
+          "actual_paid_turnover_minor": 5271839,
+          "actual_paid_volume_shares": 1569,
+          "actually_traded_symbol_days": 3,
+          "equal_day_mean_actual_daily_vwap_minor": 3361.194733720466,
+          "equal_day_mean_published_day_close_reference_minor": 3412.3333333333335,
+          "expected_symbol_days": 3
+        },
+        "published_reference_pre_post_change_bps": -15.629578978216275
+      },
+      "F16": {
+        "actual_daily_vwap_pre_post_change_bps": 938.0335471601841,
+        "post": {
+          "actual_paid_turnover_minor": 3215420,
+          "actual_paid_volume_shares": 1295,
+          "actually_traded_symbol_days": 3,
+          "equal_day_mean_actual_daily_vwap_minor": 2481.85652692145,
+          "equal_day_mean_published_day_close_reference_minor": 2211,
+          "expected_symbol_days": 3
+        },
+        "pre": {
+          "actual_paid_turnover_minor": 3246148,
+          "actual_paid_volume_shares": 1432,
+          "actually_traded_symbol_days": 3,
+          "equal_day_mean_actual_daily_vwap_minor": 2269.0152816049904,
+          "equal_day_mean_published_day_close_reference_minor": 2214.3333333333335,
+          "expected_symbol_days": 3
+        },
+        "published_reference_pre_post_change_bps": -15.053439710973958
+      }
+    },
+    "post_public_days": [
+      10,
+      11,
+      12
+    ],
+    "pre_public_days": [
+      3,
+      4,
+      5
+    ],
+    "public_target_symbols": [
+      "F01",
+      "F06",
+      "F11",
+      "F16"
+    ],
+    "scope": "all paid trade parties per day; equal-day daily VWAP then equal-symbol relative change; missing day null; last published reference not traded price; no H0 comparison",
+    "status": "descriptive_single_shocked_arm_not_causal"
+  },
+  "technical_green": true,
+  "technical_status": "independently-replayed-local-participant-unranked",
+  "zip_bytes": 23452,
+  "zip_sha": "b90968ddcace5634b99005eace537bdb1a7c5f290fdc9a40a18f25e4d87b2f4c"
+}
