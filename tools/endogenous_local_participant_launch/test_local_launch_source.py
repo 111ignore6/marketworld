@@ -2,6 +2,7 @@
 import ast
 import hashlib
 import unittest
+import tempfile
 from pathlib import Path
 import local_launch as l
 
@@ -47,6 +48,18 @@ class Tests(unittest.TestCase):
         self.assertEqual(l.verify_selector_result(l.canonical(record)+b"\n",**args),record)
         for k,val in (("actual_action_count",1),("actual_terminal_ack",False),("matched_normalized_inputs",179),("ranking_eligible",True)):
             with self.assertRaises(ValueError):l.verify_selector_result(l.canonical(dict(record,**{k:val}))+b"\n",**args)
+    def test_status_atomically_replaces_pending(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/"safe-local-slot-status.json"
+            l.record(p,{"status":"primary-replayed-selector-parity-pending"})
+            with self.assertRaises(FileExistsError):l.record(p,{"status":"independently-replayed-local-participant-unranked"})
+            l.replace_status(p,{"status":"independently-replayed-local-participant-unranked"})
+            self.assertEqual(l.parse(p.read_bytes()),{"status":"independently-replayed-local-participant-unranked"})
+            self.assertFalse(p.with_name(p.name+".tmp").exists())
+            red=Path(tmp)/"red.json"
+            l.replace_status(red,{"status":"primary-replayed-selector-parity-pending"})
+            l.replace_status(red,{"status":"selector-verifier-failed-retained-no-retry"})
+            self.assertEqual(l.parse(red.read_bytes())["status"],"selector-verifier-failed-retained-no-retry")
     def test_source_freeze_preflight_and_inert_waves(self):
         root=Path(l.__file__).parent
         s=ast.unparse(next(n for n in ast.parse((root/"local_launch.py").read_text()).body if isinstance(n,ast.FunctionDef) and n.name=="freeze"))

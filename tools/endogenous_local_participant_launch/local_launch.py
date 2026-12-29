@@ -137,6 +137,14 @@ def record(path: Path, v: object) -> None:
     write(path, canonical(v))
 
 
+def replace_status(path: Path, value: object) -> None:
+    """Atomic safe lifecycle updates, including pending -> final or RED."""
+    _safe_path(path)
+    temp=path.with_name(path.name+".tmp")
+    write(temp,canonical(value))
+    os.replace(temp,path)
+
+
 def inventory(root: Path) -> dict[str, dict[str, Any]]:
     _safe_path(root)
     require(root.is_dir(), "retained root absent")
@@ -721,7 +729,7 @@ def supervise(a: argparse.Namespace) -> None:
         "actual_verifier_process":None,"actual_selector_verifier_process":None,"status":"host-failed-retained-no-retry",
         "ranking_eligible":False,"score_eligible":False,"no_reroll":True}
     def fail(reason:str)->None:
-        status["status"]=reason;record(a.safe_root/"safe-local-slot-status.json",status)
+        status["status"]=reason;replace_status(a.safe_root/"safe-local-slot-status.json",status)
     if host["actual_process_exit_code"]!=0 or host["failure"] is not None or participant_exit!=0:
         fail("host-failed-retained-no-retry")
         raise RuntimeError("actual trusted host/participant failed")
@@ -794,7 +802,7 @@ def supervise(a: argparse.Namespace) -> None:
         write(a.safe_root/"safe-independent-selector-parity.json",pr)
         status["selector_parity_sha256"]=sha(pr)
         status["status"]="independently-replayed-local-participant-unranked"
-        record(a.safe_root/"safe-local-slot-status.json",status)
+        replace_status(a.safe_root/"safe-local-slot-status.json",status)
     except BaseException:
         fail("selector-verifier-result-rejected-retained-no-retry");raise
 
