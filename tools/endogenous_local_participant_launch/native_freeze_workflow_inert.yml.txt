@@ -1,14 +1,14 @@
 # INERT template outside .github/workflows. Root renders only after exact pre-seed
 # design publication and separate one-block, no-exchange Stage A approval.
-name: Endogenous local participant Windows block freeze
+name: Endogenous local participant fresh public Windows block freeze v2
 on:
   push:
-    branches: [evidence/endogenous-local-participant-native-freeze-approved-v1]
+    branches: [evidence/endogenous-local-participant-native-fresh-freeze-approved-v2]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: endogenous-local-participant-one-freeze-v1
+  group: endogenous-local-participant-fresh-freeze-v2
   cancel-in-progress: false
 jobs:
   freeze:
