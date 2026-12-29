@@ -36,7 +36,12 @@ def summary(acl_dict, sid):
 
 def main():
     runner_file, root, sibling, proof = (Path(p).absolute() for p in sys.argv[1:])
+    progress={"version":"marketworld-original-native-v14-publication-acl-observations-v2","status":"incomplete","actual_market_windows":0}
+    def mark(phase,**fields):
+        progress.update(phase=phase,**fields)
+        proof.write_text(json.dumps(progress,sort_keys=True,separators=(",",":"),allow_nan=False),encoding="utf8")
     need(os.name=="nt" and sha(runner_file)==RUNNER_SHA,"exact native original runner required")
+    mark("exact-runtime-validated")
     runner=runpy.run_path(str(runner_file))
     h=runner["launch_helpers"]()
     runner["checked_package"](h)
@@ -51,6 +56,7 @@ def main():
     direct.write_bytes(b"engineering ACL control")
     ordinary=acl.read_acl(direct,sid,file=True)
     need(acl.inherited_file_acl_ok(ordinary,sid),"ordinary inherited control fails")
+    mark("owner-system-parent-direct-control",direct_acl_shape=summary(ordinary,sid))
 
     # Mirror exact TemporaryDirectory(mode 0700)+hard link publication semantics.
     from marketworld.storage.archive import _publish
@@ -60,9 +66,15 @@ def main():
         source_acl=acl.read_acl(stage,sid,file=True)
         _publish(stage,dest)
         dest_acl=acl.read_acl(dest,sid,file=True)
-        need(os.path.samefile(stage,dest) and source_acl==dest_acl,"hardlink ACL/file identity differs")
+        samefile=os.path.samefile(stage,dest)
+        source_after=acl.read_acl(stage,sid,file=True)
+        mark("hardlink-mimic-observed",hardlink_samefile=samefile,
+             hardlink_source_before_acl_shape=summary(source_acl,sid),
+             hardlink_source_after_acl_shape=summary(source_after,sid),
+             hardlink_destination_acl_shape=summary(dest_acl,sid),
+             hardlink_source_destination_same_normalized_acl_after=summary(source_after,sid)==summary(dest_acl,sid))
     hardlink_after=acl.read_acl(dest,sid,file=True)
-    need(hardlink_after==dest_acl,"hardlink ACL changed after temp cleanup")
+    mark("hardlink-cleanup-observed",hardlink_after_cleanup_acl_shape=summary(hardlink_after,sid))
 
     # The actual original fee-bound V14 initializer (genesis only; no market
     # advance/order, no historical/formal windows, arbitrary local test seed).
@@ -87,6 +99,8 @@ def main():
     orig_sha=sha(db)
     orig_acl=acl.read_acl(db,sid,file=True)
     source_ok=acl.inherited_file_acl_ok(orig_acl,sid)
+    mark("actual-v14-genesis-published",native_original_v14_db_inherited_checker_passes=source_ok,
+         original_v14_acl_shape=summary(orig_acl,sid),db_sha256=orig_sha,db_bytes=db.stat().st_size)
 
     # Demonstrate a clean same-owner/sibling copy created exclusively with the
     # exact verified parent inheritance. This is a proof fixture, not a bypass
@@ -97,6 +111,9 @@ def main():
         dst.flush();os.fsync(dst.fileno())
     acl.no_reparse(cp)
     copy_acl=acl.read_acl(cp,sid,file=True)
+    mark("exclusive-sibling-copy-observed",copy_acl_shape=summary(copy_acl,sid),
+         exclusive_sibling_copy_inherited_checker_passes=acl.inherited_file_acl_ok(copy_acl,sid),
+         copy_bytes_match=sha(cp)==orig_sha,source_bytes_match=sha(db)==orig_sha)
     need(acl.inherited_file_acl_ok(copy_acl,sid) and sha(cp)==orig_sha and sha(db)==orig_sha
          and not os.path.samefile(cp,db),"exclusive sibling inherited exact copy differs")
     first=verify_fee_execution_recovery(db,**args)
@@ -110,7 +127,11 @@ def main():
         "owner_system_operator_protected":acl.directory_acl_ok(acl.read_acl(operator,sid),sid),
         "owner_system_sibling_protected":acl.directory_acl_ok(acl.read_acl(sibling,sid),sid),
         "direct_inherited_checker_passes":True,
-        "native_staging_hardlink_samefile_and_acl_preserved":True,
+        "native_staging_hardlink_samefile":samefile,
+        "hardlink_source_before_acl_shape":summary(source_acl,sid),
+        "hardlink_source_after_acl_shape":summary(source_after,sid),
+        "hardlink_destination_acl_shape":summary(dest_acl,sid),
+        "hardlink_after_cleanup_acl_shape":summary(hardlink_after,sid),
         "hardlink_inherited_checker_passes":acl.inherited_file_acl_ok(dest_acl,sid),
         "native_original_v14_db_inherited_checker_passes":source_ok,
         "v14_matches_mimic_acl_shape":summary(orig_acl,sid)==summary(dest_acl,sid),
@@ -126,7 +147,7 @@ def main():
         "current_tick":first["current_tick"],"actual_market_windows":0,"actual_market_trade_count":0,
         "ranking_eligible":False,"score_eligible":False,
     }
-    with proof.open("xb") as f:f.write(json.dumps(actual,sort_keys=True,separators=(",",":"),allow_nan=False).encode())
+    mark("complete",status="observed-no-market-genesis-and-copy",**actual)
 
 
 if __name__=="__main__":
