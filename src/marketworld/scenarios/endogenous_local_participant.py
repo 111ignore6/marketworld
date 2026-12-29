@@ -190,6 +190,8 @@ class EndogenousLocalParticipantBridge(BoundAdmissionSessionBridge):
     external local digests. No changes to matching, decision body or timers.
     This is not a sandbox against a malicious program run as the same owner.
     """
+    _idle_window_wait_seconds = 0.25
+
     def __init__(self, root: Path, local: PreparedEndogenousLocalAdmission) -> None:
         if type(local) is not PreparedEndogenousLocalAdmission:
             raise ValueError("exact prepared local participant admission required")
