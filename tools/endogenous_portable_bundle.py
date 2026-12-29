@@ -206,7 +206,7 @@ def add_runtime_members(archive: ZipFile, runtime: Path, artifacts: Path,
 # Only explicit audited code files are distributable (never recursive arbitrary
 # project files). New owner-local runner and gateway remain outside host wheel.
 OPERATOR_CODE_FILES = (
-    "operator_local_product.py", "owner_agent_gateway.py",
+    "operator_local_product.py", "owner_agent_gateway.py", "owner_agent_example.py",
     "local_launch.py", "participant_client.py", "prior_preview_session.py.txt",
     "prior_native_driver.py", "endogenous_local_participant_sdk_v1.py",
     "base_bound_admission_sdk.py.txt", "verify_local_selector_parity_v1.py",
@@ -219,7 +219,7 @@ OPERATOR_CODE_FILES = (
 
 
 def endogenous_launcher(command: str = "") -> bytes:
-    need(command in ("", "prepare", "run"), "unknown owner-local launcher command")
+    need(command in ("", "prepare", "run", "example-manifest"), "unknown owner-local launcher command")
     suffix = f" {command}" if command else ""
     return (
         '@echo off\r\nsetlocal DisableDelayedExpansion\r\n'
@@ -266,6 +266,7 @@ def add_operator_members(archive: ZipFile, root: Path) -> None:
     archive.writestr("ProductEndogenous.cmd", endogenous_launcher())
     archive.writestr("ProductEndogenousPrepare.cmd", endogenous_launcher("prepare"))
     archive.writestr("ProductEndogenousSession.cmd", endogenous_launcher("run"))
+    archive.writestr("ProductEndogenousManifest.cmd", endogenous_launcher("example-manifest"))
     doc = root / "docs" / "windows-endogenous-product.md"
     need(doc.is_file(), "owner-local product instructions missing")
     archive.write(doc, "ENDOGENOUS-PRODUCT.md")

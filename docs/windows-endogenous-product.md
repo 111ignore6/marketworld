@@ -18,10 +18,31 @@
 
 `runtime/` 继续承载旧功能（含可选 LZ4）。`endogenous-runtime/` 是隔离的 CPython 3.12.10 x64 精确运行时，只安装经过 Windows 原生验证的 20 个依赖；源码和 host wheel 的原始工件保留在 `endogenous-artifacts/`，用于每次真实准入验证。不要移动或修改内部文件。两个运行时不共享可变依赖路径，避免旧模式的额外依赖污染新模式的精确准入。独立源码/依赖证明见 `ENDOGENOUS-RUNTIME.json`，外部代码清单见 `ENDOGENOUS-CODE.json`。不包含先前实验的冻结市场记录、原始数据库或操作员密钥。
 
-## 操作示意
+## 上手：运行一个真实的外部参考 Agent
 
-准备：`ProductEndogenousPrepare.cmd --help`
+下面的示例为主动买入/卖出小额参考策略，用于本地工程体验，不是已发表的策略评分，也不是独立 LLM 排名。准备和运行使用包内运行时，不需要系统 Python。
 
-运行：`ProductEndogenousSession.cmd --help`
+```powershell
+# 1. 生成外部 Agent 命令清单（必须使用新的文件路径）
+.\ProductEndogenousManifest.cmd --output .\example-agent.json
 
-准备阶段请使用新的本地会话目录、确定的种子和策略清单。实际运行使用准备结果中的预提交 SHA256，两个命令均由包内独立运行时执行。详细的策略清单示例将随实际产品入口提供；此处不以任意命令或伪造的默认策略代替验收。
+# 2. 由操作员确定种子，准备默认 LocalAppData 下的新会话
+.\ProductEndogenousPrepare.cmd --seed 553928197 --policy-manifest .\example-agent.json
+
+# 3. 将上一步输出的 session、precommit_sha256、activation_sha256 原样填入
+.\ProductEndogenousSession.cmd --session "<session>" --precommit-sha256 "<precommit_sha256>" --activation-sha256 "<activation_sha256>"
+```
+
+也可以给准备命令指定新的绝对会话目录（需符合操作员目录规则）。不要选择已存在目录，更不要编辑准备后的承诺文件。运行失败会保留失败证据，不自动改种子重跑。
+
+## 接入自己的外部 Agent
+
+操作员清单是 JSON，示例（将 Windows 绝对路径和真实 SHA256 替换为自己的）：
+
+```json
+{"version":"marketworld-owner-agent-command-v1","argv":["C:\\absolute\\python.exe","C:\\absolute\\agent.py"],"files":{"C:\\absolute\\python.exe":"<SHA256>","C:\\absolute\\agent.py":"<SHA256>"}}
+```
+
+所有者应提前提交实际可执行文件和相关程序的哈希；可用 PowerShell `Get-FileHash -Algorithm SHA256 <path>`。不要把未审查的外部程序当作可信代码执行。Agent 通过独立进程标准输入/标准输出 JSONL 协议交流，输入版本为 `marketworld-owner-agent-jsonl-v1`、事件 `kind` 为 `open`、`window`、`terminal`；在每个 window 事件下按实际决策 round 回复 `{"version":"marketworld-owner-agent-jsonl-v1","round":1,"actions":[]}`（空 actions 为合法 HOLD）。open/terminal 不返回动作，terminal 后 Agent 正常退出。其他 stdout 内容不属于协议。参考代码 `endogenous/owner_agent_example.py` 演示正确格式。
+
+当前实际决策时限 **2 秒**。慢速远端模型推理没有在本地产品验证中获得保证；不能把超时改成成交或填入虚假响应。外部参与者的实际回执、结算和 ACK 独立验证；任意自定义策略的选择器是否实现同一策略不作独立复现保证。
