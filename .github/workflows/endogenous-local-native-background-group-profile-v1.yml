@@ -1,0 +1,147 @@
+# INERT native twenty-issuer / hundred-background actual group profile.
+# Reuse exact known-material A Stage A native bundle; no HTTP full session,
+# seed draw, A rerun, formal ranking or fresh cohort. No group promotion here.
+name: Endogenous local representative native background group parity v1
+on:
+  push:
+    branches: [evidence/endogenous-local-background-group-profile-native-approved-v1]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: endogenous-local-background-group-profile-native-v1
+  cancel-in-progress: false
+jobs:
+  representative-profile:
+    if: ${{ github.run_attempt == 1 }} # one explicit engineering-only activation, no rerun
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.10'
+          architecture: x64
+      - name: Verify exact known native bundle and run fixed-order actual group profile
+        shell: pwsh
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference="Stop"
+          $out="$env:RUNNER_TEMP\endogenous-local-native-group-profile"
+          $safe="$out\safe"
+          New-Item -ItemType Directory -Force $safe | Out-Null
+          $hc="c64c356fd6bfc9d2fc9e2521db7119708f3d6f7e";$ht="e80602f9613cf6c378566170037dd36f59b8796a"
+          $dc="5b96636b931e9fdd0b7d29f938c778b2e38a959d";$dt="00df6bb3aff11028c71106ddc1b321b55407010a"
+          $bc="9f0f06f8f1ea667e771d4b86d7d7fee50f622693";$bt="44765cd2658df1c4e3eba78b94d58effdeeb212f"
+          $frozenId="18147276893";$frozenSha="1974e363e21a4651bf597884081130a5fa27c878f638cac5616a9018e89d4d0a"
+          $manifest="89443e1f5d1c16e00003bac3ab7cf5e2904849559edf1faa283e39adbe68958c"
+          $block="db2393edd26b3548dda383fa369fae88289f6f67bf02f0b8eb7e9c72d91b22ca"
+          $lockSha="e71afbb5bab082075688fc431eed842754dd49a8b94c2ce3146357d0fa2ad0af"
+          $mapSha="38ee72735f01af7d0fd20fc508245a25f074185e1a6b19beedf87fd552c956e9"
+          $status=[ordered]@{version="marketworld-endogenous-local-native-background-group-profile-status-v1";host_commit=$hc;host_tree=$ht;driver_commit=$dc;driver_tree=$dt;frozen_artifact_id=[long]$frozenId;frozen_zip_sha256=$frozenSha;frozen_manifest_sha256=$manifest;frozen_block_sha256=$block;actual_full_market=$false;actual_local_terminal_ack=$false;ranking_eligible=$false;score_eligible=$false;no_reroll=$true;promotion_authorized=$false;success=$false;phase="bootstrap"}
+          function RunChecked([scriptblock]$Cmd) { & $Cmd; if ($LASTEXITCODE -ne 0) {throw "external command failed"} }
+          function CheckSha([string]$p,[string]$sha) {
+            if ($sha -notmatch '^[0-9a-f]{64}$' -or (Get-FileHash $p -Algorithm SHA256).Hash.ToLowerInvariant() -ne $sha) {throw "exact raw hash differs"}
+          }
+          try {
+            if ($env:GITHUB_RUN_ATTEMPT -ne "1") {throw "attempt1 only"}
+            RunChecked {python -I -B -c "import sys,platform;assert sys.version_info[:3]==(3,12,10) and platform.system()=='Windows' and platform.machine().lower() in ('amd64','x86_64')"}
+            foreach ($pair in @(@($hc,$ht),@($dc,$dt),@($bc,$bt))) {
+              if ((git rev-parse "$($pair[0])^{tree}") -ne $pair[1]) {throw "exact source tree differs"}
+            }
+            $hpath="docs/research/bound-native-qualification-v1"
+            RunChecked {git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$out\harness.zip" $bc $hpath}
+            Expand-Archive "$out\harness.zip" "$out\harness"
+            $h="$out\harness\$hpath"
+            CheckSha "$h\harness-input-map.json" $mapSha
+            $map=Get-Content "$h\harness-input-map.json" -Raw | ConvertFrom-Json -AsHashtable
+            foreach ($name in $map.Keys) {CheckSha "$h\$name" $map[$name]}
+            $driverPath="tools/endogenous_local_participant/benchmark_grouped_background.py"
+            RunChecked {git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$out\driver.zip" $dc $driverPath}
+            Expand-Archive "$out\driver.zip" "$out\driver-raw"
+            $driver="$out\driver-raw\$driverPath"
+            CheckSha $driver "f97e4f2294b7cd060d376914f6d7728000b05782c71adf6351ee6f5acd3253ec"
+            $status.phase="exact-frozen-bundle"
+            $frozen="$out\frozen.zip"
+            $headers=@{Authorization="Bearer $env:GH_READ_TOKEN";Accept="application/vnd.github+json"}
+            Invoke-WebRequest -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/$frozenId/zip" -OutFile $frozen
+            Remove-Item Env:GH_READ_TOKEN
+            CheckSha $frozen $frozenSha
+            $bundle="$out\bundle"
+            Expand-Archive $frozen $bundle
+            RunChecked {python -I -B "$h\artifact_manifest.py" verify $bundle $manifest}
+            CheckSha "$bundle\runtime-win-cp312-hashes.txt" $lockSha
+            CheckSha "$bundle\frozen-local\block.json" $block
+            $expected=Get-Content "$bundle\expected-artifacts.json" -Raw | ConvertFrom-Json -AsHashtable
+            if ($expected.source_commit -ne $hc -or $expected.source_tree -ne $ht -or $expected.runtime_hash_lock_sha256 -ne $lockSha) {throw "actual source binding differs"}
+            $hostWheel=Get-ChildItem "$bundle\host\*.whl"
+            if ($hostWheel.Count -ne 1 -or (Get-ChildItem "$bundle\wheelhouse" -File).Count -ne 20) {throw "exact host/runtime wheelset differs"}
+            CheckSha "$bundle\source.zip" $expected.source_zip_sha256
+            CheckSha $hostWheel.FullName $expected.host_wheel_sha256
+            RunChecked {python -I -B "$h\artifact_manifest.py" preinstall $bundle}
+            $status.phase="exact-offline-install"
+            RunChecked {python -m venv --copies --without-pip "$out\runtime"}
+            $runtime="$out\runtime\Scripts\python.exe"
+            RunChecked {python -m pip --python $runtime install --require-hashes --no-deps --no-index --no-compile --find-links "$bundle\wheelhouse" -r "$bundle\runtime-win-cp312-hashes.txt"}
+            RunChecked {python -m pip --python $runtime install --no-index --no-deps --no-compile $hostWheel.FullName}
+            RunChecked {python -m pip --python $runtime check}
+            RunChecked {python -I -B "$h\artifact_manifest.py" preimport $bundle "$out\runtime\Lib\site-packages\marketworld" "$safe\safe-preimport.json"}
+            $status.phase="actual-representative-group-profile"
+            $timer=[Diagnostics.Stopwatch]::StartNew()
+            & $runtime -I -B $driver --freeze-zip $frozen --groups 16 128 128 16 --formal-windows 24 --policy-mode active-probe-v1 --safe-output "$safe\safe-group-profile.json" 1>"$out\profile.stdout" 2>"$out\profile.stderr"
+            $status.profile_exit_code=$LASTEXITCODE
+            $timer.Stop()
+            $status.profile_wall_seconds=$timer.Elapsed.TotalSeconds
+            if ($status.profile_exit_code -ne 0 -or -not (Test-Path "$safe\safe-group-profile.json")) {throw "exact representative native profile RED"}
+            $profile=Get-Content "$safe\safe-group-profile.json" -Raw | ConvertFrom-Json -AsHashtable
+            if ($profile.version -ne "marketworld-short-native-storage-group-profile-v1" -or $profile.frozen_material_source_commit -ne $hc -or $profile.history_days_once -ne 120 -or $profile.formal_windows_per_arm -ne 24 -or $profile.same_actual_rows_event_hashes_actor_audit_public_bytes_actions_fills_fees_recovered_state -ne $true -or $profile.policy_mode -ne "active-probe-v1" -or $profile.frozen_a_policy_used -ne $false -or $profile.codec -ne "zstd-9" -or $profile.sqlite_synchronous -ne "FULL" -or $profile.sqlite_journal_mode -ne "DELETE" -or $profile.ranking_eligible -ne $false -or $profile.results.Count -ne 4 -or (($profile.results | ForEach-Object {$_.group_traders}) -join ",") -ne "16,128,128,16") {throw "exact fixed-order group profile scope/parity differs"}
+            $parityFields=@("actual_durable_head_sha256","recovered_state_sha256","actor_audit_sha256","public_frame_sequence_sha256","decision_sequence_sha256","independent_fee_cut_sha256","independent_own_receipts_sha256")
+            foreach ($arm in $profile.results) {
+              if ($arm.formal_windows -ne 24 -or $arm.actual_decisions -ne 6 -or $arm.actual_entrant_action_fills -le 0 -or $arm.independent_own_receipts -le 0 -or $arm.independent_own_paid_fee_minor -le 0 -or $arm.chain_recovery_and_fee_parity -ne $true -or $arm.same_selected_diagnostic_policy_actions -ne $true -or $arm.same_exact_frozen_policy_regenerated_actions -ne $false) {throw "incomplete actual matched active diagnostic arm"}
+              foreach ($field in $parityFields) {
+                if ($arm[$field] -notmatch '^[0-9a-f]{64}
+            $status.success=$true
+            $status.phase="complete-engineering-only"
+          } catch {
+            $status.failure_class=$_.Exception.GetType().Name
+            throw
+          } finally {
+            $status | ConvertTo-Json -Depth 8 -Compress | Set-Content -Encoding utf8 "$safe\safe-status.json"
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: endogenous-local-native-background-group-profile-safe-only
+          path: |
+            ${{ runner.temp }}/endogenous-local-native-group-profile/safe/safe-status.json
+            ${{ runner.temp }}/endogenous-local-native-group-profile/safe/safe-preimport.json
+            ${{ runner.temp }}/endogenous-local-native-group-profile/safe/safe-group-profile.json
+          if-no-files-found: warn
+          retention-days: 90
+# Never upload actual DBs, protected evidence, raw participant traces or process logs.
+ -or $arm[$field] -ne $profile.results[0][$field]) {throw "group semantic digest parity differs"}
+              }
+            }
+            $status.success=$true
+            $status.phase="complete-engineering-only"
+          } catch {
+            $status.failure_class=$_.Exception.GetType().Name
+            throw
+          } finally {
+            $status | ConvertTo-Json -Depth 8 -Compress | Set-Content -Encoding utf8 "$safe\safe-status.json"
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: endogenous-local-native-background-group-profile-safe-only
+          path: |
+            ${{ runner.temp }}/endogenous-local-native-group-profile/safe/safe-status.json
+            ${{ runner.temp }}/endogenous-local-native-group-profile/safe/safe-preimport.json
+            ${{ runner.temp }}/endogenous-local-native-group-profile/safe/safe-group-profile.json
+          if-no-files-found: warn
+          retention-days: 90
+# Never upload actual DBs, protected evidence, raw participant traces or process logs.
