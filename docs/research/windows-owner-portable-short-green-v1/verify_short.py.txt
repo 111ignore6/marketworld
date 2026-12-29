@@ -1,0 +1,30 @@
+# Authorized URL and ZIP_SHA supplied by verifier; not retained.
+import hashlib,io,zipfile,json,base64,urllib.request
+def h(b):return hashlib.sha256(b).hexdigest()
+def need(ok,detail):
+ if not ok:raise ValueError(detail)
+raw=urllib.request.urlopen(URL,timeout=60).read()
+need(h(raw)==ZIP_SHA,"short safe artifact digest")
+with zipfile.ZipFile(io.BytesIO(raw)) as z:
+ need(z.testzip() is None and z.namelist()==["safe-portable-owner-smoke.json"],"short safe archive exact member")
+ b=z.read(z.namelist()[0]);s=json.loads(b)
+need(s["status"]=="verified-short-startup-not-full" and s["phase"]=="owner-short-stop","actual short native state not green")
+need(s["archive_sha256"]=="b0ecb168d08edaf0d92ce68122079f96adb833841f92dd03e57ce93b6face01d"
+ and s["archive_bytes"]==54059940 and s["extracted_bytes"]==122920665,"unchanged exact actual package")
+need(s["exact_host_source_commit"]=="2d1b98c4c33e10dd36eae12406fc0207dd77ea10" and s["exact_runtime_wheels"]==20
+ and s["verified_static_files"]==24 and s["verified_code_files"]==19 and s["legacy_lz4_isolated"] is True,"static exact isolated runtime")
+need(s["fresh_extraction"] is True and s["no_system_python_on_path"] is True and s["ranking_eligible"] is False,"owner-local isolated short")
+need(s["legacy_actual_free_contract"] is True and s["legacy_operator_authorized"] is True and s["legacy_entrant_operator_read_denied"] is True,"legacy actual free auth")
+need(s["legacy_paced_source_match"] is True and s["legacy_paced_expected_source_sha256"]==s["legacy_paced_actual_source_sha256"],"repinned exact final legacy probe")
+need(s["legacy_actual_paced_fills"]==2 and s["legacy_same_batch_duplicate_status"]==409 and s["legacy_prior_id_reuse_status"]==409,"actual legacy guarded fills")
+need(s["owner_prepare_no_market"] is True and s["owner_activation_rejected_before_market"] is True and s["owner_prepared_acl_verified"] is True,"new preparation/activation/ACL")
+need(s["actual_completed_windows"]>=24 and s["actual_completed_decisions"]>=6
+ and s["actual_external_actions"]>0 and s["actual_accepted_actions"]>0
+ and s["actual_entrant_action_fills"]>0 and s["actual_live_own_positive_paid_receipts"]>0
+ and s["actual_live_own_paid_fee_minor"]>0,"real paid external owner short")
+need(all(s[k] is True for k in ("owner_stop_idempotent","owner_actual_stop_command","owner_credential_cleanup","owner_no_completed_result"))
+ and s["owner_terminal_ack"] is False and s["owner_full_settlement_verified"] is False,"protected stop, no false full result")
+report=s["owner_sampled_resource_report"]
+need(report["failure"]=="owner-stop-requested" and report["actual_process_exit_code"]!=0 and report["resource_samples"]>0,"actual owner supervisor stop/Job process")
+need(max(report["peak_sampled_tree_rss_bytes"],report["peak_workspace_bytes"],report["peak_db_bytes"])<=1<<30,"resource limit")
+print("RESULT="+json.dumps({"zip_base64":base64.b64encode(raw).decode(),"raw":b.decode(),"raw_sha256":h(b),"readback":s},sort_keys=True))
