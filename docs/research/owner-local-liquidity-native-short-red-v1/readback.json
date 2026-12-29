@@ -1,0 +1,15 @@
+{
+  "status": "failed-retained",
+  "run_id": 52561149382,
+  "job_id": 162628419378,
+  "artifact_id": 18162730069,
+  "activation_commit": "027c193450201cf5838887d423bdc79b002738d8",
+  "artifact_bytes": 419,
+  "artifact_sha256": "0349ac1fafb711580cdf7d611de0f40fdef0e11def066489184029902f8ae4bc",
+  "phase": "extract",
+  "exception": "KeyError: SystemRoot",
+  "line": 72,
+  "scope": "native smoke driver environment setup failure; no owner session preparation or short V14 fixture started",
+  "actual_market_rerun": false,
+  "ranking_eligible": false
+}
