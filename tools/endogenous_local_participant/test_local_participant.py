@@ -80,7 +80,7 @@ def make_base(profile: str = "endogenous-public-value-v1") -> bridge_mod.Prepare
                                               a, digest(a), H)
 
 
-def frozen(base: bridge_mod.PreparedBoundAdmission) -> local.FrozenEndogenousLocalAdmission:
+def frozen(base: bridge_mod.PreparedBoundAdmission, formal_group_traders: int = 16) -> local.FrozenEndogenousLocalAdmission:
     co, a = local.derive_endogenous_local_records(
         base_contract_bytes=base.public_contract_core_bytes,
         base_contract_sha256=base.public_contract_core_sha256,
@@ -88,6 +88,7 @@ def frozen(base: bridge_mod.PreparedBoundAdmission) -> local.FrozenEndogenousLoc
         base_admission_sha256=base.admission_commitment,
         base_transport_bytes=base.transport_identity_bytes,
         base_transport_sha256=base.transport_commitment,
+        formal_group_traders=formal_group_traders,
     )
     return local.FrozenEndogenousLocalAdmission(co, digest(co), a, digest(a))
 
@@ -182,6 +183,65 @@ def ack_fixture(wrapped: dict, td: str) -> dict:
 
 
 class LocalParticipantContractTests(unittest.TestCase):
+    def test_explicit_local_formal_group128_preserves_legacy_identity_and_sdk(self) -> None:
+        base = make_base()
+        old = frozen(base)
+        self.assertEqual(old, frozen(base, 16))
+        self.assertNotIn("local_operational_policy", json.loads(old.public_contract_core_bytes))
+        grouped = frozen(base, 128)
+        c, a = json.loads(grouped.public_contract_core_bytes), json.loads(grouped.admission_envelope_bytes)
+        self.assertEqual(c["local_operational_policy"], local.LOCAL_FORMAL_GROUP_POLICY)
+        self.assertEqual(a["local_operational_policy_sha256"], local.LOCAL_FORMAL_GROUP_POLICY_SHA256)
+        self.assertNotEqual(old.public_contract_core_sha256, grouped.public_contract_core_sha256)
+        self.assertEqual(c["internal_base_contract_core_sha256"], base.public_contract_core_sha256)
+        self.assertEqual(a["internal_base_admission_commitment"], base.admission_commitment)
+        with patch.object(local, "prepare_bound_admission", return_value=base), \
+             patch.object(bridge_mod, "prepare_bound_admission", return_value=base):
+            prepared_old = local.prepare_endogenous_local_admission(base, old)
+            prepared = local.prepare_endogenous_local_admission(base, grouped)
+            self.assertEqual(prepared_old.formal_group_traders, 16)
+            self.assertIsNone(prepared_old.operational_policy_sha256)
+            self.assertEqual(prepared.formal_group_traders, 128)
+            self.assertEqual(prepared.operational_policy_sha256, local.LOCAL_FORMAL_GROUP_POLICY_SHA256)
+            bridge = local.EndogenousLocalParticipantBridge(Path("."), prepared)
+            changed = copy.deepcopy(c)
+            changed["local_operational_policy"]["history_group_traders"] = 128
+            raw = canonical(changed)
+            poison = local.FrozenEndogenousLocalAdmission(raw, digest(raw),
+                grouped.admission_envelope_bytes, grouped.admission_commitment)
+            with self.assertRaises(CompletionRejected):
+                local.prepare_endogenous_local_admission(base, poison)
+            a["local_operational_policy_sha256"] = H
+            ra = canonical(a)
+            poison_a = local.FrozenEndogenousLocalAdmission(grouped.public_contract_core_bytes,
+                grouped.public_contract_core_sha256, ra, digest(ra))
+            with self.assertRaises(ValueError):
+                local.prepare_endogenous_local_admission(base, poison_a)
+            with self.assertRaises(CompletionRejected):
+                frozen(base, 32)
+        with TestClient(bridge._server.config.app) as client:
+            contract = client.get("/contract").json()
+            sdk_type = load_sdk_bytes(BASE_SDK.read_bytes())
+            sdk = sdk_type("http://127.0.0.1:1", bridge.token, base.transport_commitment,
+                           grouped.admission_commitment, grouped.public_contract_core_sha256)
+            try:
+                sdk._contract(contract)
+                self.assertEqual(sdk.admission, grouped.admission_commitment)
+            finally:
+                sdk.close()
+
+    def test_formal_engine_group128_requires_local_indicated_path(self) -> None:
+        import inspect
+        from marketworld.scenarios.bound_formal_engine import BoundFormalEngine
+        from marketworld.scenarios.bound_fee_history_writer import GROUP_TRADERS
+        self.assertEqual(GROUP_TRADERS, 16)
+        self.assertEqual(inspect.signature(BoundFormalEngine).parameters["formal_group_traders"].default, 16)
+        self.assertEqual(BoundFormalEngine._formal_group_traders, 16)
+        with self.assertRaisesRegex(ValueError, "explicitly trusted local endogenous"):
+            BoundFormalEngine(*([None]*8), Path("."), stimulus=None,
+                              expected_stimulus_sha256=H, check_budget=lambda: None,
+                              group_entrant_actions=False, formal_group_traders=128)
+
     def test_only_endogenous_base_and_exact_external_records(self) -> None:
         base = make_base()
         q = frozen(base)

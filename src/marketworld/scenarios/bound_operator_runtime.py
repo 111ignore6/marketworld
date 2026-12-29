@@ -686,6 +686,7 @@ def _run_bound_operator(
                     expected_stimulus_sha256=prepared.core.record()["stimulus_manifest_sha256"],
                     check_budget=check_budget, endogenous=endogenous,
                     group_entrant_actions=local is not None,
+                    formal_group_traders=local.formal_group_traders if local is not None else 16,
                 )
                 bridge.publish_history(
                     [{"day": p.day, "reference_ticks": p.reference_ticks, "index_levels": p.index_levels}
@@ -1027,6 +1028,13 @@ def _run_bound_operator(
                 "ranking_eligible": False, "score_eligible": False,
                 "wall_seconds": time.perf_counter() - started,
             }
+            if local is not None and local.operational_policy_sha256 is not None:
+                history_group = history_report["actor_history"]["group_traders"]
+                _require(history_group == 16 and engine.formal_group_traders == local.formal_group_traders == 128,
+                         "actual local formal group differs from committed operational policy")
+                evidence.update(local_operational_policy_sha256=local.operational_policy_sha256,
+                                actual_history_group_traders=history_group,
+                                actual_formal_group_traders=engine.formal_group_traders)
             actor_audit: dict[str, Any] | None = None
             if endogenous is not None:
                 actor_audit = endogenous.audit_record()
@@ -1113,6 +1121,9 @@ def _run_bound_operator(
             "positive_paid_receipts": paid["positive_paid_receipts"],
             "ranking_eligible": False, "score_eligible": False,
             "full_hour_completed": False,
+            **({k: evidence[k] for k in ("local_operational_policy_sha256",
+                                        "actual_history_group_traders", "actual_formal_group_traders")}
+               if local is not None and local.operational_policy_sha256 is not None else {}),
         })
         if progress is not None:
             progress.report(complete=True, recovered=recovered_ok, ack=ack)

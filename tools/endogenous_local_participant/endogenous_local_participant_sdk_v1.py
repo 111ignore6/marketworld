@@ -19,6 +19,12 @@ CORE_VERSION = "marketworld-endogenous-local-participant-public-contract-core-v1
 ADMISSION_VERSION = "marketworld-endogenous-local-participant-admission-envelope-v1"
 COMPLETION_PROFILE = "trusted-owner-bound-preview-completion-v1"
 TERMINAL_RECORD_BINDING = "canonical-account-orders-fee-cut-v1"
+LOCAL_FORMAL_GROUP_POLICY = {
+    "version": "marketworld-local-formal-durable-group-v1",
+    "history_group_traders": 16,
+    "formal_group_traders": 128,
+    "scope": "local-formal-durable-transaction-grouping-only",
+}
 COMPLETION_POLICY = {
     "version": COMPLETION_PROFILE, "qualification_only": False,
     "trusted_owner_local": True, "ranking_eligible": False, "score_eligible": False,
@@ -123,6 +129,11 @@ def load_sdk_bytes(raw: bytes) -> Any:
             local_co = {"participant_profile", "trusted_owner_local", "qualification_only",
                 "endogenous_actor_policy_sha256", "terminal_completion_profile", "terminal_record_binding",
                 "internal_base_contract_core_sha256", "internal_base_admission_commitment"}
+            grouped_formal = "local_operational_policy" in co
+            if grouped_formal:
+                check(co["local_operational_policy"] == LOCAL_FORMAL_GROUP_POLICY,
+                      "unsupported exact local operational grouping policy")
+                local_co.add("local_operational_policy")
             keys(co, set(e)|{"private_core_commitment", "risk_policy_sha256"}|local_co)
             match(co, e)
             check(co["trusted_owner_local"] is True and co["qualification_only"] is False
@@ -149,6 +160,8 @@ def load_sdk_bytes(raw: bytes) -> Any:
                 "terminal_completion_profile_sha256": digest(COMPLETION_POLICY),
                 "terminal_record_binding": TERMINAL_RECORD_BINDING,
                 "internal_base_admission_commitment": co["internal_base_admission_commitment"]}
+            if grouped_formal:
+                expected_a["local_operational_policy_sha256"] = digest(LOCAL_FORMAL_GROUP_POLICY)
             keys(a, set(expected_a)|{"source_lock_sha256", "bound_config_fingerprint",
                                      "risk_execution_sha256"})
             match(a, expected_a)
@@ -164,6 +177,8 @@ def load_sdk_bytes(raw: bytes) -> Any:
                   "internal base contract digest differs")
             local_a = {"participant_profile", "trusted_owner_local", "endogenous_actor_policy_sha256",
                        "terminal_completion_profile_sha256", "terminal_record_binding", "internal_base_admission_commitment"}
+            if grouped_formal:
+                local_a.add("local_operational_policy_sha256")
             base_a = {k: v for k, v in a.items() if k not in local_a}
             base_a.update(version=ns["ADMISSION"], qualification_only=True,
                           public_contract_core_sha256=co["internal_base_contract_core_sha256"])

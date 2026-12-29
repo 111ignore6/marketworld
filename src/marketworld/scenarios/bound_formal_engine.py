@@ -105,6 +105,7 @@ class BoundFormalEngine:
     # They intentionally inherit the absent/default profile, without any new state.
     _endogenous: EndogenousPolicy | None = None
     _group_entrant_actions: bool = False
+    _formal_group_traders: int = GROUP_TRADERS
 
     def __init__(
         self, manager: RunManager, context: PreparedFeeExecution,
@@ -115,10 +116,15 @@ class BoundFormalEngine:
         expected_stimulus_sha256: str, check_budget: Callable[[], None],
         endogenous: EndogenousPolicy | None = None,
         group_entrant_actions: bool = False,
+        formal_group_traders: int = GROUP_TRADERS,
     ) -> None:
         if type(group_entrant_actions) is not bool:
             raise ValueError("exact optional entrant action group policy required")
         self._group_entrant_actions = group_entrant_actions
+        if (type(formal_group_traders) is not int or formal_group_traders not in (GROUP_TRADERS, 128)
+                or (formal_group_traders == 128 and (endogenous is None or not group_entrant_actions))):
+            raise ValueError("formal group128 requires explicitly trusted local endogenous policy")
+        self._formal_group_traders = formal_group_traders
         if (type(context) is not PreparedFeeExecution
                 or type(adapter) is not NominalPhysicalAdapterV1
                 or context.expected_economic_plan_sha256 != adapter.core_sha256
@@ -208,6 +214,10 @@ class BoundFormalEngine:
         self._branch: NominalPhysicalBranchV1 | None = None
         self._last_cut = self._cut()
 
+    @property
+    def formal_group_traders(self) -> int:
+        return self._formal_group_traders
+
     def _cut(self) -> DurableCut:
         if self._store._connection.in_transaction:
             raise RuntimeError("formal cut cannot hold a write transaction")
@@ -274,7 +284,7 @@ class BoundFormalEngine:
             self._manager, self._run_id, self._roster, self._principals,
             {} if self._endogenous is not None else dict(public.reference_ticks),
             self._context.config.seed, tick,
-            group_traders=GROUP_TRADERS,
+            group_traders=self._formal_group_traders,
             sentiments={symbol: sent[industry] for symbol, industry in self._industries.items()},
             maker_policy="inventory-v1", maker_quote_anchor_policy="reference-on-untraded-v1",
             willingness_policy="bounded-willingness-v1", role_sizing_policy="role-notional-sizing-v1",

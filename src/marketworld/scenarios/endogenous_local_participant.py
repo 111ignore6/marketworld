@@ -47,6 +47,13 @@ ADMISSION_VERSION = "marketworld-endogenous-local-participant-admission-envelope
 RESULT_VERSION = "marketworld-endogenous-local-participant-result-v1"
 COMPLETED = "completed-endogenous-local-participant-unranked"
 TERMINAL_RECORD_BINDING = "canonical-account-orders-fee-cut-v1"
+LOCAL_FORMAL_GROUP_POLICY = {
+    "version": "marketworld-local-formal-durable-group-v1",
+    "history_group_traders": 16,
+    "formal_group_traders": 128,
+    "scope": "local-formal-durable-transaction-grouping-only",
+}
+LOCAL_FORMAL_GROUP_POLICY_SHA256 = digest(canonical(LOCAL_FORMAL_GROUP_POLICY))
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,12 +73,15 @@ def derive_endogenous_local_records(
     *, base_contract_bytes: bytes, base_contract_sha256: str,
     base_admission_bytes: bytes, base_admission_sha256: str,
     base_transport_bytes: bytes, base_transport_sha256: str,
+    formal_group_traders: int = 16,
 ) -> tuple[bytes, bytes]:
     """Deterministic secondary records, NOT source attestation or launch permission.
 
     The trusted operator MUST first reconstruct the exact prepared base admission.
     The fee/decision transport is unchanged; the local wire identity is distinct.
     """
+    need(type(formal_group_traders) is int and formal_group_traders in (16, 128),
+         "unsupported exact local formal transaction group")
     co = strict_record(base_contract_bytes, base_contract_sha256)
     a = strict_record(base_admission_bytes, base_admission_sha256)
     t = strict_record(base_transport_bytes, base_transport_sha256)
@@ -120,6 +130,7 @@ def derive_endogenous_local_records(
         "terminal_record_binding": TERMINAL_RECORD_BINDING,
         "internal_base_contract_core_sha256": base_contract_sha256,
         "internal_base_admission_commitment": base_admission_sha256,
+        **({"local_operational_policy": LOCAL_FORMAL_GROUP_POLICY} if formal_group_traders == 128 else {}),
     })
     local_admission = canonical({
         **a, "version": ADMISSION_VERSION, "participant_profile": PROFILE,
@@ -130,6 +141,8 @@ def derive_endogenous_local_records(
         "public_contract_core_sha256": raw_sha(local_core),
         "internal_base_admission_commitment": base_admission_sha256,
         "ranking_eligible": False, "score_eligible": False,
+        **({"local_operational_policy_sha256": LOCAL_FORMAL_GROUP_POLICY_SHA256}
+           if formal_group_traders == 128 else {}),
     })
     return local_core, local_admission
 
@@ -146,6 +159,21 @@ class PreparedEndogenousLocalAdmission:
     def admission_envelope(self) -> dict[str, Any]:
         return strict_record(self.frozen.admission_envelope_bytes,
                              self.frozen.admission_commitment)
+
+    @property
+    def formal_group_traders(self) -> int:
+        return 128 if self.operational_policy_sha256 is not None else 16
+
+    @property
+    def operational_policy_sha256(self) -> str | None:
+        # Prepared instances have been reconstructed from both exact records.
+        value = self.admission_envelope().get("local_operational_policy_sha256")
+        if value is None:
+            return None
+        need(type(value) is str and value == LOCAL_FORMAL_GROUP_POLICY_SHA256,
+             "invalid prepared local operational policy digest")
+        assert isinstance(value, str)
+        return value
 
 
 def prepare_endogenous_local_admission(
@@ -167,6 +195,11 @@ def prepare_endogenous_local_admission(
     )
     if verified.genesis.core.record()["profile"] != ENDOGENOUS_PROFILE:
         raise ValueError("endogenous local participant mode requires opt-in actor profile")
+    external_core = strict_record(frozen.public_contract_core_bytes, frozen.public_contract_core_sha256)
+    explicit_group = "local_operational_policy" in external_core
+    if explicit_group:
+        need(external_core["local_operational_policy"] == LOCAL_FORMAL_GROUP_POLICY,
+             "unsupported committed local operational policy")
     local_core, local_admission = derive_endogenous_local_records(
         base_contract_bytes=verified.public_contract_core_bytes,
         base_contract_sha256=verified.public_contract_core_sha256,
@@ -174,6 +207,7 @@ def prepare_endogenous_local_admission(
         base_admission_sha256=verified.admission_commitment,
         base_transport_bytes=verified.transport_identity_bytes,
         base_transport_sha256=verified.transport_commitment,
+        formal_group_traders=128 if explicit_group else 16,
     )
     if (frozen.public_contract_core_bytes != local_core
             or frozen.admission_envelope_bytes != local_admission
