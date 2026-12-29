@@ -698,6 +698,149 @@ def verify_selector_result(raw:bytes, *, label:str, pre:dict[str,Any], pre_sha:s
     return r
 
 
+# Failure diagnostics are only bounded projections of protected exact private
+# records. Never scan logs/DB/trace payloads, emit arbitrary exception text or
+# turn a record claim into an independently verified ACK/result.
+FAILURE_SCOPE="protected-operator-and-sdk-record-claims-only-not-independent-market-verification"
+OPERATOR_PHASES=frozenset({
+    "verified-operator-input","bound-genesis","actual-bound-history","actual-authenticated-readiness",
+    "actual-formal-windows","actual-terminal-cut","seal-actual-bound-database",
+    "independent-engine-public-projection-replay","independent-live-paid-and-quote-risk-replay",
+    "terminal-receipt","complete-unranked-evidence",
+})
+SDK_PHASES=frozenset({"source","open","window","select","submit","terminal","complete"})
+FAILURE_CLASSES=frozenset({
+    "AdapterError","ProtocolError","ValueError","RuntimeError","TimeoutError","AssertionError",
+    "TypeError","KeyError","IndexError","AttributeError","OverflowError","ZeroDivisionError",
+    "ImportError","ModuleNotFoundError","OSError","PermissionError","FileNotFoundError","FileExistsError",
+    "ConnectionError","ConnectionRefusedError","ConnectionResetError","BrokenPipeError","TimeoutExpired",
+    "HTTPError","HTTPStatusError","URLError","JSONDecodeError","UnicodeDecodeError","ValidationError",
+    "OperationalError","IntegrityError","DatabaseError","MemoryError","KeyboardInterrupt","SystemExit",
+    "CancelledError","SubprocessError","ProcessLookupError",
+    # Exact custom source classes in economic_trial/http_decider/participant/storage paths.
+    "TrialBudgetExceeded","TerminalAckBudgetInsufficient","DecisionProcessError","DecisionTimeout",
+    "HTTPReadyTimeout","HTTPTerminalAckTimeout","CompletionRejected","EntrantArtifactMismatch",
+    "AuthenticationError","AuthorizationError","GatewayError","FillFeedUnavailableError",
+    "IdempotencyConflictError","OpenOrderNotFoundError","ReceiptNotFoundError","RunNotFoundError",
+    "BlockError","SealError","StorageError","StorageConflictError","StaleRunError","OperatorLockError",
+    "PacingBoundaryMissed","PacingClockError","ScenarioEventError","UnknownScenarioEventError",
+})
+FAILURE_BOUNDARIES={
+    "host-failed-retained-no-retry":"host-or-participant-process",
+    "host-result-rejected-retained-no-retry":"host-retained-evidence-validation",
+    "verifier-failed-retained-no-retry":"primary-external-verifier-process",
+    "verifier-result-rejected-retained-no-retry":"primary-external-verifier-output-validation",
+    "selector-verifier-failed-retained-no-retry":"selector-external-verifier-process",
+    "selector-verifier-result-rejected-retained-no-retry":"selector-external-verifier-output-validation",
+}
+
+
+def _exception_category(value:Any, *,nullable:bool=False)->str|None:
+    if value is None and nullable:return None
+    require(type(value) is str and 0<len(value)<=64 and value.isidentifier(),"invalid protected exception class")
+    return value if value in FAILURE_CLASSES else "OtherException"
+
+
+def _bounded_int(value:Any,lower:int,upper:int)->bool:
+    return type(value) is int and lower<=value<=upper
+
+
+def _launch_record(raw:dict[str,Any],pre_sha:str)->dict[str,Any]:
+    require(set(raw)=={"version","precommit_sha256","actual_participant_exit_code",
+            "actual_operator_completed","actual_callback_once","handoff_removed_after_listener",
+            "selector_trace_sha256","exception_type","ranking_eligible"}
+            and raw["version"]=="marketworld-endogenous-local-private-launch-status-v1"
+            and raw["precommit_sha256"]==pre_sha and raw["ranking_eligible"] is False
+            and (raw["actual_participant_exit_code"] is None or _bounded_int(raw["actual_participant_exit_code"],-(1<<31),(1<<32)-1))
+            and all(type(raw[k]) is bool for k in ("actual_operator_completed","actual_callback_once","handoff_removed_after_listener"))
+            and (raw["selector_trace_sha256"] is None or hx(raw["selector_trace_sha256"])),
+            "invalid protected launch lifecycle record")
+    _exception_category(raw["exception_type"],nullable=True)
+    return raw
+
+
+def _launch_diagnostic(raw:dict[str,Any],pre_sha:str)->dict[str,Any]:
+    a=_launch_record(raw,pre_sha)
+    return {"participant_exit_code":a["actual_participant_exit_code"],
+            "operator_completed":a["actual_operator_completed"],"callback_once":a["actual_callback_once"],
+            "handoff_removed_after_listener":a["handoff_removed_after_listener"],
+            "exception_category":_exception_category(a["exception_type"],nullable=True)}
+
+
+def _operator_diagnostic(raw:dict[str,Any],admission:str)->dict[str,Any]:
+    require(set(raw)=={"phase","exception_type","admission_commitment","recovery_verified","terminal_ack",
+            "ranking_eligible","score_eligible"}
+            and raw["admission_commitment"]==admission and raw["ranking_eligible"] is False and raw["score_eligible"] is False
+            and type(raw["phase"]) is str and raw["phase"] in OPERATOR_PHASES
+            and type(raw["recovery_verified"]) is bool and type(raw["terminal_ack"]) is bool
+            and (not raw["terminal_ack"] or raw["recovery_verified"]),
+            "invalid protected operator failure record")
+    return {"reported_phase":raw["phase"],"exception_category":_exception_category(raw["exception_type"]),
+            "reported_recovery_verified":raw["recovery_verified"],"reported_terminal_ack":raw["terminal_ack"]}
+
+
+def _sdk_diagnostic(raw:dict[str,Any],label:str,policy_sha:str)->dict[str,Any]:
+    require(set(raw)=={"version","status","entrant","phase","failure_class","sdk_trace_sha256","selector_trace_sha256",
+            "sdk_rows","selector_rows","admitted_decisions","terminal_ack","policy_sha256",
+            "directional_fact_mapping","ranking_eligible"}
+            and raw["version"]=="marketworld-endogenous-local-policy-trace-v1"
+            and raw["entrant"]==label and raw["policy_sha256"]==policy_sha and raw["ranking_eligible"] is False
+            and raw["directional_fact_mapping"]=="unmapped-no-inference"
+            and raw["status"] in ("complete","failed")
+            and type(raw["phase"]) is str and raw["phase"] in SDK_PHASES
+            and hx(raw["sdk_trace_sha256"]) and hx(raw["selector_trace_sha256"])
+            and _bounded_int(raw["sdk_rows"],0,14000) and _bounded_int(raw["selector_rows"],0,362)
+            and _bounded_int(raw["admitted_decisions"],0,180) and type(raw["terminal_ack"]) is bool
+            and (not raw["terminal_ack"] or raw["admitted_decisions"]==180)
+            and (raw["status"]!="complete" or (raw["phase"]=="complete" and raw["admitted_decisions"]==180
+                 and raw["terminal_ack"] is True and raw["failure_class"] is None))
+            and (raw["status"]!="failed" or raw["failure_class"] is not None),
+            "invalid protected participant SDK status record")
+    return {"reported_status":raw["status"],"reported_phase":raw["phase"],
+            "exception_category":_exception_category(raw["failure_class"],nullable=raw["status"]=="complete"),
+            "last_completed_admitted_decisions":raw["admitted_decisions"],"reported_terminal_ack":raw["terminal_ack"],
+            "reported_sdk_trace_rows":raw["sdk_rows"],"reported_selector_trace_rows":raw["selector_rows"]}
+
+
+def _protected_record(path:Path,acl:Any,sid:str,project:Any,*,lf:bool=False)->tuple[str,dict[str,Any]|None]:
+    """Specific regular ACL-protected metadata file, bounded bytes; no payload/log reads."""
+    try:
+        _safe_path(path)
+        if not path.exists():return "missing",None
+        require(path.is_file() and 0<path.stat().st_size<=16384,"invalid protected record size")
+        require(acl.inherited_file_acl_ok(acl.read_acl(path,sid,file=True),sid),"protected metadata ACL differs")
+        with path.open("rb") as stream:raw=stream.read(16385)
+        require(len(raw)<=16384,"invalid protected record size")
+        return "validated-shape",project(parse(raw,lf=lf))
+    except Exception:
+        return "invalid-or-unreadable",None
+
+
+def _failure_diagnostics(root:Path,acl:Any,pre:dict[str,Any],pre_sha:str,label:str,
+                         boundary:str,cleanup:bool,launch_state:str,launch:dict[str,Any]|None)->dict[str,Any]:
+    require(boundary in FAILURE_BOUNDARIES,"unknown technical failure boundary")
+    try:sid=acl.current_sid()
+    except Exception:
+        sid=None
+    if sid is None:
+        op_state,sdk_state="invalid-or-unreadable","invalid-or-unreadable";op=sdk=None
+    else:
+        op_state,op=_protected_record(root/"operator"/"private-operator-failure.json",acl,sid,
+                                       lambda raw:_operator_diagnostic(raw,pre["admission_commitment"]),lf=True)
+        sdk_state,sdk=_protected_record(root/"participant"/"private-sdk-status.json",acl,sid,
+                                         lambda raw:_sdk_diagnostic(raw,label,pre["policy_sha256"]))
+    # Validation of source shape and exact frozen identity does not prove
+    # underlying private claims; mark them separately from actual process exits.
+    return {"version":"marketworld-native-local-failure-diagnostics-v1",
+            "failure_boundary":FAILURE_BOUNDARIES[boundary],"scope":FAILURE_SCOPE,
+            "operator_record_state":op_state,"operator_failure_record":op,
+            "sdk_record_state":sdk_state,"sdk_status_record":sdk,
+            "launch_record_state":launch_state,
+            "launch_status_record":_launch_diagnostic(launch,pre_sha) if launch is not None else None,
+            "supervisor_handoff_cleanup_confirmed":cleanup,
+            "diagnostics_are_independent_market_verification":False}
+
+
 def supervise(a: argparse.Namespace) -> None:
     native();hosted_once();block,d,owner,pre,pre_path,files,expected,artifacts=_load_block(a)
     acl=_acl(a.bundle);life=_native_lifecycle(a.bundle)
@@ -707,29 +850,35 @@ def supervise(a: argparse.Namespace) -> None:
     host=_child(life,[sys.executable,"-I","-B",str(Path(__file__)),"host",*_execution_args(a),
                      "--owner-root",str(root)],root,logs,"host",HOST_TIMEOUT)
     # Even after hard-kill, listener/job is closed; remove any stale protected
-    # bearer handoff file. This is not evidence that the host's finally ran.
+    # bearer handoff file. Record failure separately, not evidence child finally ran.
+    cleanup=True
     for stale in (root/"private-session.json",root/"private-session.json.tmp"):
-        if stale.exists():stale.unlink()
-    launched=root/"private-launch-status.json";launch=parse(launched.read_bytes()) if launched.is_file() else None
-    if launch is not None:
-        require(set(launch)=={"version","precommit_sha256","actual_participant_exit_code",
-                 "actual_operator_completed","actual_callback_once","handoff_removed_after_listener",
-                 "selector_trace_sha256","exception_type","ranking_eligible"}
-                and launch["version"]=="marketworld-endogenous-local-private-launch-status-v1"
-                and launch["precommit_sha256"]==file_sha(pre_path) and launch["ranking_eligible"] is False
-                and (launch["actual_participant_exit_code"] is None or type(launch["actual_participant_exit_code"]) is int)
-                and all(type(launch[k]) is bool for k in ("actual_operator_completed","actual_callback_once","handoff_removed_after_listener"))
-                and (launch["selector_trace_sha256"] is None or hx(launch["selector_trace_sha256"]))
-                and (launch["exception_type"] is None or (type(launch["exception_type"]) is str and launch["exception_type"].isidentifier())),
-                "unsafe or incomplete protected launch lifecycle receipt")
+        try:
+            _safe_path(stale)
+            if stale.exists():stale.unlink()
+            cleanup=cleanup and not stale.exists()
+        except (OSError,ValueError):
+            cleanup=False
+    try:
+        launch_state,launch=_protected_record(root/"private-launch-status.json",acl,acl.current_sid(),
+                                              lambda raw:_launch_record(raw,file_sha(pre_path)))
+    except Exception:
+        launch_state,launch="invalid-or-unreadable",None
     participant_exit=launch.get("actual_participant_exit_code") if launch else None
-    status={"version":"marketworld-endogenous-local-native-slot-status-v1","label":a.entrant,
+    status={"version":"marketworld-endogenous-local-native-slot-status-v2","label":a.entrant,
         "block_sha256":a.block_sha256,"precommit_sha256":file_sha(pre_path),"policy_sha256":pre["policy_sha256"],
         "actual_host_process":host,"actual_participant_exit_code":participant_exit,
         "actual_verifier_process":None,"actual_selector_verifier_process":None,"status":"host-failed-retained-no-retry",
         "ranking_eligible":False,"score_eligible":False,"no_reroll":True}
     def fail(reason:str)->None:
-        status["status"]=reason;replace_status(a.safe_root/"safe-local-slot-status.json",status)
+        status["status"]=reason
+        if reason in FAILURE_BOUNDARIES:
+            status["failure_diagnostics"]=_failure_diagnostics(root,acl,pre,file_sha(pre_path),a.entrant,
+                reason,cleanup,launch_state,launch)
+        replace_status(a.safe_root/"safe-local-slot-status.json",status)
+    if host["actual_process_exit_code"]==0 and host["failure"] is None and (not cleanup or launch is None):
+        fail("host-result-rejected-retained-no-retry")
+        raise RuntimeError("actual launch lifecycle retention or cleanup not verified")
     if host["actual_process_exit_code"]!=0 or host["failure"] is not None or participant_exit!=0:
         fail("host-failed-retained-no-retry")
         raise RuntimeError("actual trusted host/participant failed")
