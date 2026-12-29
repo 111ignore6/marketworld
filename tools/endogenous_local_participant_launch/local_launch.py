@@ -32,13 +32,13 @@ DESIGN_VERSION = "marketworld-endogenous-local-public-block-design-v1"
 APPROVAL_VERSION = "marketworld-endogenous-local-block-freeze-approval-v1"
 BLOCK_VERSION = "marketworld-endogenous-local-frozen-block-v1"
 ACTIVATION_VERSION = "marketworld-endogenous-local-block-activation-v1"
-DIAGNOSTIC_DESIGN_VERSION="marketworld-endogenous-local-A-technical-reproduction-design-v3"
-DIAGNOSTIC_APPROVAL_VERSION="marketworld-endogenous-local-A-technical-reproduction-freeze-approval-v3"
-DIAGNOSTIC_BLOCK_VERSION="marketworld-endogenous-local-A-technical-reproduction-frozen-v3"
-DIAGNOSTIC_ACTIVATION_VERSION="marketworld-endogenous-local-A-technical-reproduction-activation-v3"
+DIAGNOSTIC_DESIGN_VERSION="marketworld-endogenous-local-A-technical-reproduction-design-v4"
+DIAGNOSTIC_APPROVAL_VERSION="marketworld-endogenous-local-A-technical-reproduction-freeze-approval-v4"
+DIAGNOSTIC_BLOCK_VERSION="marketworld-endogenous-local-A-technical-reproduction-frozen-v4"
+DIAGNOSTIC_ACTIVATION_VERSION="marketworld-endogenous-local-A-technical-reproduction-activation-v4"
 DIAGNOSTIC_SCOPE="one-A-only-known-material-technical-reproduction"
-DIAGNOSTIC_HOST_COMMIT="c64c356fd6bfc9d2fc9e2521db7119708f3d6f7e"
-DIAGNOSTIC_HOST_TREE="e80602f9613cf6c378566170037dd36f59b8796a"
+DIAGNOSTIC_HOST_COMMIT="79af0e5a68a18acabab0fb22cda41cf574dcc26b"
+DIAGNOSTIC_HOST_TREE="baa1e38cd770d291418a7cfce1c0309cdf82cd80"
 ORIGINAL_A_POLICY={"label":"A","policy_commit":"07f84ffc4ec5128a0ef19fe770f44ff7fb04a406",
                    "policy_sha256":"8baebae3bd358783ffd696c443087a9b0f4bf8eecf20e2382126c6baa7ab0239"}
 ORIGINAL_MATERIAL={"seed":1493478953,"nonce":"611e169d592038328ffb98da6f186175d5e33a2a21e3dc0a982d1ff4aaa487f8","counter":0}
@@ -69,6 +69,23 @@ ORIGINAL_REPRODUCTION={
     "prior_digest_confirmation_block_sha256":"1b9595c80d70ed4f73a9481d3aefe2ae4548eeab26a880a73b87b7549be14777",
     "prior_digest_confirmation_state":"technical_failed",
     "required_separate_native_short_probe_run_id":52525654491,
+    "prior_integrated_confirmation_run_id":52527015226,
+    "prior_integrated_confirmation_safe_artifact_id":18149525417,
+    "prior_integrated_confirmation_status_sha256":"0a6e530cd49a750ca9abad4ba8c63a3bb2bb3b77ab6b863a34bf114f018ff0f2",
+    "prior_integrated_confirmation_zip_sha256":"90e2c745da1b63fce5a848a1aa9098a75402ae4d4e21055a87b60772efb69e63",
+    "prior_integrated_confirmation_readback_commit":"ec2cb92526f773629f43982cc16ecdd5e3baff32",
+    "prior_integrated_confirmation_block_sha256":"db2393edd26b3548dda383fa369fae88289f6f67bf02f0b8eb7e9c72d91b22ca",
+    "prior_integrated_confirmation_state":"technical_failed",
+    "required_native_formal_group_abba_run_id":52533111487,
+    "required_native_formal_group_abba_artifact_id":18148324590,
+    "required_native_formal_group_abba_zip_sha256":"c8ddd8f3686a1e80c5d9b56e546f9deba10359b567fdec464be5bfeaac6efae0",
+    "required_native_formal_group_abba_readback_commit":"715f1fe004fafc49f0015b47228e34d3cdec98c7",
+    "required_native_checkpoint_probe_run_id":52534812525,
+    "required_native_checkpoint_probe_artifact_id":18148754539,
+    "required_native_checkpoint_probe_zip_sha256":"74c65409b4de8d3fab6368af731dfb699e4f18da69543d3c09d98f044e551440",
+    "required_native_checkpoint_probe_status_sha256":"6911650f471787db56c9345d94a639b971185adb6dc0bdac9d30d4f8615a48d5",
+    "required_native_checkpoint_probe_readback_commit":"cfb94d7cc8f87fb88b701c0f9a13b4bc0e2043d7",
+
 
 
 }
@@ -342,6 +359,7 @@ def validate_design(raw: bytes, digest: str) -> dict[str, Any]:
     if diagnostic:
         require((d["source_commit"],d["source_tree"])==(DIAGNOSTIC_HOST_COMMIT,DIAGNOSTIC_HOST_TREE)
                 and d["profile_policy_sha256"]=="a82d565696e19124ce9ddd2eba797e5d8f6f515b8d5dc89940ad34b0eb74450d"
+                and d.get("local_operational_policy_sha256")==LOCAL_FORMAL_GROUP_POLICY_SHA256
                 and d["policies"]==[ORIGINAL_A_POLICY] and d["known_material"]==ORIGINAL_MATERIAL
                 and d["original"]==ORIGINAL_REPRODUCTION,
                 "diagnostic reproduction must retain exact known A-only original RED material")
@@ -573,7 +591,7 @@ def freeze(a: argparse.Namespace) -> None:
         block.update(original=ORIGINAL_REPRODUCTION,technical_reproduction_only=True,no_new_seed_or_key=True,
                      no_original_cohort_replacement=True,new_independent_sample=False)
     record(root/"block.json",block)
-    record(root/"safe-freeze-summary.json",{"version":("marketworld-endogenous-local-A-technical-reproduction-freeze-summary-v3" if diagnostic else "marketworld-endogenous-local-block-freeze-summary-v1"),
+    record(root/"safe-freeze-summary.json",{"version":("marketworld-endogenous-local-A-technical-reproduction-freeze-summary-v4" if diagnostic else "marketworld-endogenous-local-block-freeze-summary-v1"),
         "block_sha256":sha(canonical(block)),"design_sha256":a.design_sha256,"slots":slots,
         "verified_runtime":asdict(verified),"no_exchange_no_DB":True,"launch_authorized":False,
         **({"original_A_safe_status_sha256":ORIGINAL_REPRODUCTION["original_A_safe_status_sha256"],"technical_reproduction_only":True,"new_independent_sample":False} if diagnostic else {})})

@@ -11,7 +11,7 @@ def d_raw():
         profile_policy_sha256="a82d565696e19124ce9ddd2eba797e5d8f6f515b8d5dc89940ad34b0eb74450d",
         launcher_sha256=h("launcher"),participant_client_sha256=h("client"),sdk_sha256=h("sdk"),
         base_sdk_sha256=h("base"),verifier_sha256=h("primary"),selector_verifier_sha256=h("selector"),
-        bootstrap_sha256=h("bootstrap"))
+        bootstrap_sha256=h("bootstrap"),local_operational_policy_sha256=l.LOCAL_FORMAL_GROUP_POLICY_SHA256)
 def approval(d,sha):
     return {"version":l.DIAGNOSTIC_APPROVAL_VERSION,"scope":l.DIAGNOSTIC_SCOPE,"design_commit":"a"*40,
             "design_sha256":sha,"source_commit":d["source_commit"],"source_tree":d["source_tree"],
@@ -33,12 +33,14 @@ class Tests(unittest.TestCase):
         raw=d_raw();d=l.validate_design(raw,l.sha(raw))
         self.assertEqual(l.admitted_labels(d),("A",))
         self.assertEqual(d["known_material"],l.ORIGINAL_MATERIAL)
+        self.assertEqual(d["local_operational_policy_sha256"],l.LOCAL_FORMAL_GROUP_POLICY_SHA256)
+        self.assertEqual(d["original"]["prior_integrated_confirmation_run_id"],52527015226)
         self.assertEqual(d["policies"],[l.ORIGINAL_A_POLICY])
         self.assertFalse(d["rules"]["ranking_eligible"])
         self.assertEqual(d["rules"]["host_internal_budget_seconds"],1200)
         with self.assertRaises(ValueError):l.derive_material(raw,l.sha(raw))
         for mutation in ({"known_material":dict(l.ORIGINAL_MATERIAL,seed=1)},{"policies":[l.ORIGINAL_A_POLICY,l.ORIGINAL_A_POLICY]},
-                         {"source_commit":"7f7a5beed4af0a8c42a8d1e3096720893ec3455b"},{"original":dict(l.ORIGINAL_REPRODUCTION,original_A_state="verified")}):
+                         {"source_commit":"7f7a5beed4af0a8c42a8d1e3096720893ec3455b"},{"local_operational_policy_sha256":"0"*64},{"original":dict(l.ORIGINAL_REPRODUCTION,original_A_state="verified")}):
             poison=l.canonical(dict(d,**mutation))
             with self.assertRaises(ValueError):l.validate_design(poison,l.sha(poison))
     def test_separate_approval_and_no_derivation_calls(self):

@@ -3,12 +3,12 @@
 name: Endogenous local A-only technical reproduction freeze
 on:
   push:
-    branches: [evidence/endogenous-local-A-technical-reproduction-freeze-approved-v3]
+    branches: [evidence/endogenous-local-A-technical-reproduction-freeze-approved-v4]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: endogenous-local-A-technical-reproduction-freeze-v3
+  group: endogenous-local-A-technical-reproduction-freeze-v4
   cancel-in-progress: false
 jobs:
   freeze:
@@ -88,6 +88,24 @@ jobs:
           $r3p="docs/research/endogenous-local-A-digest-confirmation-stage-b-safe-readback-v2/safe-local-slot-status.json"
           $red3=Archive $r3c "prior-digest-confirmation-A-red" @($r3p)
           if ((Get-FileHash "$red3\$r3p" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "5a0e4831f2ee1f9808ffe302de9b56a0e2f9f3fbfb58dad829f086e31387bcf9") {throw "prior digest confirmation RED bytes differ"}
+          $r4c="ec2cb92526f773629f43982cc16ecdd5e3baff32";$r4t="aa5998a7e69cc781fda97fac8b7856daaa69982e"
+          if ((git rev-parse "$r4c^{tree}") -ne $r4t) {throw "prior integrated confirmation RED tree differs"}
+          $r4p="docs/research/endogenous-local-A-final-confirmation-stage-b-safe-readback-v3/safe-local-slot-status.json"
+          $red4=Archive $r4c "prior-integrated-confirmation-A-red" @($r4p)
+          if ((Get-FileHash "$red4\$r4p" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "0a6e530cd49a750ca9abad4ba8c63a3bb2bb3b77ab6b863a34bf114f018ff0f2") {throw "prior integrated confirmation RED bytes differ"}
+          $gc="715f1fe004fafc49f0015b47228e34d3cdec98c7";$gt="6fb8424dcdb590a75fab862fb848c47e2eb87304"
+          if ((git rev-parse "$gc^{tree}") -ne $gt) {throw "actual native formal group short readback tree differs"}
+          $gp="docs/research/endogenous-local-native-background-group-profile-v1/native-group-profile-safe-exact.zip"
+          $gpr=Archive $gc "native-formal-group-abba-proof" @($gp)
+          if ((Get-FileHash "$gpr\$gp" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "c8ddd8f3686a1e80c5d9b56e546f9deba10359b567fdec464be5bfeaac6efae0") {throw "native formal group ABBA safe ZIP differs"}
+          $cc="cfb94d7cc8f87fb88b701c0f9a13b4bc0e2043d7";$ct="d664c954ae9a363e9e1b90edfb48beef8a337a16"
+          if ((git rev-parse "$cc^{tree}") -ne $ct) {throw "actual native checkpoint short readback tree differs"}
+          $cp="docs/research/endogenous-local-checkpoint-native-parity-v1/native-checkpoint-safe-exact.zip"
+          $csp="docs/research/endogenous-local-checkpoint-native-parity-v1/safe-status.json"
+          $cpr=Archive $cc "native-checkpoint-parity-proof" @($cp,$csp)
+          if ((Get-FileHash "$cpr\$cp" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "74c65409b4de8d3fab6368af731dfb699e4f18da69543d3c09d98f044e551440" -or (Get-FileHash "$cpr\$csp" -Algorithm SHA256).Hash.ToLowerInvariant() -ne "6911650f471787db56c9345d94a639b971185adb6dc0bdac9d30d4f8615a48d5") {throw "native checkpoint safe proof differs"}
+
+
 
 
           $dp="__PUBLISHED_PRESEED_DESIGN_PATH__"
