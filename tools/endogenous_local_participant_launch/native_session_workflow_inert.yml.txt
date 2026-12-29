@@ -1,14 +1,14 @@
 # INERT template. Root may activate exactly once after separate Stage B owner
 # activation and actual Stage A ZIP/manifest/precommit independent raw readback.
-name: Endogenous local participant four separate Windows sessions
+name: Endogenous local participant fresh public four separate Windows sessions v2
 on:
   push:
-    branches: [evidence/endogenous-local-participant-native-session-approved-v1]
+    branches: [evidence/endogenous-local-participant-native-fresh-session-approved-v2]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: endogenous-local-participant-four-sessions-v1
+  group: endogenous-local-participant-fresh-four-sessions-v2
   cancel-in-progress: false
 jobs:
   first-wave:

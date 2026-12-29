@@ -28,6 +28,7 @@ LABELS = ("HOLD", "A", "B", "RANDOM")
 PROFILE = "endogenous-public-value-v1"
 LOCAL_PROFILE = "endogenous-local-participant-v1"
 DESIGN_VERSION = "marketworld-endogenous-local-public-block-design-v1"
+FRESH_DESIGN_VERSION = "marketworld-endogenous-local-public-fresh-block-design-v2"
 APPROVAL_VERSION = "marketworld-endogenous-local-block-freeze-approval-v1"
 BLOCK_VERSION = "marketworld-endogenous-local-frozen-block-v1"
 ACTIVATION_VERSION = "marketworld-endogenous-local-block-activation-v1"
@@ -40,6 +41,17 @@ DIAGNOSTIC_HOST_COMMIT="c64c356fd6bfc9d2fc9e2521db7119708f3d6f7e"
 DIAGNOSTIC_HOST_TREE="e80602f9613cf6c378566170037dd36f59b8796a"
 ORIGINAL_A_POLICY={"label":"A","policy_commit":"07f84ffc4ec5128a0ef19fe770f44ff7fb04a406",
                    "policy_sha256":"8baebae3bd358783ffd696c443087a9b0f4bf8eecf20e2382126c6baa7ab0239"}
+FRESH_FIXED_POLICIES=[
+    {"label":"HOLD","policy_commit":"de226a6b90edc8bd64811f17563155742f29f431",
+     "policy_sha256":"ee8f56ab57da0bcb39556318df23dcde1d65ac4a5291c6584ee2a128d7738ca7"},
+    {"label":"A","policy_commit":"07f84ffc4ec5128a0ef19fe770f44ff7fb04a406",
+     "policy_sha256":"8baebae3bd358783ffd696c443087a9b0f4bf8eecf20e2382126c6baa7ab0239"},
+    {"label":"B","policy_commit":"ad4c424679f3861cd5c10eb58d073286c869a8c8",
+     "policy_sha256":"4c1496dc64db673969cbbd3bb7f64fc300fafa17caec276282b0d130c4e71d9f"},
+    {"label":"RANDOM","policy_commit":"de226a6b90edc8bd64811f17563155742f29f431",
+     "policy_sha256":"036150ecaa7736d011e3062b226e6d7069f3df77be468807c9e2a8d8ef7b1317"},
+]
+FRESH_SDK_SHA256="a7f9e96e1a1e8aa68ad6b463811bff3574092db0fe713692d838ddbe90003130"
 ORIGINAL_MATERIAL={"seed":1493478953,"nonce":"611e169d592038328ffb98da6f186175d5e33a2a21e3dc0a982d1ff4aaa487f8","counter":0}
 ORIGINAL_REPRODUCTION={
     "original_run_id":52465101195,"original_job_id":162303064941,"original_run_head":"3acdc4a34ecc1eaf046b36bba395ceedc1294c2a",
@@ -85,6 +97,10 @@ SEED_DOMAIN = b"marketworld-endogenous-local-public-block-v1\0seed\0"
 NONCE_DOMAIN = b"marketworld-endogenous-local-public-block-v1\0nonce\0"
 CONTROL_KEY_DOMAIN = b"marketworld-endogenous-participant-v1\0random-control-key\0"
 CONTROL_COMMIT_DOMAIN = b"marketworld-random-control-v1\0seed-commitment\0"
+FRESH_SEED_DOMAIN = b"marketworld-endogenous-local-public-block-v2\0seed\0"
+FRESH_NONCE_DOMAIN = b"marketworld-endogenous-local-public-block-v2\0nonce\0"
+FRESH_CONTROL_KEY_DOMAIN = b"marketworld-endogenous-participant-v2\0random-control-key\0"
+FRESH_EXCLUDED_SEEDS = tuple(sorted((*EXCLUDED_SEEDS, ORIGINAL_MATERIAL["seed"])))
 GIB = 1 << 30
 HOST_TIMEOUT = 1500
 VERIFIER_TIMEOUT = 1500
@@ -232,6 +248,24 @@ def rules() -> dict[str, Any]:
     }
 
 
+def fresh_rules()->dict[str,Any]:
+    return {**rules(), "fresh_public_block":True, "old_cohort_replacement":False,
+        "formal_blind_ranking":False, "host_internal_budget_seconds":1200,
+        "fresh_entropy_rule":{"bytes":32,"source":"one OS cryptographic draw",
+            "timing":"after verified A technical confirmation and exact published preseed design",
+            "retention":"publish exact draw and SHA256 in separate no-exchange approval",
+            "no_redraw":True},
+        "seed_rule":{"seed_domain_hex":FRESH_SEED_DOMAIN.hex(),"nonce_domain_hex":FRESH_NONCE_DOMAIN.hex(),
+            "input":"raw-design-sha256 || 32 raw public entropy bytes || uint32be-counter",
+            "seed":"first-uint32be-masked-to-31-bits","reject":list(FRESH_EXCLUDED_SEEDS)},
+        "random_control_key_rule":{"domain_hex":FRESH_CONTROL_KEY_DOMAIN.hex(),
+            "input":"raw immutable preseed design SHA256 || 32 raw public entropy bytes, no market outcome",
+            "key":"32 raw SHA256 digest bytes","commitment_domain_hex":CONTROL_COMMIT_DOMAIN.hex(),
+            "public_deterministic":True,"no_redraw":True}}
+
+def is_fresh(d:dict[str,Any])->bool:
+    return d["version"]==FRESH_DESIGN_VERSION
+
 def diagnostic_rules()->dict[str,Any]:
     return {"profile":PROFILE,"participant_profile":LOCAL_PROFILE,"typed_physical_H_only":True,
             "labels":["A"],"one_A_only_technical_reproduction":True,"same_already_known_public_material":True,
@@ -314,6 +348,15 @@ def design_bytes(*, source_commit: str, source_tree: str, profile_policy_sha256:
     return raw
 
 
+def fresh_design_bytes(*, a_confirmation:dict[str,Any], **kwargs:Any)->bytes:
+    """Preserve four policy identities; freeze before drawing public entropy."""
+    raw=design_bytes(**kwargs)
+    d=parse(raw)
+    d.update(version=FRESH_DESIGN_VERSION,rules=fresh_rules(),a_confirmation=a_confirmation)
+    raw=canonical(d)
+    validate_design(raw,sha(raw))
+    return raw
+
 def validate_design(raw: bytes, digest: str) -> dict[str, Any]:
     require(hx(digest) and sha(raw)==digest, "external preseed design digest differs")
     d=parse(raw)
@@ -322,9 +365,10 @@ def validate_design(raw: bytes, digest: str) -> dict[str, Any]:
             "protected_helper_sha256","lifecycle_helper_sha256","template_sha256","script_sha256",
             "bootstrap_sha256","policies","rules"}
     diagnostic=d.get("version")==DIAGNOSTIC_DESIGN_VERSION
-    require(set(d)==(fields|{"known_material","original"} if diagnostic else fields)
-            and d["version"] in (DESIGN_VERSION,DIAGNOSTIC_DESIGN_VERSION)
-            and d["rules"]==(diagnostic_rules() if diagnostic else rules())
+    fresh=d.get("version")==FRESH_DESIGN_VERSION
+    require(set(d)==(fields|{"known_material","original"} if diagnostic else fields|{"a_confirmation"} if fresh else fields)
+            and d["version"] in (DESIGN_VERSION,DIAGNOSTIC_DESIGN_VERSION,FRESH_DESIGN_VERSION)
+            and d["rules"]==(diagnostic_rules() if diagnostic else fresh_rules() if fresh else rules())
             and hx(d["source_commit"],40) and hx(d["source_tree"],40)
             and all(hx(d[k]) for k in ("profile_policy_sha256","launcher_sha256","participant_client_sha256",
                                        "sdk_sha256","base_sdk_sha256","verifier_sha256","selector_verifier_sha256","bootstrap_sha256"))
@@ -343,23 +387,41 @@ def validate_design(raw: bytes, digest: str) -> dict[str, Any]:
                 and all(type(x) is dict and set(x)=={"label","policy_commit","policy_sha256"}
                         and hx(x["policy_commit"],40) and hx(x["policy_sha256"]) for x in d["policies"])
                 and len({x["policy_sha256"] for x in d["policies"]})==4,"four frozen distinct policy identities required")
+    if fresh:
+        gate=d["a_confirmation"]
+        require((d["source_commit"],d["source_tree"],d["sdk_sha256"])==(DIAGNOSTIC_HOST_COMMIT,DIAGNOSTIC_HOST_TREE,FRESH_SDK_SHA256)
+                and d["policies"]==FRESH_FIXED_POLICIES
+                and d["profile_policy_sha256"]=="a82d565696e19124ce9ddd2eba797e5d8f6f515b8d5dc89940ad34b0eb74450d"
+                and type(gate) is dict and set(gate)=={"run_id","safe_status_sha256","primary_sha256","selector_sha256"}
+                and type(gate["run_id"]) is int and gate["run_id"]>0
+                and all(hx(gate[k]) for k in ("safe_status_sha256","primary_sha256","selector_sha256")),
+                "fresh cohort must commit corrected source, unchanged policies and actual A readback identities")
     return d
 
 
-def derive_material(raw: bytes, digest: str) -> dict[str, Any]:
-    """One public block material; caller must publish exact design before invoking."""
-    require(not is_diagnostic(validate_design(raw,digest)),"diagnostic reproduction forbids new seed derivation")
+def derive_material(raw: bytes, digest: str, entropy_hex:str|None=None) -> dict[str, Any]:
+    """One public block; exact design must be published before a fresh draw."""
+    d=validate_design(raw,digest)
+    require(not is_diagnostic(d),"diagnostic reproduction forbids new seed derivation")
+    fresh=is_fresh(d)
+    require(hx(entropy_hex) if fresh else entropy_hex is None,"fresh design requires its exact public entropy draw")
+    entropy=bytes.fromhex(entropy_hex) if entropy_hex is not None else b""
+    seed_domain=FRESH_SEED_DOMAIN if fresh else SEED_DOMAIN
+    nonce_domain=FRESH_NONCE_DOMAIN if fresh else NONCE_DOMAIN
+    excluded=FRESH_EXCLUDED_SEEDS if fresh else EXCLUDED_SEEDS
     for counter in range(2**32):
-        suffix=bytes.fromhex(digest)+counter.to_bytes(4,"big")
-        seed=int.from_bytes(hashlib.sha256(SEED_DOMAIN+suffix).digest()[:4],"big")&0x7fffffff
-        if seed not in EXCLUDED_SEEDS:
-            return {"seed":seed,"nonce":sha(NONCE_DOMAIN+suffix),"counter":counter}
+        suffix=bytes.fromhex(digest)+entropy+counter.to_bytes(4,"big")
+        seed=int.from_bytes(hashlib.sha256(seed_domain+suffix).digest()[:4],"big")&0x7fffffff
+        if seed not in excluded:
+            return {"seed":seed,"nonce":sha(nonce_domain+suffix),"counter":counter}
     raise ValueError("public seed counter exhausted")
 
 
-def expected_control_key(design_digest: str) -> tuple[bytes,str]:
-    require(hx(design_digest),"exact immutable public block design digest required")
-    key=hashlib.sha256(CONTROL_KEY_DOMAIN+bytes.fromhex(design_digest)).digest()
+def expected_control_key(design_digest: str,entropy_hex:str|None=None) -> tuple[bytes,str]:
+    require(hx(design_digest) and (entropy_hex is None or hx(entropy_hex)),"exact immutable public block design digest/entropy required")
+    entropy=bytes.fromhex(entropy_hex) if entropy_hex is not None else b""
+    domain=FRESH_CONTROL_KEY_DOMAIN if entropy_hex is not None else CONTROL_KEY_DOMAIN
+    key=hashlib.sha256(domain+bytes.fromhex(design_digest)+entropy).digest()
     return key,sha(CONTROL_COMMIT_DOMAIN+key)
 
 
@@ -409,6 +471,7 @@ def _validate_freeze_approval(owner:dict[str,Any],d:dict[str,Any],design_sha:str
     fields={"version","scope","design_commit","design_sha256","source_commit","source_tree","approved_material",
             "runner_files_sha256","verifier_files_sha256","verifier_entrypoint","no_exchange_no_DB","no_launch"}
     extra={"original_A_safe_status_sha256","no_new_seed_or_key","no_original_cohort_replacement","technical_reproduction_only"} if diagnostic else {"approved_control_key_hex","approved_control_key_commitment"}
+    if is_fresh(d):extra|={"public_entropy_hex","public_entropy_sha256"}
     require(set(owner)==fields|extra
             and owner["version"]==(DIAGNOSTIC_APPROVAL_VERSION if diagnostic else APPROVAL_VERSION)
             and owner["scope"]==(DIAGNOSTIC_SCOPE if diagnostic else "one-fresh-public-H-block-four-fixed-policies")
@@ -416,6 +479,9 @@ def _validate_freeze_approval(owner:dict[str,Any],d:dict[str,Any],design_sha:str
             and (owner["source_commit"],owner["source_tree"])==(d["source_commit"],d["source_tree"])
             and owner["no_exchange_no_DB"] is True and owner["no_launch"] is True,
             "separate no-exchange freeze approval differs")
+    if is_fresh(d):
+        require(hx(owner["public_entropy_hex"]) and sha(bytes.fromhex(owner["public_entropy_hex"]))==owner["public_entropy_sha256"],
+                "exact published one-draw entropy identity differs")
     if diagnostic:
         require(owner["approved_material"]==ORIGINAL_MATERIAL and owner["original_A_safe_status_sha256"]==ORIGINAL_REPRODUCTION["original_A_safe_status_sha256"]
                 and all(owner[k] is True for k in ("no_new_seed_or_key","no_original_cohort_replacement","technical_reproduction_only")),
@@ -430,9 +496,10 @@ def _freeze_material(design_raw:bytes,design_sha:str,d:dict[str,Any],owner:dict[
         require(owner["approved_material"]==ORIGINAL_MATERIAL,"same known material differs")
         return dict(ORIGINAL_MATERIAL),None,None
     require(origin is None,"original proof not accepted in ordinary four-policy freeze")
-    material=derive_material(design_raw,design_sha)
+    entropy_hex=owner["public_entropy_hex"] if is_fresh(d) else None
+    material=derive_material(design_raw,design_sha,entropy_hex)
     require(material==owner["approved_material"],"material differs from published approval")
-    key,key_commitment=expected_control_key(design_sha)
+    key,key_commitment=expected_control_key(design_sha,entropy_hex)
     require(owner["approved_control_key_hex"]==key.hex() and owner["approved_control_key_commitment"]==key_commitment,
             "externally approved dedicated public random control key differs")
     return material,key,key_commitment
@@ -451,7 +518,7 @@ def freeze(a: argparse.Namespace) -> None:
     design_raw=check(a.design,a.design_sha256);d=validate_design(design_raw,a.design_sha256)
     owner=read(a.approval,a.approval_sha256)
     diagnostic=is_diagnostic(d)
-    if diagnostic:
+    if diagnostic or is_fresh(d):
         from marketworld.scenarios.bound_operator_runtime import HOST_WALL_BUDGET_SECONDS
         require(HOST_WALL_BUDGET_SECONDS==1200,"unchanged reviewed host internal budget required")
     _validate_freeze_approval(owner,d,a.design_sha256)
@@ -578,7 +645,7 @@ def _load_block(a: argparse.Namespace):
     root=a.bundle/"frozen-local";block=read(root/"block.json",a.block_sha256)
     design_raw=check(root/"design.json",block["design_sha256"]);d=validate_design(design_raw,block["design_sha256"])
     diagnostic=is_diagnostic(d);labels=admitted_labels(d)
-    if diagnostic:
+    if diagnostic or is_fresh(d):
         from marketworld.scenarios.bound_operator_runtime import HOST_WALL_BUDGET_SECONDS
         require(HOST_WALL_BUDGET_SECONDS==1200,"unchanged reviewed host internal budget required")
     require(block["version"]==(DIAGNOSTIC_BLOCK_VERSION if diagnostic else BLOCK_VERSION)
