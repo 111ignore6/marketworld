@@ -37,10 +37,13 @@ def tree_bytes(root: Path) -> int:
     return sum(p.stat().st_size for p in root.rglob("*") if p.is_file())
 
 
-def cmd(comspec: Path, path: Path, *args: str | Path) -> list[str]:
-    # Trusted test paths and literal arguments only; preserve Chinese/space paths.
-    return [str(comspec), "/D", "/S", "/C",
-            '"' + " ".join('"' + str(x) + '"' for x in (path, *args)) + '"']
+def cmd(comspec: Path, path: Path, *args: str | Path) -> str:
+    # Exact PR56 tested raw cmd.exe command string. Passing a list here would
+    # add list2cmdline escapes around the /C command, not cmd-compatible quoting.
+    values = [str(path), *(str(x) for x in args)]
+    if any(any(c in v for c in ('"', "%", "&", "|", "<", ">", "^", "\r", "\n")) for v in values):
+        raise ValueError("acceptance launcher argument outside safe test path")
+    return f'"{comspec}" /d /s /c "' + " ".join(f'"{v}"' for v in values) + '"'
 
 
 def kill(pid: int, system: Path, env: dict) -> None:
@@ -147,10 +150,13 @@ def run(archive: Path, output: Path, probe: Path, expected_zip: str):
         return p.stdout
 
     # Legacy free simulator real HTTP startup, not just --help.
+    # Private stderr retained only locally; bounded failure class is safe.
+    free_err = output / "private-legacy-free.stderr"
+    stderr = free_err.open("xb")
     free = subprocess.Popen(
         cmd(comspec, app / "ProductSession.cmd", output / "实际 自由市场",
             "--mode", "simulator", "--wall", "120", "--decision-seconds", "30"),
-        cwd=output, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        cwd=output, env=env, stdout=subprocess.PIPE, stderr=stderr,
         text=True, encoding="utf-8",
     )
     try:
@@ -162,9 +168,19 @@ def run(archive: Path, output: Path, probe: Path, expected_zip: str):
         need(code1 == 200 and "information_open" in response, "actual operator route unavailable")
         need(request(url, "/operator/state", ready["entrant_token"])[0] in (401, 403),
              "entrant can access private operator route")
+    except BaseException:
+        exit_code = free.poll()
+        stderr.flush()
+        raw = free_err.read_bytes()[:4096]
+        hints = {"python_import_error": b"ModuleNotFoundError" in raw or b"ImportError" in raw,
+                 "argument_usage": b"usage:" in raw.lower(), "command_path_error": b"not recognized" in raw.lower()}
+        publish("legacy-free-startup-failed", legacy_free_process_exit_code=exit_code,
+                legacy_free_failure_hints=hints, legacy_free_stderr_bytes=free_err.stat().st_size)
+        raise
     finally:
         kill(free.pid, system, env)
         free.wait(timeout=30)
+        stderr.close()
     publish("legacy-free-startup", legacy_actual_free_contract=True,
             legacy_operator_authorized=True, legacy_entrant_operator_read_denied=True)
 
