@@ -1,0 +1,41 @@
+{
+  "version": "marketworld-first-production-formal-entry-local-readback-v1",
+  "scope": "Linux disposable same-known-material genuine fee-bound V14 history120 and direct BoundFormalEngine constructor plus first actual background window. Not exact V4 frozen source-lock bundle, V4 artifact inaccessible. No HTTP, terminal ACK, entrant fills or full-market result.",
+  "source_old_commit": "79af0e5a68a18acabab0fb22cda41cf574dcc26b",
+  "source_fixed_commit": "2d1b98c4c33e10dd36eae12406fc0207dd77ea10",
+  "fixed_engine_git_blob": "025f843f1942a9022b564daa6317a3a5f726fcd8",
+  "same_material_archive_source_commit": "cfe00db3f4bf8fb193642ed06db0842438312e20",
+  "local_group128_sha256": "d6621fa5ae3275bafd8a5cba1c7899e451c90c8f8151e13a0f96ca9e8bb50ad3",
+  "history_days": 120,
+  "history_head": 25001,
+  "history_seconds": 10.951074192000078,
+  "old128": {
+    "state": "expected_red",
+    "error_type": "ValueError",
+    "message": "invalid world window or background batch size",
+    "seconds": 0.0023680440001498937
+  },
+  "fixed16": {
+    "state": "green",
+    "formal_window": 1,
+    "logical_tick": 121,
+    "head": 25207,
+    "seconds": 0.07660449100012556
+  },
+  "fixed128": {
+    "state": "green",
+    "formal_window": 1,
+    "logical_tick": 121,
+    "head": 25207,
+    "seconds": 0.051894855999989886
+  },
+  "identical_actual_durable_rows": 206,
+  "public_frame_sha256": "91900ff5b8e6fe4941072e1c242b82cb5d4d615ed136c02b42baf02303b53e88",
+  "background_sha256": "bda6cacf848391f53884ba7fbead12407f26eba2301bc3eb24192c6e80d90553",
+  "recovered_state_sha256": "a9a4b82eb93c8c9de228c611d41bf3e4ee0352fd240ccf6cfb3a6b052779d983",
+  "independent_fee_cut_sha256": "0aa6660cefd466900d0b669d0b94cf62d19d88a10e6a5622df937443e1c715fb",
+  "exact_complete_frame_tape_background_prior_close_cuts_all_rows_actor_audit_recovery_fee_cut_and_own_receipts_equal": true,
+  "process_exit_code": 0,
+  "proof_format": "Retrospective safe structured readback from completed command's stdout; stdout transcribed exactly separately; original driver preserved. No native artifact generated.",
+  "ranking_eligible": false
+}
