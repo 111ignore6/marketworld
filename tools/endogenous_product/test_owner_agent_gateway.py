@@ -3,6 +3,8 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import os
+from unittest.mock import patch
 from pathlib import Path
 import subprocess
 import sys
@@ -26,6 +28,20 @@ class GatewayTests(unittest.TestCase):
                     b'{"version":"marketworld-owner-agent-jsonl-v1","round":2,"actions":[]}\n',
                     b'{"version":"marketworld-owner-agent-jsonl-v1","round":1,"actions":[null]}\n'):
             with self.subTest(raw=raw[:100]),self.assertRaises(ValueError):read(raw)
+    def test_bearer_and_commitments_never_in_external_agent_environment(self):
+        with patch.dict(os.environ,{"MW_PRODUCT_ENTRANT_TOKEN":"secret-test-token",
+            "mw_product_expected_transport_commitment":"private-commitment",
+            "MW_LOCAL_NATIVE_HOST_CHILD":"1","PATH":"public-path"},clear=True):
+            self.assertEqual(g.env_for_agent(),{"PATH":"public-path"})
+    def test_external_child_exit_and_malformed_reply_is_not_hold(self):
+        p=subprocess.Popen([sys.executable,"-I","-B","-c","raise SystemExit(9)"],
+            stdin=subprocess.PIPE,stdout=subprocess.PIPE)
+        try:
+            with self.assertRaises(ValueError):g.read_actions(p,1)
+            self.assertEqual(p.wait(timeout=10),9)
+        finally:
+            p.stdin.close();p.stdout.close()
+            if p.poll() is None:p.kill();p.wait()
     def test_external_process_open_buy_sell_terminal(self):
         p=subprocess.Popen([sys.executable,"-I","-B",str(HERE/"owner_agent_example.py")],stdin=subprocess.PIPE,stdout=subprocess.PIPE)
         try:
