@@ -1,0 +1,21 @@
+{
+  "archive_bytes": 54059940,
+  "archive_sha256": "b0ecb168d08edaf0d92ce68122079f96adb833841f92dd03e57ce93b6face01d",
+  "exact_host_source_commit": "2d1b98c4c33e10dd36eae12406fc0207dd77ea10",
+  "exact_runtime_wheels": 20,
+  "extracted_bytes": 122920665,
+  "failure_class": "RuntimeError",
+  "fresh_extraction": true,
+  "legacy_actual_free_contract": true,
+  "legacy_entrant_operator_read_denied": true,
+  "legacy_lz4_isolated": true,
+  "legacy_operator_authorized": true,
+  "no_system_python_on_path": true,
+  "phase": "legacy-free-startup",
+  "ranking_eligible": false,
+  "scope": "intentional short actual startup and interruption; no full session or score",
+  "status": "failed",
+  "verified_code_files": 19,
+  "verified_static_files": 24,
+  "version": "marketworld-windows-owner-portable-short-smoke-v1"
+}

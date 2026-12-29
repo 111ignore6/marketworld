@@ -1,0 +1,25 @@
+{
+  "run_id": 52555068306,
+  "job_id": 162607213193,
+  "run_head": "eef3f9b01cb7e999f6eda9b4e7cf50e789292053",
+  "candidate_artifact_id": 18156914830,
+  "package_sha256": "b0ecb168d08edaf0d92ce68122079f96adb833841f92dd03e57ce93b6face01d",
+  "short_safe_artifact_id": 18158971622,
+  "short_safe_zip_sha256": "5333b5259279c5411c567f81efb599f5bd4e26f760ba8d31e567849061869df3",
+  "short_safe_status_sha256": "0f6fff2d0796026b9189559f8b15887846c1119c0f84eeceee2ad0d8cb7103b7",
+  "actual_legacy_free_contract": true,
+  "actual_legacy_free_operator_authorized": true,
+  "actual_legacy_entrant_operator_denied": true,
+  "phase": "legacy-free-startup then old guarded paced probe preflight",
+  "log_failure": "RuntimeError: legacy guarded paced actual probe failed, before owner local product",
+  "legacy_paced_exchange_started": false,
+  "owner_market_started": false,
+  "exact_proven_static_mismatch": {
+    "file": "paced_http_product.py",
+    "old_probe_expected": "eb5532c1c227a6be8240024d96e4d59b1b3115bcfef0fc1d7b3c3b0fc93826f9",
+    "final_actual": "e7c853dedaa5c3d37311910bb57ead8f6dbf442e23fd7b73604bf86133b3d144",
+    "old_probe_hash_assertion_precedes_popen": true,
+    "unchanged_research_sha": "1a899265c056e7a570ffd70f9cc089ca821f91c1b24dd6c60dc0f5b95ba871d2"
+  },
+  "cause": "Guaranteed prelaunch stale source hash pin, no behavioral failure asserted. Retain all actual duplicate/receipt/retry/chain behaviors in repinned test."
+}
