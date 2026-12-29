@@ -1,0 +1,22 @@
+{
+  "version": "marketworld-owner-control-native-short-independent-readback-v1",
+  "run": 52561093277,
+  "job": 162628221982,
+  "head_sha": "8a1cbbb70b8b67fa60cc5e26d750081c861a766e",
+  "head_tree": "8adfaba041149d0af3e6ab6a000c02dfb6829d2d",
+  "artifact_id": 18161351811,
+  "artifact_bytes": 1098,
+  "artifact_zip_sha256": "a489b8fa6e08cc2fb5c33c9a1cdfae61379afde0ff22b19d612e31d91e60845c",
+  "raw_safe_json_sha256": "4cde60979864a0ab6b98f033d2ec68ddf2cf59b549e2f98c7fa484344de691fa",
+  "addon_sha256": "0d1b3b476a6a2df87ceef3a5f62cedf96476ace63f6354062f0215c2ece20cda",
+  "accepted_portable_zip_sha256": "b0ecb168d08edaf0d92ce68122079f96adb833841f92dd03e57ce93b6face01d",
+  "verified_crc_exact_one_member": true,
+  "verified_native_scope_and_all_asserted_booleans": true,
+  "actual_market_windows": 24,
+  "actual_decisions": 6,
+  "actual_paid_fills": 2,
+  "actual_paid_fee_minor": 30,
+  "full_market_result": false,
+  "ranking_eligible": false,
+  "scope": "actual native short REST stop safe aggregate readback; no retained raw private DB or external selector claim"
+}
