@@ -12,7 +12,7 @@ import json
 import os
 import time
 from collections.abc import Callable, Sequence
-from contextlib import closing, nullcontext
+from contextlib import AbstractContextManager, closing, nullcontext
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -581,14 +581,20 @@ def _run_bound_operator(
             progress.ack = ack
             progress.enter(next_phase)
 
+    def formal_step(category: str) -> AbstractContextManager[None]:
+        if progress is not None and phase == "actual-formal-windows":
+            return progress.measure_formal_step(category)
+        return nullcontext()
+
     def check_budget() -> None:
         nonlocal peak_rss_bytes, peak_workspace_bytes
-        _check_budget(root, started, budget)
-        measured = sample_process(os.getpid())
-        _require(measured is not None, "actual process resource sample missing")
-        assert measured is not None
-        peak_rss_bytes = max(peak_rss_bytes, measured.rss_bytes)
-        peak_workspace_bytes = max(peak_workspace_bytes, workspace_size(root))
+        with formal_step("budget_resource_sample"):
+            _check_budget(root, started, budget)
+            measured = sample_process(os.getpid())
+            _require(measured is not None, "actual process resource sample missing")
+            assert measured is not None
+            peak_rss_bytes = max(peak_rss_bytes, measured.rss_bytes)
+            peak_workspace_bytes = max(peak_workspace_bytes, workspace_size(root))
 
     try:
         for name, raw in (
@@ -701,49 +707,55 @@ def _run_bound_operator(
                 ):
                     for w in range(1, WINDOWS + 1):
                         check_budget()
-                        frame = engine.advance_background()
+                        with formal_step("background_market"):
+                            frame = engine.advance_background()
                         _require(frame.market_window == w, "actual formal market cursor differs")
-                        if local_bg is not None:
-                            background = json.loads(frame.background_bytes)
-                            _require(canonical(background) == frame.background_bytes,
-                                     "actual local background frame canonical bytes differ")
-                            raw_bg = canonical({"market_window": w, "logical_tick": frame.cut.logical_tick,
-                                                "actual_background": background}) + b"\n"
-                            local_bg.write(raw_bg)
-                            local_bg.flush()
-                            local_background_sha.update(raw_bg)
-                            local_background_count += 1
-                        public = json.loads(frame.public_bytes)
-                        _require(digest(frame.public_bytes) == frame.public_sha256,
-                                 "actual frozen public frame hash differs")
-                        feed = bridge.publish_market_with_depth(
-                            w, frame.cut.logical_tick, frame.cut.revision, public["world"],
-                            public["quotes"], public["aggregate_top_depth"], frame.depth_capture_elapsed_ns,
-                        )
-                        expected_projection = {
-                            "market_window": w, "logical_tick": frame.cut.logical_tick,
-                            "market_revision": frame.cut.revision, "world": public["world"],
-                            "quotes": public["quotes"], "issuers": bridge.company_profiles,
-                        }
-                        _require(feed["projection_sha256"] == digest(canonical(expected_projection))
-                                 and canonical(bridge.depth_feed[-1]["instruments"])
-                                 == canonical(public["aggregate_top_depth"]),
-                                 "actual published feed/depth differs from frozen actual cut")
-                        quote_file.write(frame.tape_bytes)
-                        quote_file.flush()
-                        quote_digest.update(frame.tape_bytes)
-                        frame_raw = canonical({
-                            "cut": asdict(frame.cut), "payload": public,
-                            "public_sha256": frame.public_sha256,
-                            "bridge_public_projection_sha256": feed["projection_sha256"],
-                        }) + b"\n"
-                        frame_file.write(frame_raw)
-                        frame_file.flush()
-                        frame_digest.update(frame_raw)
-                        engine.acknowledge_publication(frame.public_sha256)
+                        with formal_step("audit_trace_io"):
+                            if local_bg is not None:
+                                background = json.loads(frame.background_bytes)
+                                _require(canonical(background) == frame.background_bytes,
+                                         "actual local background frame canonical bytes differ")
+                                raw_bg = canonical({"market_window": w, "logical_tick": frame.cut.logical_tick,
+                                                    "actual_background": background}) + b"\n"
+                                local_bg.write(raw_bg)
+                                local_bg.flush()
+                                local_background_sha.update(raw_bg)
+                                local_background_count += 1
+                        with formal_step("public_feed_observation"):
+                            public = json.loads(frame.public_bytes)
+                            _require(digest(frame.public_bytes) == frame.public_sha256,
+                                     "actual frozen public frame hash differs")
+                            feed = bridge.publish_market_with_depth(
+                                w, frame.cut.logical_tick, frame.cut.revision, public["world"],
+                                public["quotes"], public["aggregate_top_depth"], frame.depth_capture_elapsed_ns,
+                            )
+                            expected_projection = {
+                                "market_window": w, "logical_tick": frame.cut.logical_tick,
+                                "market_revision": frame.cut.revision, "world": public["world"],
+                                "quotes": public["quotes"], "issuers": bridge.company_profiles,
+                            }
+                            _require(feed["projection_sha256"] == digest(canonical(expected_projection))
+                                     and canonical(bridge.depth_feed[-1]["instruments"])
+                                     == canonical(public["aggregate_top_depth"]),
+                                     "actual published feed/depth differs from frozen actual cut")
+                        with formal_step("audit_trace_io"):
+                            quote_file.write(frame.tape_bytes)
+                            quote_file.flush()
+                            quote_digest.update(frame.tape_bytes)
+                            frame_raw = canonical({
+                                "cut": asdict(frame.cut), "payload": public,
+                                "public_sha256": frame.public_sha256,
+                                "bridge_public_projection_sha256": feed["projection_sha256"],
+                            }) + b"\n"
+                            frame_file.write(frame_raw)
+                            frame_file.flush()
+                            frame_digest.update(frame_raw)
+                        with formal_step("action_application"):
+                            engine.acknowledge_publication(frame.public_sha256)
                         n = frame.decision_round
                         if n is None:
-                            engine.close_nondecision()
+                            with formal_step("action_application"):
+                                engine.close_nondecision()
                             if w == 144:
                                 branch = engine.physical_branch
                                 _require(branch is not None, "actual accepted D5 physical receipt missing")
@@ -753,75 +765,80 @@ def _run_bound_operator(
                             if progress is not None:
                                 progress.completed_window(decision=False)
                             continue
-                        pages = _pages(live_fee, entrant, frame.cut, fee_cursor)
-                        pending = bridge.freeze_bound_fee_pages(n, pages)
-                        obs = asdict(manager.observation(entrant))
-                        _require(obs["market_revision"] == frame.cut.revision
-                                 and obs["current_tick"] == frame.cut.logical_tick,
-                                 "actual own observation differs from published origin")
-                        request = {
-                            "protocol": "marketworld-economic-window-v1",
-                            "round": n, "tick": frame.cut.logical_tick, "market_window": w,
-                            "observation": obs, "world": public["world"],
-                            "previous_receipts": prior,
-                            "own_orders": _actual_own_orders(
-                                manager, entrant, used_orders,
-                                prune_inactive=local is not None,
-                            ),
-                            "public_company_profiles": bridge.company_profiles, "max_actions": MAX_ACTIONS,
-                            "trading_rules": {
-                                "fee_bps": fee.config.fee_bps,
-                                "fee_policy": fee.config.fee_policy,
-                                "lot_sizes": {s.instrument_id: s.lot_size for s in fee.config.instruments},
-                            },
-                            "timing": {
-                                "mode": "accelerated-no-real-window-wait", "decision_budget_seconds": 2,
-                                "nominal_market_period_seconds": 5, "nominal_decision_period_seconds": 20,
-                            },
-                            "plan_commitment": prepared.core.expected_core_sha256,
-                            "prior_traded_closes": public["prior_traded_close"], **pending,
-                        }
-                        if n == 1:
-                            _require(bridge.history_view is not None, "actual history publication missing")
-                            request["public_history"] = {
-                                "route": "/history", "history_sha256": bridge.history_view["history_sha256"],
-                                "sessions": 120,
+                        with formal_step("fee_cuts"):
+                            pages = _pages(live_fee, entrant, frame.cut, fee_cursor)
+                            pending = bridge.freeze_bound_fee_pages(n, pages)
+                        with formal_step("public_feed_observation"):
+                            obs = asdict(manager.observation(entrant))
+                            _require(obs["market_revision"] == frame.cut.revision
+                                     and obs["current_tick"] == frame.cut.logical_tick,
+                                     "actual own observation differs from published origin")
+                            request = {
+                                "protocol": "marketworld-economic-window-v1",
+                                "round": n, "tick": frame.cut.logical_tick, "market_window": w,
+                                "observation": obs, "world": public["world"],
+                                "previous_receipts": prior,
+                                "own_orders": _actual_own_orders(
+                                    manager, entrant, used_orders,
+                                    prune_inactive=local is not None,
+                                ),
+                                "public_company_profiles": bridge.company_profiles, "max_actions": MAX_ACTIONS,
+                                "trading_rules": {
+                                    "fee_bps": fee.config.fee_bps,
+                                    "fee_policy": fee.config.fee_policy,
+                                    "lot_sizes": {s.instrument_id: s.lot_size for s in fee.config.instruments},
+                                },
+                                "timing": {
+                                    "mode": "accelerated-no-real-window-wait", "decision_budget_seconds": 2,
+                                    "nominal_market_period_seconds": 5, "nominal_decision_period_seconds": 20,
+                                },
+                                "plan_commitment": prepared.core.expected_core_sha256,
+                                "prior_traded_closes": public["prior_traded_close"], **pending,
                             }
-                        fact = engine.own_fact(entrant, frame.cut)
-                        if fact is not None:
-                            _require(n == 37 and fact_sha is None, "own private fact escaped exact origin")
-                            fact_sha = digest(fact)
-                            request["private_physical_fact"] = json.loads(fact)
-                        expected_request = bridge.wrap_actual_payload(request)
-                        decision = bridge.decide_with_timeout(request, 2.0)
-                        actual = engine.apply_decision(decision.encode())
-                        applications.append(actual)
-                        proof = bridge.decision_evidence[-1]
-                        _require(proof["frozen_request_sha256"] == digest(canonical(expected_request))
-                                 and proof["decision_sha256"] == digest(actual.decision_bytes),
-                                 "actual bound transport request or decision digest differs")
-                        coverage = bridge.fill_coverage_trace[-1]
-                        expected_coverage = {
-                            **pending["execution_updates"]["snapshot"],
-                            "first_page_served": True, "continuation_pages_served": len(pages) - 1,
-                            "final_cursor": list(pages[-1].next_cursor),
-                        }
-                        _require(canonical(coverage) == canonical(expected_coverage),
-                                 "actual ASGI accepted own fee page coverage differs")
-                        prior = [_public_receipt(rr) for rr in actual.receipts]
-                        for action in json.loads(actual.decision_bytes)["actions"]:
-                            if action["kind"] == "submit":
-                                used_orders.add(action["order_id"])
-                        live_page_groups.append(pages)
-                        fee_cursor = pages[-1].next_cursor
-                        fee_file.write(canonical({"round": n, "pages": [p.own_wire() for p in pages]}) + b"\n")
-                        fee_file.flush()
-                        decision_file.write(canonical({
-                            "request": expected_request, "decision": json.loads(actual.decision_bytes),
-                            "origin": asdict(actual.origin_cut), "apply": asdict(actual.apply_cut),
-                            "receipts": [asdict(rr) for rr in actual.receipts], "proof": proof,
-                        }) + b"\n")
-                        decision_file.flush()
+                            if n == 1:
+                                _require(bridge.history_view is not None, "actual history publication missing")
+                                request["public_history"] = {
+                                    "route": "/history", "history_sha256": bridge.history_view["history_sha256"],
+                                    "sessions": 120,
+                                }
+                            fact = engine.own_fact(entrant, frame.cut)
+                            if fact is not None:
+                                _require(n == 37 and fact_sha is None, "own private fact escaped exact origin")
+                                fact_sha = digest(fact)
+                                request["private_physical_fact"] = json.loads(fact)
+                            expected_request = bridge.wrap_actual_payload(request)
+                        with formal_step("participant_wait"):
+                            decision = bridge.decide_with_timeout(request, 2.0)
+                        with formal_step("action_application"):
+                            actual = engine.apply_decision(decision.encode())
+                        with formal_step("audit_trace_io"):
+                            applications.append(actual)
+                            proof = bridge.decision_evidence[-1]
+                            _require(proof["frozen_request_sha256"] == digest(canonical(expected_request))
+                                     and proof["decision_sha256"] == digest(actual.decision_bytes),
+                                     "actual bound transport request or decision digest differs")
+                            coverage = bridge.fill_coverage_trace[-1]
+                            expected_coverage = {
+                                **pending["execution_updates"]["snapshot"],
+                                "first_page_served": True, "continuation_pages_served": len(pages) - 1,
+                                "final_cursor": list(pages[-1].next_cursor),
+                            }
+                            _require(canonical(coverage) == canonical(expected_coverage),
+                                     "actual ASGI accepted own fee page coverage differs")
+                            prior = [_public_receipt(rr) for rr in actual.receipts]
+                            for action in json.loads(actual.decision_bytes)["actions"]:
+                                if action["kind"] == "submit":
+                                    used_orders.add(action["order_id"])
+                            live_page_groups.append(pages)
+                            fee_cursor = pages[-1].next_cursor
+                            fee_file.write(canonical({"round": n, "pages": [p.own_wire() for p in pages]}) + b"\n")
+                            fee_file.flush()
+                            decision_file.write(canonical({
+                                "request": expected_request, "decision": json.loads(actual.decision_bytes),
+                                "origin": asdict(actual.origin_cut), "apply": asdict(actual.apply_cut),
+                                "receipts": [asdict(rr) for rr in actual.receipts], "proof": proof,
+                            }) + b"\n")
+                            decision_file.flush()
                         if progress is not None:
                             progress.completed_window(decision=True)
                     _require(fact_sha is not None and len(applications) == DECISIONS,

@@ -48,3 +48,34 @@ class LocalOperatorProgressTests(unittest.TestCase):
         self.assertIsNone(records[-1]["budget_exceeded"])
         self.assertEqual(records[-1]["exception_type"],"RuntimeError")
         self.assertNotIn("private payload",str(records[-1]))
+
+    def test_formal_step_timers_exclusive_and_partial_failure(self):
+        ns=[0]
+        records=[]
+        with patch("marketworld.scenarios.local_operator_diagnostics.time.perf_counter",
+                   side_effect=lambda: ns[0]/1_000_000_000), patch(
+                   "marketworld.scenarios.local_operator_diagnostics.time.perf_counter_ns",
+                   side_effect=lambda: ns[0]):
+            p=LocalOperatorProgress(started=0.,admission="a"*64,
+                                    budget=TrialBudget(wall_seconds=1200),notify=records.append)
+            with p.measure_formal_step("budget_resource_sample"):
+                ns[0]=100_000_000
+            p.enter("actual-formal-windows")
+            with p.measure_formal_step("background_market"):
+                ns[0]=120_000_000
+                with p.measure_formal_step("budget_resource_sample"):
+                    ns[0]=125_000_000
+                ns[0]=145_000_000
+            with self.assertRaises(RuntimeError):
+                with p.measure_formal_step("participant_wait"):
+                    ns[0]=152_000_000
+                    raise RuntimeError("partial operation")
+            p.report(exc=RuntimeError("not emitted"))
+        safe=records[-1]
+        self.assertEqual(safe["formal_step_timings"]["background_market"],{"calls":1,"exclusive_ms":40})
+        self.assertEqual(safe["formal_step_timings"]["budget_resource_sample"],{"calls":1,"exclusive_ms":5})
+        self.assertEqual(safe["formal_step_timings"]["participant_wait"],{"calls":1,"exclusive_ms":7})
+        self.assertEqual(sum(v["exclusive_ms"] for v in safe["formal_step_timings"].values()),52)
+        self.assertLessEqual(abs(safe["phase_elapsed_ms"]["actual-formal-windows"]-52),1)
+        self.assertEqual(safe["completed_windows"],0)
+        self.assertFalse(safe["terminal_ack"])
