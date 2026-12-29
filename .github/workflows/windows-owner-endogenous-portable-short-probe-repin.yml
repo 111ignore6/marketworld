@@ -1,0 +1,63 @@
+# INERT: reuse the exact already-built candidate; no rebuild or full market.
+name: Windows owner portable short startup smoke final paced probe identity correction
+on:
+  push:
+    branches: [evidence/windows-owner-endogenous-portable-short-probe-repin-v1]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: windows-owner-endogenous-portable-short-probe-repin-v1
+  cancel-in-progress: false
+jobs:
+  fresh:
+    if: ${{ true }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.10'
+          architecture: x64
+      - name: Read exact original package and use corrected native command-string harness
+        shell: pwsh
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference="Stop"
+          if ($env:GITHUB_RUN_ATTEMPT -ne "1") {throw "no automatic native rerun"}
+          $parent="01dbcfa96a0c320e3f48c1b618094e4d32f4a8b8"
+          $tree="251e4f869252af0f58d55300d296892e4563136f"
+          if ((git rev-parse "HEAD^") -ne $parent -or (git rev-parse "$parent^{tree}") -ne $tree) {throw "corrected harness source differs"}
+          $outer=Join-Path $env:RUNNER_TEMP "original-portable-candidate-outer.zip"
+          $headers=@{Authorization="Bearer $env:GH_READ_TOKEN";Accept="application/vnd.github+json"}
+          Invoke-WebRequest -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/18156914830/zip" -OutFile $outer
+          Remove-Item Env:GH_READ_TOKEN
+          if ((Get-FileHash -LiteralPath $outer -Algorithm SHA256).Hash.ToLowerInvariant() -ne "d0caab405b8a912f414be110c9f8b0df2b405bd0ac896830931b30b8d83b1728") {throw "exact original outer artifact differs"}
+          $package=Join-Path $env:RUNNER_TEMP "original portable candidate"
+          Expand-Archive $outer $package
+          $zip=Join-Path $package "MarketWorld-endogenous-owner-win-x64.zip"
+          $hash=((Get-Content -LiteralPath "$zip.sha256" -Raw).Trim() -split " ")[0]
+          if ($hash -ne "b0ecb168d08edaf0d92ce68122079f96adb833841f92dd03e57ce93b6face01d" -or (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $hash) {throw "unchanged candidate ZIP differs"}
+          $testRoot=Join-Path $env:RUNNER_TEMP "exact-portable-probes"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$testRoot.zip" $parent tools/test_endogenous_product_portable.py tools/guarded_paced_portable_probe_final_v1.py
+          if ($LASTEXITCODE -ne 0) {throw "exact test archive failed"}
+          Expand-Archive "$testRoot.zip" $testRoot
+          $probe="$testRoot\tools\guarded_paced_portable_probe_final_v1.py"
+          $tester="$testRoot\tools\test_endogenous_product_portable.py"
+          if ((Get-FileHash -LiteralPath $probe -Algorithm SHA256).Hash.ToLowerInvariant() -ne "775f4dd8ad6c88baff9c056bfd919ba4c496f6c482da29f0f774f93c3503aed3") {throw "exact repinned final legacy guard probe differs"}
+          $out=Join-Path $env:RUNNER_TEMP "owner-portable-short-proof"
+          python -I -B -X utf8 $tester $zip $out --probe $probe --expected-zip $hash
+          if ($LASTEXITCODE -ne 0) {throw "actual fresh embedded startup/stop failed"}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: windows-owner-endogenous-portable-short-safe-proof
+          path: ${{ runner.temp }}/owner-portable-short-proof/safe-portable-owner-smoke.json
+          if-no-files-found: warn
+          retention-days: 90
+# Existing package candidate kept byte-for-byte, original RED immutable.
