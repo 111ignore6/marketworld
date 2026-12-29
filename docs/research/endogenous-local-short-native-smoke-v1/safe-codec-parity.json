@@ -1,0 +1,1 @@
+{"formal_market":false,"version":"marketworld-local-native-codec-parity-v1","exit_code":0,"actual_fixture_results":[{"init_seconds":0.38,"compact_seconds":0.067,"bytes":184320,"seal_seconds":0.321,"codec":"zstd-19"},{"init_seconds":0.356,"compact_seconds":0.07,"bytes":184320,"seal_seconds":0.263,"codec":"zstd-9"}]}
