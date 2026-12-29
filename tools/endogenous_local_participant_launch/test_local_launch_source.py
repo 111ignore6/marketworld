@@ -63,7 +63,7 @@ class Tests(unittest.TestCase):
     def test_source_freeze_preflight_and_inert_waves(self):
         root=Path(l.__file__).parent
         s=ast.unparse(next(n for n in ast.parse((root/"local_launch.py").read_text()).body if isinstance(n,ast.FunctionDef) and n.name=="freeze"))
-        self.assertLess(s.index("_check_code("),s.index("derive_material("))
+        self.assertLess(s.index("_check_code("),s.index("_freeze_material("))
         self.assertLess(s.index("verify_runtime_source_lock_v1("),s.index("generate_nominal_physical_world(cfg)"))
         a=(root/"native_freeze_workflow_inert.yml.txt").read_text();b=(root/"native_session_workflow_inert.yml.txt").read_text()
         self.assertIn("if: ${{ false }}",a);self.assertIn("label: [HOLD, A]",b);self.assertIn("label: [B, RANDOM]",b)

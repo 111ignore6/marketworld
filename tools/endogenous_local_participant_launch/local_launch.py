@@ -31,6 +31,30 @@ DESIGN_VERSION = "marketworld-endogenous-local-public-block-design-v1"
 APPROVAL_VERSION = "marketworld-endogenous-local-block-freeze-approval-v1"
 BLOCK_VERSION = "marketworld-endogenous-local-frozen-block-v1"
 ACTIVATION_VERSION = "marketworld-endogenous-local-block-activation-v1"
+DIAGNOSTIC_DESIGN_VERSION="marketworld-endogenous-local-A-technical-reproduction-design-v1"
+DIAGNOSTIC_APPROVAL_VERSION="marketworld-endogenous-local-A-technical-reproduction-freeze-approval-v1"
+DIAGNOSTIC_BLOCK_VERSION="marketworld-endogenous-local-A-technical-reproduction-frozen-v1"
+DIAGNOSTIC_ACTIVATION_VERSION="marketworld-endogenous-local-A-technical-reproduction-activation-v1"
+DIAGNOSTIC_SCOPE="one-A-only-known-material-technical-reproduction"
+DIAGNOSTIC_HOST_COMMIT="cfe00db3f4bf8fb193642ed06db0842438312e20"
+DIAGNOSTIC_HOST_TREE="57a43e99ef4f80e6425ffb5ab3b7fc767a8cbcb4"
+ORIGINAL_A_POLICY={"label":"A","policy_commit":"07f84ffc4ec5128a0ef19fe770f44ff7fb04a406",
+                   "policy_sha256":"8baebae3bd358783ffd696c443087a9b0f4bf8eecf20e2382126c6baa7ab0239"}
+ORIGINAL_MATERIAL={"seed":1493478953,"nonce":"611e169d592038328ffb98da6f186175d5e33a2a21e3dc0a982d1ff4aaa487f8","counter":0}
+ORIGINAL_REPRODUCTION={
+    "original_run_id":52465101195,"original_job_id":162303064941,"original_run_head":"3acdc4a34ecc1eaf046b36bba395ceedc1294c2a",
+    "original_design_sha256":"b6ce93bb0375ac4d1d6118c45a903ed70a6306e964091a77b6c6e6a7adcd5464",
+    "original_block_sha256":"717404721d62ef213bbd671479f81dbaae677cb6a5d075f2e33f538274904ae9",
+    "original_A_precommit_sha256":"96bb78b00a08bce2aa4fe2dac7941d39f77dd4be8c24a99f8ed95103634ae109",
+    "original_A_safe_status_sha256":"305fe89ecab1bbb730f1792cc14a7f912da6845495832a4233fe41dd47528376",
+    "original_A_safe_zip_sha256":"c6b6a2b356c638b9e0b652f4f55e50725c3769b67fe62afbcb9530c509f72390",
+    "original_A_artifact_id":18122671339,"original_wave_status_sha256":"53cf4fe21d7f6c58275682a0382394526443b2f9c079f80cadee521b578d9440",
+    "original_wave_safe_zip_sha256":"ff334f53509ad8aebbb425fe14ed4570ffcfc7a458f90051a8746d0c595f2d27",
+    "original_wave_artifact_id":18121124765,"original_HOLD_state":"verified","original_A_state":"technical_failed",
+    "original_B_state":"unattempted","original_RANDOM_state":"unattempted",
+    "original_safe_readback_commit":"2fcbe9d7389c3de1e269002c0f92189c54eef531",
+}
+ORIGIN_FILES={"original-design.json","original-block.json","original-A-safe-status.json","original-wave-status.json"}
 PRECOMMIT_VERSION = "marketworld-endogenous-local-external-precommit-v1"
 INVENTORY_VERSION = "marketworld-endogenous-local-external-inventory-v1"
 CALLBACK_VERSION = "marketworld-endogenous-local-callback-binding-v1"
@@ -66,6 +90,10 @@ CODE_NAMES = {
     "prior_native_driver.py", "verify_local_selector_parity_v1.py", "endogenous_local_participant_sdk_v1.py",
     "base_bound_admission_sdk.py.txt", *(f"policy-{p}.py" for p in LABELS),
 } | BOOTSTRAP_NAMES
+DIAGNOSTIC_FILES=(FILES-{"random-control-key.bin"})|ORIGIN_FILES
+DIAGNOSTIC_BOOTSTRAP_NAMES={"native_diagnostic_freeze.ps1","native_diagnostic_session.ps1",
+                            "native_diagnostic_freeze_workflow_inert.yml.txt","native_diagnostic_session_workflow_inert.yml.txt"}
+DIAGNOSTIC_CODE_NAMES=(CODE_NAMES-BOOTSTRAP_NAMES-{"policy-HOLD.py","policy-B.py","policy-RANDOM.py"})|DIAGNOSTIC_BOOTSTRAP_NAMES
 
 
 def require(ok: object, reason: str) -> None:
@@ -187,6 +215,70 @@ def rules() -> dict[str, Any]:
     }
 
 
+def diagnostic_rules()->dict[str,Any]:
+    return {"profile":PROFILE,"participant_profile":LOCAL_PROFILE,"typed_physical_H_only":True,
+            "labels":["A"],"one_A_only_technical_reproduction":True,"same_already_known_public_material":True,
+            "no_new_seed_or_random_key":True,"no_new_independent_sample":True,"no_original_cohort_replacement":True,
+            "original_A_RED_retained":True,"original_B_RANDOM_unattempted":True,"no_reroll":True,
+            "host_internal_budget_seconds":1200,"history_sessions":120,"market_windows":720,"decisions":180,
+            "paid_cuts":181,"terminal_tick":841,"actual_http":True,"actual_terminal_ack":True,
+            "owner_only_loopback":True,"same_owner_not_hostile_sandbox":True,
+            "ranking_eligible":False,"score_eligible":False,"real_hour":False}
+
+
+def is_diagnostic(d:dict[str,Any])->bool:
+    return d["version"]==DIAGNOSTIC_DESIGN_VERSION
+
+
+def admitted_labels(d:dict[str,Any])->tuple[str,...]:
+    return ("A",) if is_diagnostic(d) else LABELS
+
+
+def diagnostic_design_bytes(**kwargs:Any)->bytes:
+    """New explicit technical design; no derivation/key and no original re-activation."""
+    names={"source_commit","source_tree","profile_policy_sha256","launcher_sha256","participant_client_sha256",
+           "sdk_sha256","base_sdk_sha256","verifier_sha256","selector_verifier_sha256","bootstrap_sha256"}
+    require(set(kwargs)==names,"diagnostic design exact source identity fields")
+    raw=canonical({"version":DIAGNOSTIC_DESIGN_VERSION,**kwargs,
+        "protected_helper_sha256":PROTECTED_HELPER_SHA,"lifecycle_helper_sha256":LIFECYCLE_HELPER_SHA,
+        "template_sha256":TEMPLATE_SHA,"script_sha256":TEMPLATE_SCRIPT_SHA,
+        "policies":[ORIGINAL_A_POLICY],"rules":diagnostic_rules(),"known_material":ORIGINAL_MATERIAL,
+        "original":ORIGINAL_REPRODUCTION})
+    validate_design(raw,sha(raw));return raw
+
+
+def _validate_original_files(files:dict[str,bytes])->None:
+    """Raw immutable safe evidence only; never re-open the old exchange or strategy."""
+    require(set(files)==ORIGIN_FILES and sha(files["original-design.json"])==ORIGINAL_REPRODUCTION["original_design_sha256"]
+            and sha(files["original-block.json"])==ORIGINAL_REPRODUCTION["original_block_sha256"]
+            and sha(files["original-A-safe-status.json"])==ORIGINAL_REPRODUCTION["original_A_safe_status_sha256"]
+            and sha(files["original-wave-status.json"])==ORIGINAL_REPRODUCTION["original_wave_status_sha256"],
+            "original public design/block/A safe RED bytes differ")
+    old=validate_design(files["original-design.json"],ORIGINAL_REPRODUCTION["original_design_sha256"])
+    block=parse(files["original-block.json"]);status=parse(files["original-A-safe-status.json"])
+    # PowerShell emitted original safe wave JSON as UTF-8 with LF/BOM permitted;
+    # raw SHA was already verified, never canonicalize/replace the original.
+    wave=json.loads(files["original-wave-status.json"].decode("utf-8-sig"))
+    require(wave=={"version":"endogenous-local-participant-native-wave-status-v1",
+            "first_wave_result":"failure","second_wave_result":"skipped","first_wave_labels":["HOLD","A"],
+            "second_wave_labels":["B","RANDOM"],"later_sessions_blocked_pending_technical_review":True,
+            "no_reroll":True,"ranking_eligible":False,"score_eligible":False},"original second wave was not unattempted")
+    require(not is_diagnostic(old) and old["policies"][1]==ORIGINAL_A_POLICY
+            and block["version"]==BLOCK_VERSION and block["design_sha256"]==ORIGINAL_REPRODUCTION["original_design_sha256"]
+            and block["material"]==ORIGINAL_MATERIAL and block["slots"][1]=={**ORIGINAL_A_POLICY,
+                "precommit_sha256":ORIGINAL_REPRODUCTION["original_A_precommit_sha256"]}
+            and block["launch_authorized"] is False and block["no_exchange_no_DB"] is True
+            and status["version"]=="marketworld-endogenous-local-native-slot-status-v1"
+            and status["label"]=="A" and status["block_sha256"]==ORIGINAL_REPRODUCTION["original_block_sha256"]
+            and status["precommit_sha256"]==ORIGINAL_REPRODUCTION["original_A_precommit_sha256"]
+            and status["policy_sha256"]==ORIGINAL_A_POLICY["policy_sha256"]
+            and status["status"]=="host-failed-retained-no-retry" and status["actual_host_process"]["actual_process_exit_code"]==1
+            and status["actual_participant_exit_code"]==1 and status["actual_verifier_process"] is None
+            and status["actual_selector_verifier_process"] is None
+            and status["no_reroll"] is True and status["ranking_eligible"] is False and status["score_eligible"] is False,
+            "original A technical RED identity differs")
+
+
 def design_bytes(*, source_commit: str, source_tree: str, profile_policy_sha256: str,
                  launcher_sha256: str, participant_client_sha256: str, sdk_sha256: str,
                  base_sdk_sha256: str, verifier_sha256: str, selector_verifier_sha256: str, bootstrap_sha256: str,
@@ -208,28 +300,38 @@ def design_bytes(*, source_commit: str, source_tree: str, profile_policy_sha256:
 def validate_design(raw: bytes, digest: str) -> dict[str, Any]:
     require(hx(digest) and sha(raw)==digest, "external preseed design digest differs")
     d=parse(raw)
-    require(set(d)=={"version","source_commit","source_tree","profile_policy_sha256","launcher_sha256",
-                     "participant_client_sha256","sdk_sha256","base_sdk_sha256","verifier_sha256","selector_verifier_sha256",
-                     "protected_helper_sha256","lifecycle_helper_sha256","template_sha256","script_sha256",
-                     "bootstrap_sha256",
-                     "policies","rules"} and d["version"]==DESIGN_VERSION and d["rules"]==rules()
+    fields={"version","source_commit","source_tree","profile_policy_sha256","launcher_sha256",
+            "participant_client_sha256","sdk_sha256","base_sdk_sha256","verifier_sha256","selector_verifier_sha256",
+            "protected_helper_sha256","lifecycle_helper_sha256","template_sha256","script_sha256",
+            "bootstrap_sha256","policies","rules"}
+    diagnostic=d.get("version")==DIAGNOSTIC_DESIGN_VERSION
+    require(set(d)==(fields|{"known_material","original"} if diagnostic else fields)
+            and d["version"] in (DESIGN_VERSION,DIAGNOSTIC_DESIGN_VERSION)
+            and d["rules"]==(diagnostic_rules() if diagnostic else rules())
             and hx(d["source_commit"],40) and hx(d["source_tree"],40)
             and all(hx(d[k]) for k in ("profile_policy_sha256","launcher_sha256","participant_client_sha256",
                                        "sdk_sha256","base_sdk_sha256","verifier_sha256","selector_verifier_sha256","bootstrap_sha256"))
             and (d["protected_helper_sha256"],d["lifecycle_helper_sha256"],d["template_sha256"],d["script_sha256"])
             ==(PROTECTED_HELPER_SHA,LIFECYCLE_HELPER_SHA,TEMPLATE_SHA,TEMPLATE_SCRIPT_SHA),
-            "unsupported exact local participant preseed design")
-    require(type(d["policies"]) is list and len(d["policies"])==4
-            and [x.get("label") for x in d["policies"]]==list(LABELS)
-            and all(type(x) is dict and set(x)=={"label","policy_commit","policy_sha256"}
-                    and hx(x["policy_commit"],40) and hx(x["policy_sha256"]) for x in d["policies"])
-            and len({x["policy_sha256"] for x in d["policies"]})==4,"four frozen distinct policy identities required")
+            "unsupported exact local participant design")
+    if diagnostic:
+        require((d["source_commit"],d["source_tree"])==(DIAGNOSTIC_HOST_COMMIT,DIAGNOSTIC_HOST_TREE)
+                and d["profile_policy_sha256"]=="a82d565696e19124ce9ddd2eba797e5d8f6f515b8d5dc89940ad34b0eb74450d"
+                and d["policies"]==[ORIGINAL_A_POLICY] and d["known_material"]==ORIGINAL_MATERIAL
+                and d["original"]==ORIGINAL_REPRODUCTION,
+                "diagnostic reproduction must retain exact known A-only original RED material")
+    else:
+        require(type(d["policies"]) is list and len(d["policies"])==4
+                and [x.get("label") for x in d["policies"]]==list(LABELS)
+                and all(type(x) is dict and set(x)=={"label","policy_commit","policy_sha256"}
+                        and hx(x["policy_commit"],40) and hx(x["policy_sha256"]) for x in d["policies"])
+                and len({x["policy_sha256"] for x in d["policies"]})==4,"four frozen distinct policy identities required")
     return d
 
 
 def derive_material(raw: bytes, digest: str) -> dict[str, Any]:
     """One public block material; caller must publish exact design before invoking."""
-    validate_design(raw,digest)
+    require(not is_diagnostic(validate_design(raw,digest)),"diagnostic reproduction forbids new seed derivation")
     for counter in range(2**32):
         suffix=bytes.fromhex(digest)+counter.to_bytes(4,"big")
         seed=int.from_bytes(hashlib.sha256(SEED_DOMAIN+suffix).digest()[:4],"big")&0x7fffffff
@@ -258,14 +360,16 @@ def hosted_once() -> None:
 def _check_code(bundle: Path, d: dict[str,Any], a: dict[str,Any]) -> None:
     cm=hash_map(bundle/"external-runner")
     vm=hash_map(bundle/"external-verifier")
-    require(set(cm)==CODE_NAMES and cm==a["runner_files_sha256"] and vm==a["verifier_files_sha256"],
+    bootstrap=DIAGNOSTIC_BOOTSTRAP_NAMES if is_diagnostic(d) else BOOTSTRAP_NAMES
+    require(set(cm)==(DIAGNOSTIC_CODE_NAMES if is_diagnostic(d) else CODE_NAMES)
+            and cm==a["runner_files_sha256"] and vm==a["verifier_files_sha256"],
             "actual external code set differs")
     expected={"local_launch.py":d["launcher_sha256"],"participant_client.py":d["participant_client_sha256"],
               "prior_preview_session.py.txt":PROTECTED_HELPER_SHA,"prior_native_driver.py":LIFECYCLE_HELPER_SHA,
               "verify_local_selector_parity_v1.py":d["selector_verifier_sha256"],"endogenous_local_participant_sdk_v1.py":d["sdk_sha256"],"base_bound_admission_sdk.py.txt":d["base_sdk_sha256"],
               **{f"policy-{x['label']}.py":x["policy_sha256"] for x in d["policies"]}}
-    require({k:v for k,v in cm.items() if k not in BOOTSTRAP_NAMES}==expected
-            and sha(canonical({k:v for k,v in cm.items() if k in BOOTSTRAP_NAMES}))==d["bootstrap_sha256"]
+    require({k:v for k,v in cm.items() if k not in bootstrap}==expected
+            and sha(canonical({k:v for k,v in cm.items() if k in bootstrap}))==d["bootstrap_sha256"]
             and file_sha(Path(__file__))==d["launcher_sha256"]
             and sha(canonical(vm))==d["verifier_sha256"] and a["verifier_entrypoint"] in vm
             and all(n.endswith(".py") and "/" not in n for n in vm),"external exact code hash differs")
@@ -283,6 +387,40 @@ def _source(bundle: Path,d: dict[str,Any]):
     return expected,artifacts
 
 
+def _validate_freeze_approval(owner:dict[str,Any],d:dict[str,Any],design_sha:str)->None:
+    diagnostic=is_diagnostic(d)
+    fields={"version","scope","design_commit","design_sha256","source_commit","source_tree","approved_material",
+            "runner_files_sha256","verifier_files_sha256","verifier_entrypoint","no_exchange_no_DB","no_launch"}
+    extra={"original_A_safe_status_sha256","no_new_seed_or_key","no_original_cohort_replacement","technical_reproduction_only"} if diagnostic else {"approved_control_key_hex","approved_control_key_commitment"}
+    require(set(owner)==fields|extra
+            and owner["version"]==(DIAGNOSTIC_APPROVAL_VERSION if diagnostic else APPROVAL_VERSION)
+            and owner["scope"]==(DIAGNOSTIC_SCOPE if diagnostic else "one-fresh-public-H-block-four-fixed-policies")
+            and hx(owner["design_commit"],40) and owner["design_sha256"]==design_sha
+            and (owner["source_commit"],owner["source_tree"])==(d["source_commit"],d["source_tree"])
+            and owner["no_exchange_no_DB"] is True and owner["no_launch"] is True,
+            "separate no-exchange freeze approval differs")
+    if diagnostic:
+        require(owner["approved_material"]==ORIGINAL_MATERIAL and owner["original_A_safe_status_sha256"]==ORIGINAL_REPRODUCTION["original_A_safe_status_sha256"]
+                and all(owner[k] is True for k in ("no_new_seed_or_key","no_original_cohort_replacement","technical_reproduction_only")),
+                "separate same-known-material technical-only approval required")
+
+
+def _freeze_material(design_raw:bytes,design_sha:str,d:dict[str,Any],owner:dict[str,Any],
+                     origin:dict[str,bytes]|None)->tuple[dict[str,Any],bytes|None,str|None]:
+    if is_diagnostic(d):
+        require(origin is not None,"original safe RED proof required")
+        _validate_original_files(origin)
+        require(owner["approved_material"]==ORIGINAL_MATERIAL,"same known material differs")
+        return dict(ORIGINAL_MATERIAL),None,None
+    require(origin is None,"original proof not accepted in ordinary four-policy freeze")
+    material=derive_material(design_raw,design_sha)
+    require(material==owner["approved_material"],"material differs from published approval")
+    key,key_commitment=expected_control_key(design_sha)
+    require(owner["approved_control_key_hex"]==key.hex() and owner["approved_control_key_commitment"]==key_commitment,
+            "externally approved dedicated public random control key differs")
+    return material,key,key_commitment
+
+
 def freeze(a: argparse.Namespace) -> None:
     native();hosted_once()
     from marketworld.scenarios.bound_policy_core import (PolicyPlanCore,build_private_core_bytes,fixed_world_config,
@@ -295,15 +433,20 @@ def freeze(a: argparse.Namespace) -> None:
     from marketworld.scenarios.runtime_source_lock_v1 import build_runtime_source_lock_v1,verify_runtime_source_lock_v1
     design_raw=check(a.design,a.design_sha256);d=validate_design(design_raw,a.design_sha256)
     owner=read(a.approval,a.approval_sha256)
-    require(set(owner)=={"version","scope","design_commit","design_sha256","source_commit","source_tree",
-                         "approved_material","approved_control_key_hex","approved_control_key_commitment",
-                         "runner_files_sha256","verifier_files_sha256","verifier_entrypoint",
-                         "no_exchange_no_DB","no_launch"}
-            and owner["version"]==APPROVAL_VERSION and owner["scope"]=="one-fresh-public-H-block-four-fixed-policies"
-            and hx(owner["design_commit"],40) and owner["design_sha256"]==a.design_sha256
-            and (owner["source_commit"],owner["source_tree"])==(d["source_commit"],d["source_tree"])
-            and owner["no_exchange_no_DB"] is True and owner["no_launch"] is True,
-            "separate no-exchange freeze approval differs")
+    diagnostic=is_diagnostic(d)
+    if diagnostic:
+        from marketworld.scenarios.bound_operator_runtime import HOST_WALL_BUDGET_SECONDS
+        require(HOST_WALL_BUDGET_SECONDS==1200,"unchanged reviewed host internal budget required")
+    _validate_freeze_approval(owner,d,a.design_sha256)
+    origin=None
+    if diagnostic:
+        require(all(getattr(a,k) is not None for k in ("origin_design","origin_block","origin_A_status","origin_wave_status")),"exact original proof paths required")
+        origin={"original-design.json":check(a.origin_design,ORIGINAL_REPRODUCTION["original_design_sha256"]),
+                "original-block.json":check(a.origin_block,ORIGINAL_REPRODUCTION["original_block_sha256"]),
+                "original-A-safe-status.json":check(a.origin_A_status,ORIGINAL_REPRODUCTION["original_A_safe_status_sha256"]),
+                "original-wave-status.json":check(a.origin_wave_status,ORIGINAL_REPRODUCTION["original_wave_status_sha256"])}
+        _validate_original_files(origin)
+    else:require(all(getattr(a,k) is None for k in ("origin_design","origin_block","origin_A_status","origin_wave_status")),"unexpected original proof input")
     _check_code(a.bundle,d,owner)
     expected,artifacts=_source(a.bundle,d)
     lock=build_runtime_source_lock_v1(artifacts,expected,tooling_metadata_only=())
@@ -313,13 +456,8 @@ def freeze(a: argparse.Namespace) -> None:
     template=check(a.template,TEMPLATE_SHA);prior=ExamStimulusPlan.from_bytes(template,TEMPLATE_SHA)
     require(prior.script_sha256==TEMPLATE_SCRIPT_SHA and prior.physical_command is not None
             and prior.fact_grant is not None,"exact typed H template required")
-    # First public material derivation only after externally approved native source lock.
-    material=derive_material(design_raw,a.design_sha256)
-    require(material==owner["approved_material"],"material differs from published approval")
-    key,key_commitment=expected_control_key(a.design_sha256)
-    require(owner["approved_control_key_hex"]==key.hex()
-            and owner["approved_control_key_commitment"]==key_commitment,
-            "externally approved dedicated public random control key differs")
+    # The diagnostic uses only the exact admitted old material, never calls the new seed/key derivation.
+    material,key,key_commitment=_freeze_material(design_raw,a.design_sha256,d,owner,origin)
     plan=replace(prior,seed=material["seed"],seed_nonce=material["nonce"])
     require(plan.script_sha256==TEMPLATE_SCRIPT_SHA,"fresh typed script differs")
     stimulus=plan.canonical_bytes();cfg=fixed_world_config(material["seed"])
@@ -327,10 +465,20 @@ def freeze(a: argparse.Namespace) -> None:
     shocked=generate_nominal_physical_world(cfg,physical_shock=plan.physical_command)
     require(baseline.history==shocked.history and baseline.trading[:192]==shocked.trading[:192]
             and baseline.truth[:128]==shocked.truth[:128],"typed nominal matched pre-effect differs")
+    if diagnostic:
+        assert origin is not None
+        old_block=parse(origin["original-block.json"])
+        require(baseline.ledger_sha256==old_block["nominal_baseline_ledger_sha256"]
+                and shocked.ledger_sha256==old_block["nominal_shocked_ledger_sha256"]
+                and sha(stimulus)==old_block["common_file_sha256"]["stimulus.json"],
+                "same known nominal/economic material unexpectedly differs")
     core_raw=build_private_core_bytes(cfg,plan,nominal_baseline_ledger_sha256=baseline.ledger_sha256,
         source_lock_sha256=sha(lock),source_artifacts=expected,profile=PROFILE)
     core=PolicyPlanCore(core_raw,sha(core_raw),sha(lock),expected)
     manifest,edition=regenerate_precommit_fee_bytes(core,stimulus)
+    if diagnostic:
+        require(sha(manifest)==old_block["common_file_sha256"]["fee-manifest.json"],
+                "same known genesis/fee manifest unexpectedly differs")
     genesis=prepare_policy_genesis(core_bytes=core_raw,expected_core_sha256=sha(core_raw),
         expected_source_lock_sha256=sha(lock),source_lock_bytes=lock,source_artifacts=artifacts,
         expected_source_artifacts=expected,stimulus_bytes=stimulus,manifest_bytes=manifest,
@@ -347,8 +495,14 @@ def freeze(a: argparse.Namespace) -> None:
     files={"private-core.json":core_raw,"stimulus.json":stimulus,"fee-manifest.json":manifest,
            "fee-edition.json":edition,"transport-identity.json":transport,"public-contract-core.json":base_core,
            "admission-envelope.json":base_admission,"local-public-contract-core.json":lc,
-           "local-admission-envelope.json":la,"source-lock.json":lock,"random-control-key.bin":key}
-    require(set(files)==FILES,"exact frozen common input set")
+           "local-admission-envelope.json":la,"source-lock.json":lock}
+    if diagnostic:
+        assert origin is not None
+        files.update(origin)
+    else:
+        assert key is not None
+        files["random-control-key.bin"]=key
+    require(set(files)==(DIAGNOSTIC_FILES if diagnostic else FILES),"exact frozen common input set")
     common={"version":PRECOMMIT_VERSION,"source_artifacts":asdict(expected),
         "core_sha256":sha(core_raw),"source_lock_sha256":sha(lock),"stimulus_sha256":sha(stimulus),
         "manifest_sha256":sha(manifest),"edition_sha256":sha(edition),"transport_commitment":sha(transport),
@@ -363,7 +517,7 @@ def freeze(a: argparse.Namespace) -> None:
         pre=canonical({**common,"policy_sha256":pol["policy_sha256"]})
         name=f"precommit-{pol['label']}.json";write(root/name,pre)
         slots.append({**pol,"precommit_sha256":sha(pre)})
-    block={"version":BLOCK_VERSION,"design_sha256":a.design_sha256,
+    block={"version":DIAGNOSTIC_BLOCK_VERSION if diagnostic else BLOCK_VERSION,"design_sha256":a.design_sha256,
         "freeze_approval_sha256":a.approval_sha256,"source_artifacts":asdict(expected),
         "common_file_sha256":{k:sha(v) for k,v in sorted(files.items())},
         "source_lock_sha256":sha(lock),"risk_execution_sha256":risk,
@@ -372,20 +526,53 @@ def freeze(a: argparse.Namespace) -> None:
         "nominal_shocked_ledger_sha256":shocked.ledger_sha256,
         "slots":slots,"no_exchange_no_DB":True,"launch_authorized":False,
         "ranking_eligible":False,"score_eligible":False}
+    if diagnostic:
+        block.update(original=ORIGINAL_REPRODUCTION,technical_reproduction_only=True,no_new_seed_or_key=True,
+                     no_original_cohort_replacement=True,new_independent_sample=False)
     record(root/"block.json",block)
-    record(root/"safe-freeze-summary.json",{"version":"marketworld-endogenous-local-block-freeze-summary-v1",
+    record(root/"safe-freeze-summary.json",{"version":("marketworld-endogenous-local-A-technical-reproduction-freeze-summary-v1" if diagnostic else "marketworld-endogenous-local-block-freeze-summary-v1"),
         "block_sha256":sha(canonical(block)),"design_sha256":a.design_sha256,"slots":slots,
-        "verified_runtime":asdict(verified),"no_exchange_no_DB":True,"launch_authorized":False})
+        "verified_runtime":asdict(verified),"no_exchange_no_DB":True,"launch_authorized":False,
+        **({"original_A_safe_status_sha256":ORIGINAL_REPRODUCTION["original_A_safe_status_sha256"],"technical_reproduction_only":True,"new_independent_sample":False} if diagnostic else {})})
 
+
+def _validate_activation(activation:dict[str,Any],d:dict[str,Any],block:dict[str,Any],
+                         block_sha:str,bundle_zip_sha:str,bundle_manifest_sha:str)->None:
+    diagnostic=is_diagnostic(d)
+    fields={"version","scope","block_sha256","design_sha256","bundle_zip_sha256",
+            "bundle_manifest_sha256","slots","no_reroll","separate_sessions","ranking_eligible","score_eligible"}
+    extra={"original_A_safe_status_sha256","technical_reproduction_only","no_new_seed_or_key","no_original_cohort_replacement","new_independent_sample"} if diagnostic else set()
+    require(set(activation)==fields|extra
+            and activation["version"]==(DIAGNOSTIC_ACTIVATION_VERSION if diagnostic else ACTIVATION_VERSION)
+            and activation["scope"]==(DIAGNOSTIC_SCOPE if diagnostic else "one-fixed-four-policy-block")
+            and activation["block_sha256"]==block_sha and activation["design_sha256"]==block["design_sha256"]
+            and activation["bundle_zip_sha256"]==bundle_zip_sha
+            and activation["bundle_manifest_sha256"]==bundle_manifest_sha
+            and activation["slots"]==block["slots"] and activation["no_reroll"] is True
+            and activation["separate_sessions"] is True and activation["ranking_eligible"] is False
+            and activation["score_eligible"] is False,"separate actual block approval differs")
+    if diagnostic:
+        require(activation["original_A_safe_status_sha256"]==ORIGINAL_REPRODUCTION["original_A_safe_status_sha256"]
+                and all(activation[k] is True for k in ("technical_reproduction_only","no_new_seed_or_key","no_original_cohort_replacement"))
+                and activation["new_independent_sample"] is False,"separate technical only A reproduction scope differs")
 
 def _load_block(a: argparse.Namespace):
     from marketworld.scenarios.runtime_source_lock_v1 import verify_runtime_source_lock_v1
     root=a.bundle/"frozen-local";block=read(root/"block.json",a.block_sha256)
-    require(block["version"]==BLOCK_VERSION and block["launch_authorized"] is False
-            and [x["label"] for x in block["slots"]]==list(LABELS) and set(block["common_file_sha256"])==FILES,
-            "frozen four-entrant block differs")
     design_raw=check(root/"design.json",block["design_sha256"]);d=validate_design(design_raw,block["design_sha256"])
+    diagnostic=is_diagnostic(d);labels=admitted_labels(d)
+    if diagnostic:
+        from marketworld.scenarios.bound_operator_runtime import HOST_WALL_BUDGET_SECONDS
+        require(HOST_WALL_BUDGET_SECONDS==1200,"unchanged reviewed host internal budget required")
+    require(block["version"]==(DIAGNOSTIC_BLOCK_VERSION if diagnostic else BLOCK_VERSION)
+            and block["launch_authorized"] is False and block["no_exchange_no_DB"] is True
+            and block["ranking_eligible"] is False and block["score_eligible"] is False
+            and [x["label"] for x in block["slots"]]==list(labels)
+            and set(block["common_file_sha256"])==(DIAGNOSTIC_FILES if diagnostic else FILES),
+            "frozen exact local session block differs")
+    require(a.entrant in labels,"unapproved session label")
     owner=read(root/"freeze-approval.json",block["freeze_approval_sha256"])
+    _validate_freeze_approval(owner,d,block["design_sha256"])
     _check_code(a.bundle,d,owner)
     expected,artifacts=_source(a.bundle,d)
     require(asdict(expected)==block["source_artifacts"],"frozen runtime artifacts differ")
@@ -393,30 +580,31 @@ def _load_block(a: argparse.Namespace):
     verified=verify_runtime_source_lock_v1(files["source-lock.json"],block["source_lock_sha256"],
         artifacts=artifacts,expected_artifacts=expected)
     require(verified.runtime_wheels_checked==20,"runtime admission incomplete")
-    key,key_commitment=expected_control_key(block["design_sha256"])
-    require(block["material"]==owner["approved_material"]==derive_material(design_raw,block["design_sha256"])
-            and files["random-control-key.bin"]==key
-            and owner["approved_control_key_hex"]==key.hex()
-            and block["control_key_commitment"]==owner["approved_control_key_commitment"]==key_commitment
+    origin={n:files[n] for n in ORIGIN_FILES} if diagnostic else None
+    material,key,key_commitment=_freeze_material(design_raw,block["design_sha256"],d,owner,origin)
+    require(block["material"]==material and block["control_key_commitment"]==key_commitment
+            and (diagnostic or files["random-control-key.bin"]==key)
             and hx(block["nominal_baseline_ledger_sha256"]) and hx(block["nominal_shocked_ledger_sha256"]),
-            "actual frozen public block material or nominal commitments differ")
+            "actual frozen public material or nominal commitments differ")
+    if diagnostic:
+        assert origin is not None
+        old_block=parse(origin["original-block.json"])
+        require(block["original"]==ORIGINAL_REPRODUCTION and block["technical_reproduction_only"] is True
+                and block["no_new_seed_or_key"] is True and block["no_original_cohort_replacement"] is True
+                and block["new_independent_sample"] is False
+                and block["nominal_baseline_ledger_sha256"]==old_block["nominal_baseline_ledger_sha256"]
+                and block["nominal_shocked_ledger_sha256"]==old_block["nominal_shocked_ledger_sha256"]
+                and sha(files["stimulus.json"])==old_block["common_file_sha256"]["stimulus.json"]
+                and sha(files["fee-manifest.json"])==old_block["common_file_sha256"]["fee-manifest.json"],
+                "same known A-only diagnostic block differs")
     activation=read(a.activation,a.activation_sha256)
-    require(set(activation)=={"version","scope","block_sha256","design_sha256","bundle_zip_sha256",
-                              "bundle_manifest_sha256","slots","no_reroll","separate_sessions",
-                              "ranking_eligible","score_eligible"}
-            and activation["version"]==ACTIVATION_VERSION and activation["scope"]=="one-fixed-four-policy-block"
-            and activation["block_sha256"]==a.block_sha256 and activation["design_sha256"]==block["design_sha256"]
-            and activation["bundle_zip_sha256"]==file_sha(a.bundle_zip)==a.bundle_zip_sha256
-            and activation["bundle_manifest_sha256"]==a.bundle_manifest_sha256
-            and activation["slots"]==block["slots"] and activation["no_reroll"] is True
-            and activation["separate_sessions"] is True and activation["ranking_eligible"] is False
-            and activation["score_eligible"] is False,"separate actual block approval differs")
+    require(file_sha(a.bundle_zip)==a.bundle_zip_sha256,"actual retained bundle ZIP differs")
+    _validate_activation(activation,d,block,a.block_sha256,a.bundle_zip_sha256,a.bundle_manifest_sha256)
     manifest=read(a.bundle/"freeze-manifest.json",a.bundle_manifest_sha256)
     actual=inventory(a.bundle);actual.pop("freeze-manifest.json")
     require(manifest=={"schema":"marketworld-native-bound-retained-artifact-bundle-v1","files":actual},
             "retained frozen bundle manifest differs")
-    require(a.entrant in LABELS,"unapproved session label")
-    slot=block["slots"][LABELS.index(a.entrant)]
+    slot=block["slots"][labels.index(a.entrant)]
     pre_path=root/f"precommit-{a.entrant}.json";pre=read(pre_path,slot["precommit_sha256"])
     h=block["common_file_sha256"]
     want={"version":PRECOMMIT_VERSION,"source_artifacts":asdict(expected),
@@ -427,7 +615,7 @@ def _load_block(a: argparse.Namespace):
         "public_contract_core_sha256":h["local-public-contract-core.json"],"admission_commitment":h["local-admission-envelope.json"],
         "risk_execution_sha256":block["risk_execution_sha256"],"sdk_sha256":d["sdk_sha256"],
         "base_sdk_sha256":d["base_sdk_sha256"],"policy_sha256":slot["policy_sha256"],"verifier_sha256":d["verifier_sha256"]}
-    require(pre==want and {k:slot[k] for k in ("label","policy_commit","policy_sha256")}==d["policies"][LABELS.index(a.entrant)],
+    require(pre==want and {k:slot[k] for k in ("label","policy_commit","policy_sha256")}==d["policies"][labels.index(a.entrant)],
             "per-session exact frozen precommit differs")
     return block,d,owner,pre,pre_path,files,expected,artifacts
 
@@ -876,6 +1064,10 @@ def supervise(a: argparse.Namespace) -> None:
         "actual_host_process":host,"actual_participant_exit_code":participant_exit,
         "actual_verifier_process":None,"actual_selector_verifier_process":None,"status":"host-failed-retained-no-retry",
         "ranking_eligible":False,"score_eligible":False,"no_reroll":True}
+    if is_diagnostic(d):
+        status.update(technical_reproduction_only=True,new_independent_sample=False,
+                      original_A_safe_status_sha256=ORIGINAL_REPRODUCTION["original_A_safe_status_sha256"],
+                      no_original_cohort_replacement=True)
     def fail(reason:str)->None:
         status["status"]=reason
         if reason in FAILURE_BOUNDARIES:
@@ -970,6 +1162,7 @@ def _args(p:argparse.ArgumentParser,names:tuple[str,...])->None:
 def main()->None:
     p=argparse.ArgumentParser(description=__doc__);s=p.add_subparsers(dest="command",required=True)
     f=s.add_parser("freeze");_args(f,("bundle","design","design_sha256","approval","approval_sha256","template"))
+    for n in ("origin-design","origin-block","origin-A-status","origin-wave-status"):f.add_argument("--"+n,type=Path)
     for mode in ("host","supervise"):
         q=s.add_parser(mode);_args(q,("bundle","bundle_zip","bundle_zip_sha256","bundle_manifest_sha256",
                                     "block_sha256","activation","activation_sha256","entrant"))
