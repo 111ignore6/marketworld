@@ -4,7 +4,7 @@
 name: Endogenous local representative native background group parity v1
 on:
   push:
-    branches: [evidence/endogenous-local-background-group-profile-native-approved-v1]
+    branches: [evidence/endogenous-local-background-group-profile-native-parse-corrected-v1]
 permissions:
   contents: read
   actions: read
@@ -103,27 +103,7 @@ jobs:
             foreach ($arm in $profile.results) {
               if ($arm.formal_windows -ne 24 -or $arm.actual_decisions -ne 6 -or $arm.actual_entrant_action_fills -le 0 -or $arm.independent_own_receipts -le 0 -or $arm.independent_own_paid_fee_minor -le 0 -or $arm.chain_recovery_and_fee_parity -ne $true -or $arm.same_selected_diagnostic_policy_actions -ne $true -or $arm.same_exact_frozen_policy_regenerated_actions -ne $false) {throw "incomplete actual matched active diagnostic arm"}
               foreach ($field in $parityFields) {
-                if ($arm[$field] -notmatch '^[0-9a-f]{64}
-            $status.success=$true
-            $status.phase="complete-engineering-only"
-          } catch {
-            $status.failure_class=$_.Exception.GetType().Name
-            throw
-          } finally {
-            $status | ConvertTo-Json -Depth 8 -Compress | Set-Content -Encoding utf8 "$safe\safe-status.json"
-          }
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: endogenous-local-native-background-group-profile-safe-only
-          path: |
-            ${{ runner.temp }}/endogenous-local-native-group-profile/safe/safe-status.json
-            ${{ runner.temp }}/endogenous-local-native-group-profile/safe/safe-preimport.json
-            ${{ runner.temp }}/endogenous-local-native-group-profile/safe/safe-group-profile.json
-          if-no-files-found: warn
-          retention-days: 90
-# Never upload actual DBs, protected evidence, raw participant traces or process logs.
- -or $arm[$field] -ne $profile.results[0][$field]) {throw "group semantic digest parity differs"}
+                if ($arm[$field] -notmatch '^[0-9a-f]{64}$' -or $arm[$field] -ne $profile.results[0][$field]) {throw "group semantic digest parity differs"}
               }
             }
             $status.success=$true
