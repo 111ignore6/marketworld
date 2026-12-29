@@ -181,6 +181,10 @@ class V14DiagnosticTests(unittest.TestCase):
                 self.assertFalse(first["ranking_eligible"])
                 self.assertEqual(first["symbol_cells"], 1)
                 self.assertEqual(first["two_sided_fresh_cells"], 1)
+                self.assertEqual(first["mean_displayed_spread_ticks"], (2, 1))
+                self.assertEqual(first["top_quote_age_by_side"][0]["mean_oldest_age_ticks"], (0, 1))
+                self.assertEqual(first["top_quote_age_by_side"][1]["top_quantity"], 20)
+                self.assertEqual(first["by_tier_and_side"][2]["mean_filled_age_ticks"], (0, 45))
                 self.assertEqual(first["by_tier_and_side"][2]["partial_fill_cells"], 1)
                 self.assertEqual(first["by_tier_and_side"][2]["reference_filled_minor"], 4500)
                 second = LiquidityDiagnostic(context.config, "entrant", policy,

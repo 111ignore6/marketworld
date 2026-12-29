@@ -243,6 +243,13 @@ class LiquidityDiagnostic:
         self._quote_cells = 0
         self._fresh_quote_cells = 0
         self._halt_cells = 0
+        self._top_age = {
+            side: {"quoted_cells": 0, "fresh_cells": 0, "oldest_age_ticks_sum": 0,
+                   "newest_age_ticks_sum": 0, "oldest_age_ticks_max": 0,
+                   "top_quantity": 0, "fresh_top_quantity": 0}
+            for side in ("bid", "ask")
+        }
+        self._spread_ticks_sum = 0
         self._aggregates: dict[tuple[int, str], dict[str, int]] = {}
 
     def capture_verified_cut(
@@ -295,6 +302,21 @@ class LiquidityDiagnostic:
             self._quote_cells += int(row["two_sided_quoted"])
             self._fresh_quote_cells += int(row["two_sided_fresh"])
             self._halt_cells += int(row["trading_halted"])
+            if row["spread_ticks"] is not None:
+                self._spread_ticks_sum += row["spread_ticks"]
+            for side in ("bid", "ask"):
+                top = row[f"independent_{side}"]
+                if top is not None:
+                    age = self._top_age[side]
+                    age["quoted_cells"] += 1
+                    age["fresh_cells"] += int(top["fresh_quantity"] > 0)
+                    age["top_quantity"] += top["quantity"]
+                    age["fresh_top_quantity"] += top["fresh_quantity"]
+                    age["oldest_age_ticks_sum"] += top["oldest_age_ticks"]
+                    age["newest_age_ticks_sum"] += top["newest_age_ticks"]
+                    age["oldest_age_ticks_max"] = max(
+                        age["oldest_age_ticks_max"], top["oldest_age_ticks"],
+                    )
             for probe in row["probes"]:
                 key = (probe["requested_notional_minor"], probe["probe_side"])
                 agg = self._aggregates.setdefault(key, {
@@ -302,6 +324,7 @@ class LiquidityDiagnostic:
                     "zero_fill_cells": 0, "fresh_top_support_cells": 0,
                     "reference_target_minor": 0, "reference_filled_minor": 0,
                     "reference_fresh_filled_minor": 0, "gross_minor": 0, "fee_minor": 0,
+                    "filled_age_share_ticks": 0, "filled_age_shares": 0,
                     "best_slippage_bps_numerator": 0, "best_slippage_bps_denominator": 0,
                     "midpoint_slippage_bps_numerator": 0, "midpoint_slippage_bps_denominator": 0,
                     "midpoint_slippage_cells": 0,
@@ -318,6 +341,9 @@ class LiquidityDiagnostic:
                 )
                 agg["gross_minor"] += probe["hypothetical_gross_minor"]
                 agg["fee_minor"] += probe["hypothetical_fee_minor"]
+                if probe["filled_age_ticks"] is not None:
+                    agg["filled_age_share_ticks"] += probe["filled_age_ticks"][0]
+                    agg["filled_age_shares"] += probe["filled_age_ticks"][1]
                 for field in ("best", "midpoint"):
                     value = probe[f"slippage_vs_{field}_bps"]
                     if value is not None:
@@ -344,8 +370,23 @@ class LiquidityDiagnostic:
             "two_sided_quoted_cells": self._quote_cells,
             "two_sided_fresh_cells": self._fresh_quote_cells,
             "halted_cells": self._halt_cells,
+            "mean_displayed_spread_ticks": (
+                self._spread_ticks_sum, self._quote_cells
+            ) if self._quote_cells else None,
+            "top_quote_age_by_side": [
+                {"book_side": side, **age,
+                 "mean_oldest_age_ticks": (age["oldest_age_ticks_sum"], age["quoted_cells"])
+                     if age["quoted_cells"] else None,
+                 "mean_newest_age_ticks": (age["newest_age_ticks_sum"], age["quoted_cells"])
+                     if age["quoted_cells"] else None,
+                 "oldest_age_ticks_max": age["oldest_age_ticks_max"]
+                     if age["quoted_cells"] else None}
+                for side, age in sorted(self._top_age.items())
+            ],
             "by_tier_and_side": [
-                {"requested_notional_minor": tier, "probe_side": side, **values}
+                {"requested_notional_minor": tier, "probe_side": side, **values,
+                 "mean_filled_age_ticks": (values["filled_age_share_ticks"], values["filled_age_shares"])
+                     if values["filled_age_shares"] else None}
                 for (tier, side), values in sorted(self._aggregates.items())
             ],
             "score_eligible": False, "ranking_eligible": False,
