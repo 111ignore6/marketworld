@@ -54,6 +54,10 @@ class HTTPDecisionBridge:
     accepted decision actions. External participants control their own process.
     """
 
+    # Only the trusted local product subclass opts in. Legacy routes retain
+    # immediate no-window responses and no additional publication notifications.
+    _idle_window_wait_seconds = 0.0
+
     def __init__(self, timeout_seconds: float = 30.0) -> None:
         if (
             isinstance(timeout_seconds, bool) or not math.isfinite(timeout_seconds)
@@ -403,6 +407,10 @@ class HTTPDecisionBridge:
             self._round, self._revision, self._protocol = number, revision, protocol
             self._pending, self._deadline = payload, deadline
             self._reply, self._reply_time = None, None
+            if self._idle_window_wait_seconds > 0:
+                # Wake an already authenticated, waiting local /window reader.
+                # This does not change the original deadline or payload.
+                self._lock.notify_all()
             try:
                 while not self._closed and self._reply is None:
                     remaining = deadline - time.monotonic()
@@ -419,3 +427,5 @@ class HTTPDecisionBridge:
                 self._pending = None
                 self._reply = None
                 self._reply_time = None
+                if self._closed and self._idle_window_wait_seconds > 0:
+                    self._lock.notify_all()

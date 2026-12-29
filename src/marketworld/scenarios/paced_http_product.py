@@ -382,6 +382,20 @@ class ProductPacedSessionBridge(AcceleratedHTTPBridge):
                 ):
                     raise HTTPException(401, "entrant credential required")
                 with self._lock:
+                    # Trusted-local only: an authenticated idle read may
+                    # wait for the original publication notification instead
+                    # of waking both processes every 25 ms. Condition.wait
+                    # releases the lock, and the bound cannot be extended by
+                    # spurious wakeups. Do not wait on a stale/expired or
+                    # already accepted pending decision, or before readiness.
+                    wait = self._idle_window_wait_seconds
+                    if wait > 0 and self._ready and not self._closed and self._pending is None and self._completed_rounds is None:
+                        until = time.monotonic() + min(wait, 0.25)
+                        while not self._closed and self._ready and self._pending is None and self._completed_rounds is None:
+                            remaining = until - time.monotonic()
+                            if remaining <= 0:
+                                break
+                            self._lock.wait(remaining)
                     if self._closed:
                         raise HTTPException(410, "decision transport closed")
                     if self._completed_rounds is not None:
