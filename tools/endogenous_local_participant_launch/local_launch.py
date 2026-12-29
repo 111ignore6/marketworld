@@ -27,6 +27,7 @@ from urllib.parse import urlsplit
 LABELS = ("HOLD", "A", "B", "RANDOM")
 PROFILE = "endogenous-public-value-v1"
 LOCAL_PROFILE = "endogenous-local-participant-v1"
+LOCAL_FORMAL_GROUP_POLICY_SHA256 = "d6621fa5ae3275bafd8a5cba1c7899e451c90c8f8151e13a0f96ca9e8bb50ad3"
 DESIGN_VERSION = "marketworld-endogenous-local-public-block-design-v1"
 APPROVAL_VERSION = "marketworld-endogenous-local-block-freeze-approval-v1"
 BLOCK_VERSION = "marketworld-endogenous-local-frozen-block-v1"
@@ -255,7 +256,8 @@ def diagnostic_design_bytes(**kwargs:Any)->bytes:
     """New explicit technical design; no derivation/key and no original re-activation."""
     names={"source_commit","source_tree","profile_policy_sha256","launcher_sha256","participant_client_sha256",
            "sdk_sha256","base_sdk_sha256","verifier_sha256","selector_verifier_sha256","bootstrap_sha256"}
-    require(set(kwargs)==names,"diagnostic design exact source identity fields")
+    require(set(kwargs) in (names,names|{"local_operational_policy_sha256"}),
+            "diagnostic design exact source identity fields")
     raw=canonical({"version":DIAGNOSTIC_DESIGN_VERSION,**kwargs,
         "protected_helper_sha256":PROTECTED_HELPER_SHA,"lifecycle_helper_sha256":LIFECYCLE_HELPER_SHA,
         "template_sha256":TEMPLATE_SHA,"script_sha256":TEMPLATE_SCRIPT_SHA,
@@ -299,7 +301,7 @@ def _validate_original_files(files:dict[str,bytes])->None:
 def design_bytes(*, source_commit: str, source_tree: str, profile_policy_sha256: str,
                  launcher_sha256: str, participant_client_sha256: str, sdk_sha256: str,
                  base_sdk_sha256: str, verifier_sha256: str, selector_verifier_sha256: str, bootstrap_sha256: str,
-                 policies: list[dict[str, str]]) -> bytes:
+                 policies: list[dict[str, str]], local_operational_policy_sha256: str|None=None) -> bytes:
     raw = canonical({
         "version":DESIGN_VERSION,"source_commit":source_commit,"source_tree":source_tree,
         "profile_policy_sha256":profile_policy_sha256,
@@ -309,6 +311,8 @@ def design_bytes(*, source_commit: str, source_tree: str, profile_policy_sha256:
         "protected_helper_sha256":PROTECTED_HELPER_SHA,"lifecycle_helper_sha256":LIFECYCLE_HELPER_SHA,
         "template_sha256":TEMPLATE_SHA,"script_sha256":TEMPLATE_SCRIPT_SHA,
         "policies":policies,"rules":rules(),
+        **({"local_operational_policy_sha256":local_operational_policy_sha256}
+           if local_operational_policy_sha256 is not None else {}),
     })
     validate_design(raw, sha(raw))
     return raw
@@ -322,6 +326,10 @@ def validate_design(raw: bytes, digest: str) -> dict[str, Any]:
             "protected_helper_sha256","lifecycle_helper_sha256","template_sha256","script_sha256",
             "bootstrap_sha256","policies","rules"}
     diagnostic=d.get("version")==DIAGNOSTIC_DESIGN_VERSION
+    if "local_operational_policy_sha256" in d:
+        require(d["local_operational_policy_sha256"]==LOCAL_FORMAL_GROUP_POLICY_SHA256,
+                "unsupported exact local operational policy")
+        fields.add("local_operational_policy_sha256")
     require(set(d)==(fields|{"known_material","original"} if diagnostic else fields)
             and d["version"] in (DESIGN_VERSION,DIAGNOSTIC_DESIGN_VERSION)
             and d["rules"]==(diagnostic_rules() if diagnostic else rules())
@@ -438,6 +446,21 @@ def _freeze_material(design_raw:bytes,design_sha:str,d:dict[str,Any],owner:dict[
     return material,key,key_commitment
 
 
+def _local_operational_identity(d:dict[str,Any],local_core:bytes,local_admission:bytes)->dict[str,str]:
+    """Bind only an explicit preseed policy; old absent-field contracts stay exact."""
+    co,ad=parse(local_core),parse(local_admission)
+    if "local_operational_policy_sha256" not in d:
+        require("local_operational_policy" not in co and "local_operational_policy_sha256" not in ad,
+                "uncommitted local operational policy")
+        return {}
+    wanted=d["local_operational_policy_sha256"]
+    require(wanted==LOCAL_FORMAL_GROUP_POLICY_SHA256
+            and "local_operational_policy" in co and sha(canonical(co["local_operational_policy"]))==wanted
+            and ad.get("local_operational_policy_sha256")==wanted,
+            "actual frozen local operational policy differs")
+    return {"local_operational_policy_sha256":wanted}
+
+
 def freeze(a: argparse.Namespace) -> None:
     native();hosted_once()
     from marketworld.scenarios.bound_policy_core import (PolicyPlanCore,build_private_core_bytes,fixed_world_config,
@@ -507,7 +530,9 @@ def freeze(a: argparse.Namespace) -> None:
         expected_admission_commitment=sha(base_admission),expected_risk_execution_sha256=risk)
     lc,la=derive_endogenous_local_records(base_contract_bytes=base_core,base_contract_sha256=sha(base_core),
         base_admission_bytes=base_admission,base_admission_sha256=sha(base_admission),
-        base_transport_bytes=transport,base_transport_sha256=sha(transport))
+        base_transport_bytes=transport,base_transport_sha256=sha(transport),
+        **({"formal_group_traders":128} if "local_operational_policy_sha256" in d else {}))
+    operational=_local_operational_identity(d,lc,la)
     prepare_endogenous_local_admission(base,FrozenEndogenousLocalAdmission(lc,sha(lc),la,sha(la)))
     files={"private-core.json":core_raw,"stimulus.json":stimulus,"fee-manifest.json":manifest,
            "fee-edition.json":edition,"transport-identity.json":transport,"public-contract-core.json":base_core,
@@ -525,7 +550,8 @@ def freeze(a: argparse.Namespace) -> None:
         "manifest_sha256":sha(manifest),"edition_sha256":sha(edition),"transport_commitment":sha(transport),
         "base_public_contract_core_sha256":sha(base_core),"base_admission_commitment":sha(base_admission),
         "public_contract_core_sha256":sha(lc),"admission_commitment":sha(la),"risk_execution_sha256":risk,
-        "sdk_sha256":d["sdk_sha256"],"base_sdk_sha256":d["base_sdk_sha256"],"verifier_sha256":d["verifier_sha256"]}
+        "sdk_sha256":d["sdk_sha256"],"base_sdk_sha256":d["base_sdk_sha256"],"verifier_sha256":d["verifier_sha256"],
+        **operational}
     root=a.bundle/"frozen-local";root.mkdir()
     for name,raw in files.items():write(root/name,raw)
     record(root/"design.json",d);record(root/"freeze-approval.json",owner)
@@ -624,6 +650,7 @@ def _load_block(a: argparse.Namespace):
     slot=block["slots"][labels.index(a.entrant)]
     pre_path=root/f"precommit-{a.entrant}.json";pre=read(pre_path,slot["precommit_sha256"])
     h=block["common_file_sha256"]
+    operational=_local_operational_identity(d,files["local-public-contract-core.json"],files["local-admission-envelope.json"])
     want={"version":PRECOMMIT_VERSION,"source_artifacts":asdict(expected),
         "core_sha256":h["private-core.json"],"source_lock_sha256":h["source-lock.json"],
         "stimulus_sha256":h["stimulus.json"],"manifest_sha256":h["fee-manifest.json"],
@@ -631,7 +658,8 @@ def _load_block(a: argparse.Namespace):
         "base_public_contract_core_sha256":h["public-contract-core.json"],"base_admission_commitment":h["admission-envelope.json"],
         "public_contract_core_sha256":h["local-public-contract-core.json"],"admission_commitment":h["local-admission-envelope.json"],
         "risk_execution_sha256":block["risk_execution_sha256"],"sdk_sha256":d["sdk_sha256"],
-        "base_sdk_sha256":d["base_sdk_sha256"],"policy_sha256":slot["policy_sha256"],"verifier_sha256":d["verifier_sha256"]}
+        "base_sdk_sha256":d["base_sdk_sha256"],"policy_sha256":slot["policy_sha256"],"verifier_sha256":d["verifier_sha256"],
+        **operational}
     require(pre==want and {k:slot[k] for k in ("label","policy_commit","policy_sha256")}==d["policies"][labels.index(a.entrant)],
             "per-session exact frozen precommit differs")
     return block,d,owner,pre,pre_path,files,expected,artifacts
@@ -862,6 +890,11 @@ def verify_safe_result(raw:bytes,pre:dict[str,Any],pre_sha:str,iv:dict[str,Any],
         "actual_financial_outcomes","actual_execution_category","actual_execution_summary","client_exit_code",
         "host_exit_code","full_hour_completed","ranking_eligible","score_eligible","scope",
     }
+    if "local_operational_policy_sha256" in pre:
+        fields|={"local_operational_policy_sha256","actual_history_group_traders","actual_formal_group_traders"}
+        require(pre["local_operational_policy_sha256"]==result.get("local_operational_policy_sha256")==LOCAL_FORMAL_GROUP_POLICY_SHA256
+                and result.get("actual_history_group_traders")==16 and result.get("actual_formal_group_traders")==128,
+                "independent actual local operational grouping differs")
     require(set(result)==fields and result["version"]=="marketworld-endogenous-local-independent-external-v1"
             and result["status"]=="independent-actual-endogenous-local-participant-verified-unranked"
             and result["participant_profile"]==LOCAL_PROFILE

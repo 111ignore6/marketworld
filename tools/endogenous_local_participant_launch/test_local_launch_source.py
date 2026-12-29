@@ -14,6 +14,23 @@ def design():
         selector_verifier_sha256=h("selector verifier"),bootstrap_sha256=h("bootstrap"),
         policies=[{"label":x,"policy_commit":"3"*40,"policy_sha256":h(x)} for x in l.LABELS])
 class Tests(unittest.TestCase):
+    def test_group128_explicit_preseed_identity_old_absence_unchanged(self):
+        d=l.parse(design())
+        self.assertNotIn("local_operational_policy_sha256",d)
+        self.assertEqual(l._local_operational_identity(d,b"{}",b"{}"),{})
+        policy={"version":"marketworld-local-formal-durable-group-v1","history_group_traders":16,
+                "formal_group_traders":128,"scope":"local-formal-durable-transaction-grouping-only"}
+        sha=l.sha(l.canonical(policy))
+        self.assertEqual(sha,l.LOCAL_FORMAL_GROUP_POLICY_SHA256)
+        d["local_operational_policy_sha256"]=sha
+        raw=l.canonical(d);self.assertEqual(l.validate_design(raw,l.sha(raw)),d)
+        core=l.canonical({"local_operational_policy":policy})
+        ad=l.canonical({"local_operational_policy_sha256":sha})
+        self.assertEqual(l._local_operational_identity(d,core,ad),{"local_operational_policy_sha256":sha})
+        with self.assertRaises(ValueError):l._local_operational_identity(l.parse(design()),core,ad)
+        with self.assertRaises(ValueError):l._local_operational_identity(d,core,b"{}")
+        d["local_operational_policy_sha256"]="0"*64;raw=l.canonical(d)
+        with self.assertRaises(ValueError):l.validate_design(raw,l.sha(raw))
     def test_design_fixed_rules(self):
         raw=design();d=l.validate_design(raw,l.sha(raw))
         self.assertEqual(d["rules"]["fixed_native_waves"],[["HOLD","A"],["B","RANDOM"]])
