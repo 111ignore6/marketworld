@@ -2,7 +2,9 @@
 from types import SimpleNamespace
 from copy import deepcopy
 import unittest
-from verify_endogenous_local_external_v1 import IndependentOwnArithmetic,verify_exact_orders,digest
+from verify_endogenous_local_external_v1 import (IndependentOwnArithmetic,verify_exact_orders,digest,
+    verify_local_operational_group,verify_reported_operational_group,LOCAL_FORMAL_GROUP_POLICY,
+    LOCAL_FORMAL_GROUP_POLICY_SHA256)
 from endogenous_participant_actor_replay_v1 import exact_entrant_action,ParticipantPaidCoverage
 
 def cut(seq,tick,cash,carry,paid,turnover,positions,reserved_cash=0,reserved_positions=()):
@@ -16,6 +18,21 @@ def receipt(seq,side,price,qty,tick,carry,passive=False):
         "notional_minor":n,"paid_fee_minor":paid,"remainder_before":carry,"remainder_after":rem}
 
 class Tests(unittest.TestCase):
+    def test_independent_optional_group_identity_and_actual_report(self):
+        sha=LOCAL_FORMAL_GROUP_POLICY_SHA256
+        self.assertEqual(sha,digest(LOCAL_FORMAL_GROUP_POLICY))
+        self.assertEqual(verify_local_operational_group({}, {}, {}), {})
+        p={"local_operational_policy_sha256":sha}
+        c={"local_operational_policy":deepcopy(LOCAL_FORMAL_GROUP_POLICY)}
+        a={"local_operational_policy_sha256":sha}
+        wanted=verify_local_operational_group(p,c,a)
+        self.assertEqual(wanted,{"local_operational_policy_sha256":sha,
+                                "actual_history_group_traders":16,"actual_formal_group_traders":128})
+        verify_reported_operational_group(wanted,wanted)
+        for pc,cc,ac in (({},c,a),(p,c,{}),(p,{"local_operational_policy":dict(LOCAL_FORMAL_GROUP_POLICY,history_group_traders=128)},a)):
+            with self.assertRaises(ValueError):verify_local_operational_group(pc,cc,ac)
+        with self.assertRaises(ValueError):verify_reported_operational_group(dict(wanted,actual_formal_group_traders=16),wanted)
+        with self.assertRaises(ValueError):verify_reported_operational_group(wanted,{})
     def test_receipts_actual_cash_positions_each_cut(self):
         a=IndependentOwnArithmetic(100000000)
         a.apply([],cut(100,121,100000000,0,0,0,()),"entrant")

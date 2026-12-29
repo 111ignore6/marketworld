@@ -28,6 +28,11 @@ BASE_CORE="marketworld-bound-admission-public-contract-core-v1"
 BASE_ADMISSION="marketworld-bound-admission-envelope-v1"
 LOCAL_CORE="marketworld-endogenous-local-participant-public-contract-core-v1"
 LOCAL_ADMISSION="marketworld-endogenous-local-participant-admission-envelope-v1"
+LOCAL_FORMAL_GROUP_POLICY={
+    "version":"marketworld-local-formal-durable-group-v1",
+    "history_group_traders":16,"formal_group_traders":128,
+    "scope":"local-formal-durable-transaction-grouping-only"}
+LOCAL_FORMAL_GROUP_POLICY_SHA256="d6621fa5ae3275bafd8a5cba1c7899e451c90c8f8151e13a0f96ca9e8bb50ad3"
 LOCAL_HOST_RESULT="marketworld-endogenous-local-participant-result-v1"
 LOCAL_HOST_STATUS="completed-endogenous-local-participant-unranked"
 BUNDLE=("verify_endogenous_local_external_v1.py","endogenous_participant_actor_replay_v1.py",
@@ -131,7 +136,9 @@ def bundle_sha():
 
 def precommit(args):
     _,p=raw_canonical(args.precommit,args.precommit_sha256)
-    fieldset(p,COMMIT_KEYS|{"version","source_artifacts"},"external-local-precommit-fields")
+    operational={"local_operational_policy_sha256"} if "local_operational_policy_sha256" in p else set()
+    fieldset(p,COMMIT_KEYS|{"version","source_artifacts"}|operational,"external-local-precommit-fields")
+    if operational:check(p["local_operational_policy_sha256"]==LOCAL_FORMAL_GROUP_POLICY_SHA256,"external-local-operational-policy")
     check(p["version"]==INPUT_VERSION and all(hexhash(p[k]) for k in COMMIT_KEYS),"external-local-input-identity")
     fieldset(p["source_artifacts"],ARTIFACT_KEYS,"source-artifact-fields")
     check(all(hexhash(v,40 if k in ("source_commit","source_tree") else 64) for k,v in p["source_artifacts"].items()),
@@ -147,6 +154,29 @@ def precommit(args):
         raw,_=raw_canonical(args.operator_root/path,p[key],lf=key=="stimulus_sha256")
         frozen[key]=raw
     return p,frozen
+
+def verify_local_operational_group(p,co,a):
+    """Independently bind optional durable grouping to exact precommit and wire records."""
+    if "local_operational_policy_sha256" not in p:
+        check("local_operational_policy" not in co and "local_operational_policy_sha256" not in a,
+              "uncommitted-local-operational-policy")
+        return {}
+    fieldset(co["local_operational_policy"],set(LOCAL_FORMAL_GROUP_POLICY),"local-operational-policy-fields")
+    equal(co["local_operational_policy"],LOCAL_FORMAL_GROUP_POLICY,"local-operational-policy-content")
+    wanted=LOCAL_FORMAL_GROUP_POLICY_SHA256
+    check(digest(co["local_operational_policy"])==wanted==p["local_operational_policy_sha256"]
+          and a.get("local_operational_policy_sha256")==wanted,"local-operational-policy-digest")
+    return {"local_operational_policy_sha256":wanted,"actual_history_group_traders":16,
+            "actual_formal_group_traders":128}
+
+
+def verify_reported_operational_group(record,expected):
+    if expected:
+        subset(record,expected,"actual-local-operational-group")
+    else:
+        check(not any(k in record for k in ("local_operational_policy_sha256","actual_history_group_traders",
+                                            "actual_formal_group_traders")),"unexpected-local-operational-group")
+
 
 def inventory(args,p):
     _,r=raw_canonical(args.inventory,args.inventory_sha256)
@@ -323,6 +353,8 @@ def actual_verify(args):
     subset(parse(frozen["admission_commitment"]),{"version":LOCAL_ADMISSION,"participant_profile":PROFILE,
        "qualification_only":False,"trusted_owner_local":True,"terminal_record_binding":"canonical-account-orders-fee-cut-v1","internal_base_admission_commitment":p["base_admission_commitment"],
        "public_contract_core_sha256":p["public_contract_core_sha256"]},"exact-local-admission-link")
+    operational=verify_local_operational_group(p,parse(frozen["public_contract_core_sha256"]),
+                                               parse(frozen["admission_commitment"]))
     entrant="entrant"; run_id=fee.config.run_id
     ctx={"run_id":run_id,"entrant":entrant,"binding":fee.config.fee_execution_binding.record()}
     initial=next(x.cash_minor for x in fee.genesis().participants if x.participant_id==entrant)
@@ -340,6 +372,7 @@ def actual_verify(args):
         "source_lock_sha256":p["source_lock_sha256"],"actual_verified_runtime":asdict(runtime),
         "risk_execution_sha256":p["risk_execution_sha256"],"full_logical_session_completed":True,
         "full_hour_completed":False,"ranking_eligible":False,"score_eligible":False},"operator-result-identity")
+    verify_reported_operational_group(evidence,operational)
     head=evidence["actual_final_head"]
     check(head["logical_tick"]==841,"terminal-db-tick")
     trace_raw=rows(args.client_trace, N*65+25,operator=False)
@@ -520,6 +553,7 @@ def actual_verify(args):
         independently={k:getattr(branch,k) for k in ("core_sha256","command_sha256","baseline_ledger_sha256","candidate_ledger_sha256","prefix_truth_sha256","prefix_public_sha256","pre_effective_truth_sha256","pre_effective_public_sha256")}|{"boundary":asdict(branch.boundary)}
         equal(independently,branch_record,"actual-independent-nominal-branch")
         history_report=record(root/"private-bound-history-report.json")
+        if operational:equal(history_report["actor_history"]["group_traders"],16,"actual-independent-history-group16")
         actor_audit=record(root/"private-endogenous-actor-audit.json")
         industry={f.symbol:f.industry for f in world.firms};shares={f.symbol:f.shares for f in world.firms}
         history=verify_fee_bound_continuous_history(store,fee,entrant,world.history,prepared.roster,history_report,
@@ -659,6 +693,8 @@ def actual_verify(args):
                    "actual_final_tick":841,"recovery_verified":True,"terminal_ack":True,"terminal_receipt_sha256":td,
                    "verified_own_receipts":paid["verified_own_receipts"],"positive_paid_receipts":paid["positive_paid_receipts"],
                    "ranking_eligible":False,"score_eligible":False,"full_hour_completed":False},"operator-public-result")
+    verify_reported_operational_group(public,operational)
+    verify_reported_operational_group(previous,operational)
     check_local_inventory(root,retained,evidence,previous,public)
     expected_risk_policy=parse(frozen["public_contract_core_sha256"])["risk_policy_sha256"]
     check(expected_risk_policy==envelope["risk_policy_sha256"]==evidence["risk_policy_sha256"],
@@ -675,7 +711,7 @@ def actual_verify(args):
     return {"version":VERSION,"status":"independent-actual-endogenous-local-participant-verified-unranked",
             "participant_profile":PROFILE,"endogenous_actor_replay":actor_result,"external_endogenous_actor_intent_replay_verified":True,
             "independent_actual_projection_verified":True,
-            "risk_support_diagnostics":risk_diag,"market_wide_diagnostics":market_wide,**small_summary,
+            "risk_support_diagnostics":risk_diag,"market_wide_diagnostics":market_wide,**small_summary,**operational,
             "admission_commitment":p["admission_commitment"],"core_sha256":p["core_sha256"],
             "transport_commitment":p["transport_commitment"],"precommit_sha256":args.precommit_sha256,"inventory_sha256":args.inventory_sha256,
             "public_contract_core_sha256":p["public_contract_core_sha256"],"base_sdk_sha256":p["base_sdk_sha256"],"policy_sha256":p["policy_sha256"],
