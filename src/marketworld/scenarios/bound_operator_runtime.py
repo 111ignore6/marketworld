@@ -60,6 +60,7 @@ from marketworld.scenarios.endogenous_local_participant import (
 from marketworld.scenarios.endogenous_policy import EndogenousPolicy
 from marketworld.scenarios.fee_replay_context import replayed_fee_state_sha256
 from marketworld.scenarios.http_decider import HTTPTerminalAckTimeout
+from marketworld.scenarios.local_operator_diagnostics import LocalOperatorProgress
 from marketworld.scenarios.network_world import write_nominal_physical_ledger
 from marketworld.scenarios.nominal_physical_adapter import NominalPhysicalBranchV1
 from marketworld.scenarios.paced_http_full_runtime import finish_with_retention, retain_terminal_failure
@@ -505,6 +506,8 @@ def run_endogenous_local_participant(
     output: Path, inputs: FrozenOperatorInputs, *,
     local_inputs: FrozenEndogenousLocalAdmission,
     trusted_announce: Callable[[dict[str, Any]], None],
+    trusted_prepare_output: Callable[[Path], None] | None = None,
+    trusted_progress: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Actual trusted-local H participant workflow, opt-in and always unranked.
 
@@ -515,13 +518,16 @@ def run_endogenous_local_participant(
     if type(local_inputs) is not FrozenEndogenousLocalAdmission:
         raise ValueError("exact externally frozen local participant inputs required")
     return _run_bound_operator(output, inputs, trusted_announce=trusted_announce,
-                               local_inputs=local_inputs)
+                               local_inputs=local_inputs, trusted_prepare_output=trusted_prepare_output,
+                               trusted_progress=trusted_progress)
 
 
 def _run_bound_operator(
     output: Path, inputs: FrozenOperatorInputs, *,
     trusted_announce: Callable[[dict[str, Any]], None],
     local_inputs: FrozenEndogenousLocalAdmission | None,
+    trusted_prepare_output: Callable[[Path], None] | None = None,
+    trusted_progress: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     started = time.perf_counter()
     admission = _prepare(inputs)
@@ -544,7 +550,14 @@ def _run_bound_operator(
     # Windows mkdir mode is not an ACL-based malicious-process sandbox.
     # This known-engineering trusted host requires externally isolated operator
     # paths; competitive untrusted participant isolation is a separate gate.
-    root.mkdir(mode=0o700)
+    if trusted_prepare_output is not None:
+        _require(local is not None and not root.exists() and not root.is_symlink(),
+                 "trusted local preparation requires a fresh output path")
+        trusted_prepare_output(root)
+        _require(root.is_dir() and not root.is_symlink() and not any(root.iterdir()),
+                 "trusted local preparation must return an empty protected directory")
+    else:
+        root.mkdir(mode=0o700)
     db = root / "full.sqlite3"
     budget = TrialBudget(wall_seconds=HOST_WALL_BUDGET_SECONDS)
     phase = "verified-operator-input"
@@ -553,6 +566,17 @@ def _run_bound_operator(
     ack = False
     peak_rss_bytes = 0
     peak_workspace_bytes = 0
+    progress = (LocalOperatorProgress(started=started, admission=wire_admission, budget=budget,
+                                      notify=trusted_progress)
+                if local is not None and trusted_progress is not None else None)
+
+    def enter_phase(next_phase: str) -> None:
+        nonlocal phase
+        phase = next_phase
+        if progress is not None:
+            progress.recovered = recovered_ok
+            progress.ack = ack
+            progress.enter(next_phase)
 
     def check_budget() -> None:
         nonlocal peak_rss_bytes, peak_workspace_bytes
@@ -585,7 +609,7 @@ def _run_bound_operator(
             world, root / "private-nominal-baseline-ledger.jsonl",
         ) == prepared.economy.expected_baseline_ledger_sha256,
                  "actual nominal baseline ledger differs from committed private plan")
-        phase = "bound-genesis"
+        enter_phase("bound-genesis")
         init = initialize_fee_execution_v2(
             db, manifest_bytes=fee.manifest_bytes, edition_bytes=fee.edition_bytes,
             expected_edition_sha256=fee.expected_edition_sha256,
@@ -637,7 +661,7 @@ def _run_bound_operator(
                 # and no later unverified reconstitution of the live projector.
                 live_fee = BoundFeeLiveProjection(manager, fee, entrant)
                 sentiment = PublicSentiment(24)
-                phase = "actual-bound-history"
+                enter_phase("actual-bound-history")
                 bridge.set_operator_phase("history")
                 bars, history_report = execute_fee_bound_continuous_history(
                     manager, fee, ENTRANT, world.history, prepared.roster, actors,
@@ -657,11 +681,11 @@ def _run_bound_operator(
                     [{"day": p.day, "reference_ticks": p.reference_ticks, "index_levels": p.index_levels}
                      for p in world.history], bars,
                 )
-                phase = "actual-authenticated-readiness"
+                enter_phase("actual-authenticated-readiness")
                 bridge.set_operator_phase("waiting_ready")
                 bridge.wait_ready(180)
                 bridge.clock_anchor_ns = time.perf_counter_ns()
-                phase = "actual-formal-windows"
+                enter_phase("actual-formal-windows")
                 bridge.set_operator_phase("formal_windows")
                 with (
                     (root / "public-market-tape.jsonl").open("xb") as quote_file,
@@ -722,6 +746,8 @@ def _run_bound_operator(
                                 assert branch is not None
                                 _write_record(root / "private-nominal-physical-receipt.json",
                                               _private_branch_record(branch))
+                            if progress is not None:
+                                progress.completed_window(decision=False)
                             continue
                         pages = _pages(live_fee, entrant, frame.cut, fee_cursor)
                         pending = bridge.freeze_bound_fee_pages(n, pages)
@@ -792,9 +818,11 @@ def _run_bound_operator(
                             "receipts": [asdict(rr) for rr in actual.receipts], "proof": proof,
                         }) + b"\n")
                         decision_file.flush()
+                        if progress is not None:
+                            progress.completed_window(decision=True)
                     _require(fact_sha is not None and len(applications) == DECISIONS,
                              "actual complete decision/fact coverage differs")
-                    phase = "actual-terminal-cut"
+                    enter_phase("actual-terminal-cut")
                     final = engine.finalize_exchange()
                     if local_bg is not None:
                         _require(local_background_count == WINDOWS,
@@ -824,7 +852,7 @@ def _run_bound_operator(
                 _require(final_obs["current_tick"] == final.cut.logical_tick
                          and final_obs["market_revision"] == final.cut.revision,
                          "actual final observation differs")
-            phase = "seal-actual-bound-database"
+            enter_phase("seal-actual-bound-database")
             bridge.set_operator_phase("sealing")
             _write_record(root / "private-actual-readiness-evidence.json", bridge.actual_ready_evidence())
             check_budget()
@@ -832,7 +860,7 @@ def _run_bound_operator(
             raw_db_bytes = db.stat().st_size
             compact_completed_hybrid(db, run_id, expected_head=final.cut.head_sequence, check_budget=check_budget)
             db_sha = hashlib.sha256(db.read_bytes()).hexdigest()
-            phase = "independent-engine-public-projection-replay"
+            enter_phase("independent-engine-public-projection-replay")
             bridge.set_operator_phase("independent_engine_replay")
             with closing(_HybridReadStore(db)) as store:
                 _require(store.verify_hash_chain(run_id), "actual sealed bound chain invalid")
@@ -871,7 +899,7 @@ def _run_bound_operator(
                 )
                 _require(engine_fee_sha == projection.quote_tape.terminal_replayed_fee_state_sha256,
                          "actual engine and public tape fee-state differ")
-            phase = "independent-live-paid-and-quote-risk-replay"
+            enter_phase("independent-live-paid-and-quote-risk-replay")
             bridge.set_operator_phase("independent_paid_risk_replay")
             check_budget()
             paid = _verify_live_fee_pages(
@@ -903,7 +931,7 @@ def _run_bound_operator(
             _write_record(root / "private-actual-fill-coverage-evidence.json", bridge.fill_coverage_trace)
             _write_record(root / "private-bound-projection-audit.json", asdict(projection))
             _write_record(root / "private-actual-live-paid-audit.json", paid)
-            phase = "terminal-receipt"
+            enter_phase("terminal-receipt")
             settlement, valuation = _actual_terminal_financials(
                 prepared, final_obs["account"], final_orders, asdict(final_mark), risk, final,
             )
@@ -1037,7 +1065,7 @@ def _run_bound_operator(
                 evidence["status"] = LOCAL_COMPLETED
                 _write_record(root / "private-terminal-receipt-evidence.json", evidence)
             bridge.set_operator_phase("completed")
-        phase = "complete-unranked-evidence"
+        enter_phase("complete-unranked-evidence")
         _write_record(root / ("private-full-local-participant-evidence.json" if local is not None
                               else "private-full-qualified-research-evidence.json"), evidence)
         if local is not None:
@@ -1065,8 +1093,12 @@ def _run_bound_operator(
             "ranking_eligible": False, "score_eligible": False,
             "full_hour_completed": False,
         })
+        if progress is not None:
+            progress.report(complete=True, recovered=recovered_ok, ack=ack)
         return evidence
     except BaseException as exc:
+        if progress is not None:
+            progress.report(exc=exc, recovered=recovered_ok, ack=ack)
         # Never turn a partial/failed run into success. Keep all actual
         # artifacts. Error class and phase only: no token/private data from
         # arbitrary exception messages in a diagnostic record.
