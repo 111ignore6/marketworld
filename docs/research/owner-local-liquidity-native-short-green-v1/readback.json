@@ -1,0 +1,21 @@
+{
+  "status": "verified-native-short-owner-liquidity-addon-not-full",
+  "run_id": 52561710967,
+  "job_id": 162630364012,
+  "artifact_id": 18161806437,
+  "activation_commit": "3803acdf318b9d39d37f94f54535067bf91fd28a",
+  "activation_tree": "7d9133b27091dce4d2b31532b5156a49001bbcc5",
+  "driver_commit": "86a03fe1b963170af9eed3065dd27fec9d758458",
+  "driver_tree": "069da8e08c823caafcc40f716c414fffefc20f75",
+  "addon_commit": "97de326a39d92cbeee36195c9db4f8daeb335b50",
+  "addon_tree": "c095ee47ec0e758ce22bf8d26f5c2b787f537c4e",
+  "original_red_readback_commit": "795b3f4e57c7ef26c549cbc22830618bfda143d3",
+  "artifact_bytes": 2794,
+  "artifact_sha256": "7254b6c95b2939578602e723de331917f590cae7e0766f62784ab769060b42d1",
+  "member_sha256": {
+    "native-liquidity-smoke.json": "9e59162d63d6f93ca672bd48fa4a049e11fbbc23a07fe069442272246d7a2c89",
+    "safe-native-static-liquidity-aggregate.json": "067b3846dbd5013fc66587d13166b328904cd22bdd13756c4c846dca1b5447af"
+  },
+  "scope": "actual short native Windows fixture and original owner prospective sibling freeze/ACL; completed-session bridge not exercised end-to-end, no full primary market or prior protected source run accessed",
+  "ranking_eligible": false
+}
