@@ -520,6 +520,9 @@ def _run_bound_operator(
     admission = _prepare(inputs)
     local = (prepare_endogenous_local_admission(admission, local_inputs)
              if local_inputs is not None else None)
+    # Local-only faster, lossless V14 encoding. Storage bytes and file SHA
+    # may change; the chain, decoded rows, fees and economic contract do not.
+    storage_codec = "zstd-9" if local is not None else "zstd-19"
     wire_admission = (local.frozen.admission_commitment
                       if local is not None else admission.admission_commitment)
     wire_core = (local.frozen.public_contract_core_sha256
@@ -583,7 +586,7 @@ def _run_bound_operator(
             db, manifest_bytes=fee.manifest_bytes, edition_bytes=fee.edition_bytes,
             expected_edition_sha256=fee.expected_edition_sha256,
             expected_economic_plan_sha256=fee.expected_economic_plan_sha256,
-            expected_actual_source_sha256=fee.expected_actual_source_sha256, codec="zstd-19",
+            expected_actual_source_sha256=fee.expected_actual_source_sha256, codec=storage_codec,
         )
         tokens = cast(dict[str, str], init["participant_tokens"])
         bridge = (EndogenousLocalParticipantBridge(root, local) if local is not None
@@ -821,7 +824,7 @@ def _run_bound_operator(
             bridge.set_operator_phase("sealing")
             _write_record(root / "private-actual-readiness-evidence.json", bridge.actual_ready_evidence())
             check_budget()
-            seal_hybrid_hot(db, run_id, through_sequence=final.cut.head_sequence, codec="zstd-19")
+            seal_hybrid_hot(db, run_id, through_sequence=final.cut.head_sequence, codec=storage_codec)
             raw_db_bytes = db.stat().st_size
             compact_completed_hybrid(db, run_id, expected_head=final.cut.head_sequence, check_budget=check_budget)
             db_sha = hashlib.sha256(db.read_bytes()).hexdigest()
