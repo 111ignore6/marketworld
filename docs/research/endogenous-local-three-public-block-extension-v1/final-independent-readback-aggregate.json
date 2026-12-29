@@ -1,0 +1,798 @@
+{
+  "version": "marketworld-endogenous-three-public-block-extension-final-independent-readback-v1",
+  "master_design_commit": "f3ddae874b4ea06559540643050c492f09c7e2c2",
+  "master_design_sha256": "6fe281577eb91d2fa08f0fdcef090394f80640d4c5bf87eccbab410341479925",
+  "sole_draw_commit": "8d5acd1802171a732187afb29a9845ae514c52a6",
+  "sole_draw_sha256": "d5778359ab91e9f80c761caa40777080ce6f0ba3427d989863f17b73982152d1",
+  "stage_a_run": 52567641865,
+  "stage_a_green": 3,
+  "activation_commit": "b107092fe8bf7a85631183d2e4f63fe46bc0e699",
+  "actual_run": 52568157563,
+  "actual_run_head": "438b3e4936c6f22d1cb603449d944b5c555af5bc",
+  "actual_workflow_conclusion": "failure",
+  "actual_wall_seconds": 2253,
+  "planned_slots": 12,
+  "independent_technical_green": 9,
+  "attempted_failed": 1,
+  "blocked": 2,
+  "complete_matched_blocks": 2,
+  "planned_matched_blocks": 3,
+  "no_redraw_no_replacement": true,
+  "ranking_eligible": false,
+  "score_eligible": false,
+  "blind_holdout": false,
+  "real_hour": false,
+  "previous_seed_separate_exploratory": {
+    "seed": 553928196,
+    "archive_commit": "aa79db4dea938afcca300801256ad74f3928f3d6",
+    "not_pooled": true
+  },
+  "blocks": [
+    {
+      "index": 1,
+      "seed": 956294129,
+      "archive_commit": "ca1b8696b358c18fc19f5d5d0a2d46cc8715d380",
+      "archive_tree": "9610cd6446eb4779ced76d0ce7a37e8353696d99",
+      "archive_path": "docs/research/endogenous-local-prospective-block1-native-readback-v1/independent-safe-readback-aggregate.json",
+      "first_wave": "success",
+      "second_wave": "success",
+      "wave_zip_sha256": "2f10ec786e5b8e02af6523a8b880015467f41be09f5e7a555fc7a3c16b5fa562",
+      "wave_status_sha256": "443e2b8d71658366a84a34e4321f34421b5176a6a8ab57c481da4c2e68671392",
+      "slots": [
+        {
+          "label": "HOLD",
+          "technical_status": "independently-replayed-local-participant-unranked",
+          "technical_green": true,
+          "actual_cash_only_return_percent": 0,
+          "actual_720_180_181_721_ACK": [
+            720,
+            180,
+            181,
+            721,
+            true
+          ],
+          "actual_cash_minor": 100000000,
+          "flat": true,
+          "actual_paid_fee_minor": 0,
+          "actual_turnover_minor": 0,
+          "actual_accepted_actions": 0,
+          "actual_positive_paid_receipts": 0,
+          "explicit_holds": 180,
+          "actual_all_market_trades": 31965,
+          "actual_all_market_shares": 1440522,
+          "actual_paid_symbol_window_cells": 14268,
+          "actual_two_sided_symbol_window_points": 14390,
+          "public_symbol_window_points": 14400,
+          "held_market_points": 0,
+          "held_quote_supported_market_points": 0,
+          "held_full_exit_market_points": 0,
+          "complete_grid_quote_mark_mdd": {
+            "decision": 0,
+            "market": 0
+          },
+          "complete_grid_hypothetical_full_exit_mdd": {
+            "decision": 0,
+            "market": 0
+          },
+          "target_actual_paid_vwap_bp": 484.0608173753528,
+          "target_ref_change_bp": 48.88635125062438,
+          "host_wall_s": 847.7428061,
+          "primary_wall_s": 236.37124400000005,
+          "selector_wall_s": 0.5073081000000457,
+          "sealed_db_bytes": 17686528,
+          "host_peak_tree_rss_bytes": 301375488,
+          "primary_peak_tree_rss_bytes": 360706048,
+          "host_peak_workspace_bytes": 153077257,
+          "artifact_id": 18165683889,
+          "zip_sha256": "4134a5579735bc6e977f259234588f5e130d5c079ff037dff53df4dc2a30d1a9"
+        },
+        {
+          "label": "A",
+          "technical_status": "independently-replayed-local-participant-unranked",
+          "technical_green": true,
+          "actual_cash_only_return_percent": 16.548955,
+          "actual_720_180_181_721_ACK": [
+            720,
+            180,
+            181,
+            721,
+            true
+          ],
+          "actual_cash_minor": 116548955,
+          "flat": true,
+          "actual_paid_fee_minor": 202927,
+          "actual_turnover_minor": 405854114,
+          "actual_accepted_actions": 173,
+          "actual_positive_paid_receipts": 173,
+          "explicit_holds": 117,
+          "actual_all_market_trades": 32271,
+          "actual_all_market_shares": 1677777,
+          "actual_paid_symbol_window_cells": 14264,
+          "actual_two_sided_symbol_window_points": 14379,
+          "public_symbol_window_points": 14400,
+          "held_market_points": 592,
+          "held_quote_supported_market_points": 169,
+          "held_full_exit_market_points": 505,
+          "complete_grid_quote_mark_mdd": {
+            "decision": null,
+            "market": null
+          },
+          "complete_grid_hypothetical_full_exit_mdd": {
+            "decision": null,
+            "market": null
+          },
+          "target_actual_paid_vwap_bp": 558.2661185179292,
+          "target_ref_change_bp": 48.88635125062438,
+          "host_wall_s": 815.0352669,
+          "primary_wall_s": 201.49496749999992,
+          "selector_wall_s": 1.0106263999998646,
+          "sealed_db_bytes": 17862656,
+          "host_peak_tree_rss_bytes": 307232768,
+          "primary_peak_tree_rss_bytes": 369790976,
+          "host_peak_workspace_bytes": 154411908,
+          "artifact_id": 18164333627,
+          "zip_sha256": "50ada1c37c0c9ee82accc11d457f2ca42a6d92124e2bc4585ed8ef1a4b086162"
+        },
+        {
+          "label": "B",
+          "technical_status": "independently-replayed-local-participant-unranked",
+          "technical_green": true,
+          "actual_cash_only_return_percent": 8.022004,
+          "actual_720_180_181_721_ACK": [
+            720,
+            180,
+            181,
+            721,
+            true
+          ],
+          "actual_cash_minor": 108022004,
+          "flat": true,
+          "actual_paid_fee_minor": 89671,
+          "actual_turnover_minor": 179342745,
+          "actual_accepted_actions": 39,
+          "actual_positive_paid_receipts": 39,
+          "explicit_holds": 153,
+          "actual_all_market_trades": 32590,
+          "actual_all_market_shares": 1908317,
+          "actual_paid_symbol_window_cells": 14271,
+          "actual_two_sided_symbol_window_points": 14380,
+          "public_symbol_window_points": 14400,
+          "held_market_points": 496,
+          "held_quote_supported_market_points": 62,
+          "held_full_exit_market_points": 459,
+          "complete_grid_quote_mark_mdd": {
+            "decision": null,
+            "market": null
+          },
+          "complete_grid_hypothetical_full_exit_mdd": {
+            "decision": null,
+            "market": null
+          },
+          "target_actual_paid_vwap_bp": 524.6057416133795,
+          "target_ref_change_bp": 48.88635125062438,
+          "host_wall_s": 800.2387987,
+          "primary_wall_s": 281.4576611,
+          "selector_wall_s": 1.0119728999998188,
+          "sealed_db_bytes": 17780736,
+          "host_peak_tree_rss_bytes": 304185344,
+          "primary_peak_tree_rss_bytes": 359096320,
+          "host_peak_workspace_bytes": 153297118,
+          "artifact_id": 18168400205,
+          "zip_sha256": "adc5b11d8f96d2a02b2c157ba58c87ee6cb2287850f5f6ef2af7d369c0a2ad97"
+        },
+        {
+          "label": "RANDOM",
+          "technical_status": "independently-replayed-local-participant-unranked",
+          "technical_green": true,
+          "actual_cash_only_return_percent": 6.439965,
+          "actual_720_180_181_721_ACK": [
+            720,
+            180,
+            181,
+            721,
+            true
+          ],
+          "actual_cash_minor": 106439965,
+          "flat": true,
+          "actual_paid_fee_minor": 54242,
+          "actual_turnover_minor": 108485111,
+          "actual_accepted_actions": 50,
+          "actual_positive_paid_receipts": 50,
+          "explicit_holds": 155,
+          "actual_all_market_trades": 32000,
+          "actual_all_market_shares": 1471277,
+          "actual_paid_symbol_window_cells": 14269,
+          "actual_two_sided_symbol_window_points": 14390,
+          "public_symbol_window_points": 14400,
+          "held_market_points": 684,
+          "held_quote_supported_market_points": 21,
+          "held_full_exit_market_points": 678,
+          "complete_grid_quote_mark_mdd": {
+            "decision": null,
+            "market": null
+          },
+          "complete_grid_hypothetical_full_exit_mdd": {
+            "decision": null,
+            "market": null
+          },
+          "target_actual_paid_vwap_bp": 483.7808877417935,
+          "target_ref_change_bp": 48.88635125062438,
+          "host_wall_s": 574.6166807000001,
+          "primary_wall_s": 148.10938840000006,
+          "selector_wall_s": 0.5058054999999513,
+          "sealed_db_bytes": 17694720,
+          "host_peak_tree_rss_bytes": 309723136,
+          "primary_peak_tree_rss_bytes": 385544192,
+          "host_peak_workspace_bytes": 151346084,
+          "artifact_id": 18167511567,
+          "zip_sha256": "da452ae46f21a906d142612d8ccdc1f9a9f64a0dc9d1d5b5e217711ead074203"
+        }
+      ]
+    },
+    {
+      "index": 2,
+      "seed": 1374898279,
+      "archive_commit": "996270e156fee6470d10b0f67ed8a7692ca83116",
+      "archive_tree": "a661ee9f64354de6dd919114dab46795a280a8e0",
+      "archive_path": "docs/research/endogenous-local-three-public-block-extension-v1/block-2/stage-b-safe-readback",
+      "first_wave": "failure",
+      "second_wave": "skipped",
+      "wave_zip_sha256": "08d4c0fab8e6f7c796c147f59e518c24712ae723d86c26eeeecdf98b7993458c",
+      "wave_status_sha256": {
+        "endogenous-wave-status.json": "d8cb405a9194abbf8213582e5c2756129a874d4c57b292ebae8d013457f8372f"
+      },
+      "slots": [
+        {
+          "label": "HOLD",
+          "technical_status": "host-failed-retained-no-retry",
+          "technical_green": false,
+          "actual_cash_only_return_percent": null,
+          "attempted": true,
+          "artifact_id": 18165342740,
+          "zip_sha256": "062719d7225273f179a657244dd4c93131684de2cf8a38c48812b74874017b50",
+          "failure_diagnostics": {
+            "diagnostics_are_independent_market_verification": false,
+            "failure_boundary": "host-or-participant-process",
+            "launch_record_state": "validated-shape",
+            "launch_status_record": {
+              "callback_once": true,
+              "exception_category": "TrialBudgetExceeded",
+              "handoff_removed_after_listener": true,
+              "operator_completed": false,
+              "participant_exit_code": 1
+            },
+            "operator_failure_record": {
+              "exception_category": "TrialBudgetExceeded",
+              "record_version": "marketworld-local-operator-progress-v2",
+              "reported_budget_exceeded": {
+                "limit": 1200000,
+                "observed": 1208289,
+                "resource": "wall_ms"
+              },
+              "reported_budget_limits": {
+                "rss_bytes": 1073741824,
+                "wall_ms": 1200000,
+                "workspace_bytes": 1073741824
+              },
+              "reported_completed_decisions": 180,
+              "reported_completed_windows": 720,
+              "reported_elapsed_ms": 1208417,
+              "reported_formal_step_timings": {
+                "action_application": {
+                  "calls": 1440,
+                  "exclusive_ms": 8095
+                },
+                "audit_trace_io": {
+                  "calls": 1620,
+                  "exclusive_ms": 317
+                },
+                "background_market": {
+                  "calls": 720,
+                  "exclusive_ms": 732438
+                },
+                "budget_resource_sample": {
+                  "calls": 3060,
+                  "exclusive_ms": 1138
+                },
+                "fee_cuts": {
+                  "calls": 180,
+                  "exclusive_ms": 4572
+                },
+                "participant_wait": {
+                  "calls": 180,
+                  "exclusive_ms": 1440
+                },
+                "public_feed_observation": {
+                  "calls": 900,
+                  "exclusive_ms": 1140
+                }
+              },
+              "reported_formal_unclassified_ms": 97,
+              "reported_phase": "terminal-receipt",
+              "reported_phase_elapsed_ms": {
+                "actual-authenticated-readiness": 261,
+                "actual-bound-history": 169866,
+                "actual-formal-windows": 749237,
+                "actual-terminal-cut": 4458,
+                "bound-genesis": 4554,
+                "independent-engine-public-projection-replay": 73280,
+                "independent-live-paid-and-quote-risk-replay": 151492,
+                "seal-actual-bound-database": 51143,
+                "terminal-receipt": 160,
+                "verified-operator-input": 3961
+              },
+              "reported_recovery_verified": true,
+              "reported_status": "failed",
+              "reported_terminal_ack": false
+            },
+            "operator_record_state": "validated-shape",
+            "scope": "protected-operator-and-sdk-record-claims-only-not-independent-market-verification",
+            "sdk_record_state": "missing",
+            "sdk_status_record": null,
+            "supervisor_handoff_cleanup_confirmed": true,
+            "version": "marketworld-native-local-failure-diagnostics-v1"
+          },
+          "host": {
+            "actual_process_exit_code": 1,
+            "failure": null,
+            "label": "host",
+            "peak_db_bytes": 65728512,
+            "peak_sampled_tree_rss_bytes": 298250240,
+            "peak_workspace_bytes": 150989657,
+            "resource_samples": 2404,
+            "scope": "sampled trusted same-owner process tree; not hostile sandbox",
+            "wall_seconds": 1212.6964025999998
+          },
+          "scope": "actual failed slot safe record claims only; no independent primary or selector proof, PnL not reported"
+        },
+        {
+          "label": "A",
+          "technical_status": "independently-replayed-local-participant-unranked",
+          "technical_green": true,
+          "actual_cash_only_return_percent": 12.170067,
+          "actual_720_180_181_721_ACK": [
+            720,
+            180,
+            181,
+            721,
+            true
+          ],
+          "actual_cash_minor": 112170067,
+          "flat": true,
+          "actual_paid_fee_minor": 233205,
+          "actual_turnover_minor": 466410744,
+          "actual_accepted_actions": 187,
+          "actual_positive_paid_receipts": 187,
+          "explicit_holds": 107,
+          "actual_all_market_trades": 32447,
+          "actual_all_market_shares": 2229817,
+          "actual_paid_symbol_window_cells": 14327,
+          "actual_two_sided_symbol_window_points": 14377,
+          "public_symbol_window_points": 14400,
+          "held_market_points": 588,
+          "held_quote_supported_market_points": 111,
+          "held_full_exit_market_points": 503,
+          "complete_grid_quote_mark_mdd": {
+            "decision": null,
+            "market": null
+          },
+          "complete_grid_hypothetical_full_exit_mdd": {
+            "decision": null,
+            "market": null
+          },
+          "target_actual_paid_vwap_bp": 674.7847375246367,
+          "target_ref_change_bp": 56.59735436228594,
+          "host_wall_s": 796.5131682,
+          "primary_wall_s": 281.42478430000006,
+          "selector_wall_s": 1.0121625999997832,
+          "sealed_db_bytes": 17674240,
+          "host_peak_tree_rss_bytes": 300097536,
+          "primary_peak_tree_rss_bytes": 362856448,
+          "host_peak_workspace_bytes": 151296484,
+          "artifact_id": 18166541825,
+          "zip_sha256": "8427c1493b90ef5bb530a8c8cb856194e6a6303d216cfbebb0e566d56550565c"
+        },
+        {
+          "label": "B",
+          "technical_status": "blocked_by_predeclared_first_wave_technical_gate",
+          "technical_green": false,
+          "actual_cash_only_return_percent": null,
+          "attempted": false
+        },
+        {
+          "label": "RANDOM",
+          "technical_status": "blocked_by_predeclared_first_wave_technical_gate",
+          "technical_green": false,
+          "actual_cash_only_return_percent": null,
+          "attempted": false
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "seed": 169673649,
+      "archive_commit": "a0483e945a03e7af51d7dc31b0235d56778c02f0",
+      "archive_tree": "aa504a41ab6aeb2ba9a11aad830fce9be1f05368",
+      "archive_path": "docs/research/endogenous-local-three-public-block-extension-v1/block-3/independent-safe-readback-aggregate.json",
+      "first_wave": "success",
+      "second_wave": "success",
+      "wave_zip_sha256": "2401e8d9178bd82681f55cfa4a2088dbc6bfa3e5e0dc0398a9b80e170df94e96",
+      "wave_status_sha256": "bf314f4ff9bd3b49e18f336eec20f65afccddac8b8e66958b5ac9e591b226dcb",
+      "slots": [
+        {
+          "label": "HOLD",
+          "technical_status": "independently-replayed-local-participant-unranked",
+          "technical_green": true,
+          "actual_cash_only_return_percent": 0,
+          "actual_720_180_181_721_ACK": [
+            720,
+            180,
+            181,
+            721,
+            true
+          ],
+          "actual_cash_minor": 100000000,
+          "flat": true,
+          "actual_paid_fee_minor": 0,
+          "actual_turnover_minor": 0,
+          "actual_accepted_actions": 0,
+          "actual_positive_paid_receipts": 0,
+          "explicit_holds": 180,
+          "actual_all_market_trades": 32580,
+          "actual_all_market_shares": 2253412,
+          "actual_paid_symbol_window_cells": 14290,
+          "actual_two_sided_symbol_window_points": 14384,
+          "public_symbol_window_points": 14400,
+          "held_market_points": 0,
+          "held_quote_supported_market_points": 0,
+          "held_full_exit_market_points": 0,
+          "complete_grid_quote_mark_mdd": {
+            "decision": 0,
+            "market": 0
+          },
+          "complete_grid_hypothetical_full_exit_mdd": {
+            "decision": 0,
+            "market": 0
+          },
+          "target_actual_paid_vwap_bp": 607.052037465535,
+          "target_ref_change_bp": 51.37695092621267,
+          "host_wall_s": 739.068117,
+          "primary_wall_s": 222.80066269999998,
+          "selector_wall_s": 0.507161300000007,
+          "sealed_db_bytes": 17428480,
+          "host_peak_tree_rss_bytes": 302477312,
+          "primary_peak_tree_rss_bytes": 358858752,
+          "host_peak_workspace_bytes": 150297005,
+          "artifact_id": 18166890256,
+          "zip_sha256": "b90968ddcace5634b99005eace537bdb1a7c5f290fdc9a40a18f25e4d87b2f4c"
+        },
+        {
+          "label": "A",
+          "technical_status": "independently-replayed-local-participant-unranked",
+          "technical_green": true,
+          "actual_cash_only_return_percent": 11.981479,
+          "actual_720_180_181_721_ACK": [
+            720,
+            180,
+            181,
+            721,
+            true
+          ],
+          "actual_cash_minor": 111981479,
+          "flat": true,
+          "actual_paid_fee_minor": 261907,
+          "actual_turnover_minor": 523815194,
+          "actual_accepted_actions": 198,
+          "actual_positive_paid_receipts": 198,
+          "explicit_holds": 95,
+          "actual_all_market_trades": 32747,
+          "actual_all_market_shares": 2186655,
+          "actual_paid_symbol_window_cells": 14303,
+          "actual_two_sided_symbol_window_points": 14381,
+          "public_symbol_window_points": 14400,
+          "held_market_points": 592,
+          "held_quote_supported_market_points": 114,
+          "held_full_exit_market_points": 533,
+          "complete_grid_quote_mark_mdd": {
+            "decision": null,
+            "market": null
+          },
+          "complete_grid_hypothetical_full_exit_mdd": {
+            "decision": null,
+            "market": null
+          },
+          "target_actual_paid_vwap_bp": 529.8917623080538,
+          "target_ref_change_bp": 51.37695092621267,
+          "host_wall_s": 647.9022694,
+          "primary_wall_s": 136.98842309999998,
+          "selector_wall_s": 0.5057901000000129,
+          "sealed_db_bytes": 17465344,
+          "host_peak_tree_rss_bytes": 302465024,
+          "primary_peak_tree_rss_bytes": 376057856,
+          "host_peak_workspace_bytes": 151741273,
+          "artifact_id": 18165002236,
+          "zip_sha256": "b5dc23fbbacdd1ecf42c24946d1b636173c07b680bcada9ea07a68b9235b9db9"
+        },
+        {
+          "label": "B",
+          "technical_status": "independently-replayed-local-participant-unranked",
+          "technical_green": true,
+          "actual_cash_only_return_percent": 8.583034,
+          "actual_720_180_181_721_ACK": [
+            720,
+            180,
+            181,
+            721,
+            true
+          ],
+          "actual_cash_minor": 108583034,
+          "flat": true,
+          "actual_paid_fee_minor": 88067,
+          "actual_turnover_minor": 176134065,
+          "actual_accepted_actions": 46,
+          "actual_positive_paid_receipts": 46,
+          "explicit_holds": 145,
+          "actual_all_market_trades": 33022,
+          "actual_all_market_shares": 2848876,
+          "actual_paid_symbol_window_cells": 14304,
+          "actual_two_sided_symbol_window_points": 14365,
+          "public_symbol_window_points": 14400,
+          "held_market_points": 492,
+          "held_quote_supported_market_points": 59,
+          "held_full_exit_market_points": 436,
+          "complete_grid_quote_mark_mdd": {
+            "decision": null,
+            "market": null
+          },
+          "complete_grid_hypothetical_full_exit_mdd": {
+            "decision": null,
+            "market": null
+          },
+          "target_actual_paid_vwap_bp": 607.867552140037,
+          "target_ref_change_bp": 51.37695092621267,
+          "host_wall_s": 716.9026578999999,
+          "primary_wall_s": 224.1553723999998,
+          "selector_wall_s": 1.0106150999999954,
+          "sealed_db_bytes": 17420288,
+          "host_peak_tree_rss_bytes": 301416448,
+          "primary_peak_tree_rss_bytes": 374300672,
+          "host_peak_workspace_bytes": 151239276,
+          "artifact_id": 18166564329,
+          "zip_sha256": "a8afc64ab6b1ef2067590ffafc6556499993f9bdbd48f883c48dab75594cd62f"
+        },
+        {
+          "label": "RANDOM",
+          "technical_status": "independently-replayed-local-participant-unranked",
+          "technical_green": true,
+          "actual_cash_only_return_percent": 6.714023,
+          "actual_720_180_181_721_ACK": [
+            720,
+            180,
+            181,
+            721,
+            true
+          ],
+          "actual_cash_minor": 106714023,
+          "flat": true,
+          "actual_paid_fee_minor": 92841,
+          "actual_turnover_minor": 185683314,
+          "actual_accepted_actions": 70,
+          "actual_positive_paid_receipts": 70,
+          "explicit_holds": 150,
+          "actual_all_market_trades": 32647,
+          "actual_all_market_shares": 2294114,
+          "actual_paid_symbol_window_cells": 14301,
+          "actual_two_sided_symbol_window_points": 14384,
+          "public_symbol_window_points": 14400,
+          "held_market_points": 684,
+          "held_quote_supported_market_points": 60,
+          "held_full_exit_market_points": 667,
+          "complete_grid_quote_mark_mdd": {
+            "decision": null,
+            "market": null
+          },
+          "complete_grid_hypothetical_full_exit_mdd": {
+            "decision": null,
+            "market": null
+          },
+          "target_actual_paid_vwap_bp": 607.5417472442532,
+          "target_ref_change_bp": 51.37695092621267,
+          "host_wall_s": 831.6163155,
+          "primary_wall_s": 230.27032570000006,
+          "selector_wall_s": 1.011762600000111,
+          "sealed_db_bytes": 17387520,
+          "host_peak_tree_rss_bytes": 303722496,
+          "primary_peak_tree_rss_bytes": 372408320,
+          "host_peak_workspace_bytes": 150162436,
+          "artifact_id": 18167886323,
+          "zip_sha256": "dcfb3f71440eb76afca47d063709916d1a1f3473628438f3e4f383870a6b7758"
+        }
+      ]
+    }
+  ],
+  "paired_cash_return_descriptive": [
+    {
+      "comparison": "A minus HOLD",
+      "per_seed": [
+        {
+          "index": 1,
+          "seed": 956294129,
+          "left_return_percent": 16.548955,
+          "right_return_percent": 0,
+          "difference_pp": 16.548955
+        },
+        {
+          "index": 2,
+          "seed": 1374898279,
+          "left_return_percent": 12.170067,
+          "right_return_percent": null,
+          "difference_pp": null
+        },
+        {
+          "index": 3,
+          "seed": 169673649,
+          "left_return_percent": 11.981479,
+          "right_return_percent": 0,
+          "difference_pp": 11.981479
+        }
+      ],
+      "complete_pair_count": 2,
+      "predeclared_seeds": 3,
+      "median_pp": 14.265217,
+      "range_pp": [
+        11.981479,
+        16.548955
+      ],
+      "sign_counts": {
+        "positive": 2,
+        "zero": 0,
+        "negative": 0
+      }
+    },
+    {
+      "comparison": "A minus RANDOM",
+      "per_seed": [
+        {
+          "index": 1,
+          "seed": 956294129,
+          "left_return_percent": 16.548955,
+          "right_return_percent": 6.439965,
+          "difference_pp": 10.10899
+        },
+        {
+          "index": 2,
+          "seed": 1374898279,
+          "left_return_percent": 12.170067,
+          "right_return_percent": null,
+          "difference_pp": null
+        },
+        {
+          "index": 3,
+          "seed": 169673649,
+          "left_return_percent": 11.981479,
+          "right_return_percent": 6.714023,
+          "difference_pp": 5.267456
+        }
+      ],
+      "complete_pair_count": 2,
+      "predeclared_seeds": 3,
+      "median_pp": 7.688223,
+      "range_pp": [
+        5.267456,
+        10.10899
+      ],
+      "sign_counts": {
+        "positive": 2,
+        "zero": 0,
+        "negative": 0
+      }
+    },
+    {
+      "comparison": "B minus HOLD",
+      "per_seed": [
+        {
+          "index": 1,
+          "seed": 956294129,
+          "left_return_percent": 8.022004,
+          "right_return_percent": 0,
+          "difference_pp": 8.022004
+        },
+        {
+          "index": 2,
+          "seed": 1374898279,
+          "left_return_percent": null,
+          "right_return_percent": null,
+          "difference_pp": null
+        },
+        {
+          "index": 3,
+          "seed": 169673649,
+          "left_return_percent": 8.583034,
+          "right_return_percent": 0,
+          "difference_pp": 8.583034
+        }
+      ],
+      "complete_pair_count": 2,
+      "predeclared_seeds": 3,
+      "median_pp": 8.302519,
+      "range_pp": [
+        8.022004,
+        8.583034
+      ],
+      "sign_counts": {
+        "positive": 2,
+        "zero": 0,
+        "negative": 0
+      }
+    },
+    {
+      "comparison": "B minus RANDOM",
+      "per_seed": [
+        {
+          "index": 1,
+          "seed": 956294129,
+          "left_return_percent": 8.022004,
+          "right_return_percent": 6.439965,
+          "difference_pp": 1.582039
+        },
+        {
+          "index": 2,
+          "seed": 1374898279,
+          "left_return_percent": null,
+          "right_return_percent": null,
+          "difference_pp": null
+        },
+        {
+          "index": 3,
+          "seed": 169673649,
+          "left_return_percent": 8.583034,
+          "right_return_percent": 6.714023,
+          "difference_pp": 1.869011
+        }
+      ],
+      "complete_pair_count": 2,
+      "predeclared_seeds": 3,
+      "median_pp": 1.725525,
+      "range_pp": [
+        1.582039,
+        1.869011
+      ],
+      "sign_counts": {
+        "positive": 2,
+        "zero": 0,
+        "negative": 0
+      }
+    }
+  ],
+  "standalone_A": {
+    "successful": 3,
+    "planned": 3,
+    "returns_percent": [
+      16.548955,
+      12.170067,
+      11.981479
+    ],
+    "scope": "standalone verified A only; incomplete seed2 not paired or imputed"
+  },
+  "risk_note": "Held quote support requires both fresh top sides sufficient for held quantities, not quote existence; complete-grid drawdown for all seven active successes unavailable, no imputation. Held full hypothetical exit is diagnostic, not realized trade. HOLD cash-only points risk0; failed HOLD unavailable.",
+  "all_active_mdd_null": true,
+  "narrow_vwap_scope": "four targets F01/F06/F11/F16, D3-5 vs D10-12 paid daily VWAP equal-symbol; no H0, broad index or causal inference, reference not actual paid price.",
+  "liquidity_scope": "existing actual paid/cut aggregate only; standardized optional addon not included.",
+  "statistical_scope": "The prospective predeclared three public seed sample produced two complete paired blocks. Report descriptive median/range/sign counts over n=2/3, no claim robust economic effectiveness/generalization, no p-value/composite score/rank. Technical failure explicitly prevents complete evidence. Three standalone A successes don't fill paired gaps.",
+  "totals": {
+    "scope": "nine independent successful sessions cumulative, excludes RED slot; NOT single run durability or shared-market interaction",
+    "successful_sessions": 9,
+    "actual_market_trades": 292269,
+    "actual_market_shares": 18310767,
+    "actual_positive_paid_receipts": 763,
+    "actual_paid_symbol_window_cells": 128597,
+    "actual_two_sided_symbol_window_points": 129430,
+    "public_symbol_window_points": 129600,
+    "sealed_database_bytes": 158400512,
+    "max_successful_host_wall_seconds": 847.7428061,
+    "max_successful_primary_wall_seconds": 281.4576611,
+    "max_successful_host_rss_bytes": 309723136,
+    "max_successful_primary_rss_bytes": 385544192,
+    "max_successful_host_workspace_bytes": 154411908
+  }
+}
