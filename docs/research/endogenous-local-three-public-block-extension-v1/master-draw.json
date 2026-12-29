@@ -1,0 +1,51 @@
+{
+  "blocks": [
+    {
+      "child_input_hex": "067fac9d57a64ee45c39a7cb52aa30c768771d34d3731d35db8d5f7361011404",
+      "child_input_sha256": "2274195ce4d6d2eaa6dc01b30de4b3cbe5cdca6daced40646f9fcb352929552f",
+      "control_key_commitment": "67a693e01c29cdd9792995380705476ccdc4698fbf25e8df26445fab51857006",
+      "control_key_hex": "79f5936469750e7459741ee556fcb056f36f9b85539531eaf5ee5e25501ec6bc",
+      "index": 1,
+      "material": {
+        "counter": 0,
+        "nonce": "d84c104713e31e00af511d453718c48ffa06a6e786f1d69660fd84fed08faea4",
+        "seed": 956294129
+      },
+      "outer_counter": 0
+    },
+    {
+      "child_input_hex": "595f2c27f13267273c18f360bc1265e330e3f6723bbdb6f95c8892ec46a05ab4",
+      "child_input_sha256": "898984a2ecc4c54bd4445e8e8d88d688f0d5092a512d8b0cdd8919ee93b5c418",
+      "control_key_commitment": "24db01886ff78c68ddb30d2c02d10f358ac67259df6444cb9451003607d0d976",
+      "control_key_hex": "49998aec10b5e095b4f54f1f0b908835e12ac8e8d730f2357c82a8d6374450ea",
+      "index": 2,
+      "material": {
+        "counter": 0,
+        "nonce": "829b627809f5daf263254ecf050dbec6c00972403b381de2aac0bfdafa554dfa",
+        "seed": 1374898279
+      },
+      "outer_counter": 0
+    },
+    {
+      "child_input_hex": "8231a44aa86852377ab1bce71ec6650b66fdba561349189b2fe31646fae2ec65",
+      "child_input_sha256": "87783af7edc8443af080c95201b18742570474307d479b3de64f9f26a2d9de53",
+      "control_key_commitment": "713b21e7d0acf550c6057f9078cba23b67020fce6130e906fb99ec5536e40f97",
+      "control_key_hex": "a17bff53e83be1819dd6ab5fc251b1046221bd3a152be229e1b9b96a6196f227",
+      "index": 3,
+      "material": {
+        "counter": 0,
+        "nonce": "5dd394fd961c2ce6acb8522453abbe3cab897e2ff0b2ed9fcb5762643bff2067",
+        "seed": 169673649
+      },
+      "outer_counter": 0
+    }
+  ],
+  "draw_hex": "750bfebf7350bb5a247994421359b40967d19169df0a69d4024b795d18f85dab",
+  "draw_sha256": "d5778359ab91e9f80c761caa40777080ce6f0ba3427d989863f17b73982152d1",
+  "master_sha256": "6fe281577eb91d2fa08f0fdcef090394f80640d4c5bf87eccbab410341479925",
+  "master_design_commit": "f3ddae874b4ea06559540643050c492f09c7e2c2",
+  "master_design_tree": "42aab6ba009571c8ffc6686954cd843cc978ade8",
+  "no_redraw": true,
+  "stage_a_only": true,
+  "no_market": true
+}
