@@ -1,0 +1,59 @@
+name: Exact accepted Windows owner REST add-on short lifecycle
+on:
+  push:
+    branches: [evidence/windows-owner-endogenous-control-short-v1]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: windows-owner-endogenous-control-short-v1
+  cancel-in-progress: false
+jobs:
+  short-rest:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.10'
+          architecture: x64
+      - name: Exact existing delivered package, separate add-on, one short actual REST stop
+        shell: pwsh
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference="Stop"
+          if ($env:GITHUB_RUN_ATTEMPT -ne "1") {throw "no automatic rerun"}
+          $addonCommit="66106bcb255e0d9507b68201019c29cab0fdfcb1"
+          if ((git rev-parse "$addonCommit^{tree}") -ne "12f711f27baf01e26ea6bdeb227ba51901ceb6c7" -or (git rev-parse "HEAD^") -ne $addonCommit) {throw "add-on identity differs"}
+          $outer=Join-Path $env:RUNNER_TEMP "accepted-owner-package-outer.zip"
+          $headers=@{Authorization="Bearer $env:GH_READ_TOKEN";Accept="application/vnd.github+json"}
+          Invoke-WebRequest -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/18156914830/zip" -OutFile $outer
+          Remove-Item Env:GH_READ_TOKEN
+          if ((Get-FileHash -LiteralPath $outer -Algorithm SHA256).Hash.ToLowerInvariant() -ne "d0caab405b8a912f414be110c9f8b0df2b405bd0ac896830931b30b8d83b1728") {throw "accepted outer artifact differs"}
+          $bundle=Join-Path $env:RUNNER_TEMP "accepted-owner-package"
+          Expand-Archive -LiteralPath $outer -DestinationPath $bundle
+          $zip=Join-Path $bundle "MarketWorld-endogenous-owner-win-x64.zip"
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne "b0ecb168d08edaf0d92ce68122079f96adb833841f92dd03e57ce93b6face01d") {throw "accepted inner artifact differs"}
+          $testRoot=Join-Path $env:RUNNER_TEMP "exact-owner-rest-probe"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$testRoot.zip" $env:GITHUB_SHA tools/endogenous_control_addon/owner_control_addon.py tools/endogenous_control_addon/native_short_rest_probe.py
+          if ($LASTEXITCODE -ne 0) {throw "exact probe archive failed"}
+          Expand-Archive "$testRoot.zip" $testRoot
+          $addon="$testRoot\tools\endogenous_control_addon\owner_control_addon.py"
+          if ((Get-FileHash -LiteralPath $addon -Algorithm SHA256).Hash.ToLowerInvariant() -ne "0d1b3b476a6a2df87ceef3a5f62cedf96476ace63f6354062f0215c2ece20cda") {throw "exact add-on bytes differ"}
+          $out=Join-Path $env:RUNNER_TEMP "owner-rest-short-proof"
+          python -I -B -X utf8 "$testRoot\tools\endogenous_control_addon\native_short_rest_probe.py" $zip $out $addon
+          if ($LASTEXITCODE -ne 0) {throw "native REST short lifecycle failed"}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: windows-owner-endogenous-control-short-safe
+          path: ${{ runner.temp }}/owner-rest-short-proof/safe-owner-control-short.json
+          if-no-files-found: warn
+          retention-days: 90
+# One real short paid session; explicit REST owner stop; synthetic pre-spawn orphan only.
+# No full run, raw operator evidence, package rebuild or leaderboard.
