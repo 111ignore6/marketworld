@@ -677,6 +677,32 @@ def _clean_env() -> dict[str,str]:
     return {k:v for k,v in os.environ.items() if k.upper() in ENV_ALLOW}
 
 
+def _prepare_local_operator_root(path:Path,root:Path,acl:Any,sid:str)->None:
+    """Fresh child of an exact already-protected session; no private bytes yet."""
+    require(path==root/"operator" and not path.exists() and not path.is_symlink(),
+            "unexpected or nonfresh local operator output")
+    acl.no_reparse(root);acl.no_reparse(path)
+    require(acl.directory_acl_ok(acl.read_acl(root,sid),sid),
+            "owner-only exact parent DACL changed")
+    # Default mkdir inherits the protected parent; on Windows 3.12.10 the
+    # special 0700 code path can construct a different DACL. Reset the empty
+    # directory to the same exact owner/SYSTEM policy, never relax it.
+    path.mkdir()
+    acl.no_reparse(path)
+    acl.acl_command(path,sid,acl.SET_DIRECT)
+    require(acl.directory_acl_ok(acl.read_acl(path,sid),sid),
+            "owner-only exact operator output DACL not verified")
+    probe=path/"acl-check-not-a-credential.txt"
+    try:
+        with probe.open("xb") as f:f.write(b"disposable ACL check only")
+        acl.no_reparse(probe)
+        require(acl.inherited_file_acl_ok(acl.read_acl(probe,sid,file=True),sid),
+                "owner-only inherited operator child ACL not verified")
+    finally:
+        if probe.exists():probe.unlink()
+    require(not any(path.iterdir()),"trusted operator output is not empty")
+
+
 def _host(a: argparse.Namespace) -> None:
     native()
     require(os.environ.get("MW_LOCAL_NATIVE_HOST_CHILD")=="1","actual host must be spawned by trusted native supervisor")
@@ -729,7 +755,17 @@ def _host(a: argparse.Namespace) -> None:
                                    stderr=stderr,close_fds=True)
         announced=True
     try:
-        run_endogenous_local_participant(root/"operator",op,local_inputs=local,trusted_announce=announce)
+        progress_path=root/"private-operator-progress.json"
+        def report_progress(body:dict[str,Any])->None:
+            # Session parent already verified exact owner/SYSTEM protected
+            # DACL and child inheritance; this record contains only bounded
+            # progress metadata, no market payload, token or exception text.
+            acl.no_reparse(progress_path)
+            acl.no_reparse(progress_path.with_name(progress_path.name+".tmp"))
+            acl.atom(progress_path,body)
+        run_endogenous_local_participant(root/"operator",op,local_inputs=local,trusted_announce=announce,
+            trusted_prepare_output=lambda path:_prepare_local_operator_root(path,root,acl,sid),
+            trusted_progress=report_progress)
         host_complete=True
         require(announced and child is not None,"actual participant did not launch")
         exit_code=child.wait(timeout=30)
@@ -975,6 +1011,49 @@ def _operator_diagnostic(raw:dict[str,Any],admission:str)->dict[str,Any]:
             "reported_recovery_verified":raw["recovery_verified"],"reported_terminal_ack":raw["terminal_ack"]}
 
 
+def _operator_progress_diagnostic(raw:dict[str,Any],admission:str)->dict[str,Any]:
+    fields={"version","status","phase","exception_type","admission_commitment",
+            "completed_windows","completed_decisions","elapsed_ms","phase_elapsed_ms",
+            "budget_limits","budget_exceeded","recovery_verified","terminal_ack",
+            "ranking_eligible","score_eligible"}
+    require(set(raw)==fields and raw["version"]=="marketworld-local-operator-progress-v1"
+            and raw["admission_commitment"]==admission and raw["ranking_eligible"] is False
+            and raw["score_eligible"] is False and raw["status"] in ("progress","failed","complete")
+            and type(raw["phase"]) is str and raw["phase"] in OPERATOR_PHASES
+            and _bounded_int(raw["completed_windows"],0,720)
+            and _bounded_int(raw["completed_decisions"],0,180)
+            and raw["completed_decisions"]<=raw["completed_windows"]
+            and _bounded_int(raw["elapsed_ms"],0,86400000)
+            and type(raw["recovery_verified"]) is bool and type(raw["terminal_ack"]) is bool
+            and (not raw["terminal_ack"] or raw["recovery_verified"])
+            and ((raw["exception_type"] is not None)==(raw["status"]=="failed"))
+            and (raw["status"]!="complete" or (raw["phase"]=="complete-unranked-evidence"
+                 and raw["completed_windows"]==720 and raw["completed_decisions"]==180
+                 and raw["recovery_verified"] and raw["terminal_ack"])),
+            "invalid protected local operator progress")
+    timings=raw["phase_elapsed_ms"];limits=raw["budget_limits"];exceeded=raw["budget_exceeded"]
+    require(type(timings) is dict and raw["phase"] in timings and set(timings)<=OPERATOR_PHASES
+            and all(_bounded_int(x,0,raw["elapsed_ms"]) for x in timings.values())
+            and sum(timings.values())<=raw["elapsed_ms"]
+            and type(limits) is dict and set(limits)=={"wall_ms","rss_bytes","workspace_bytes"}
+            and limits["wall_ms"]==1200000
+            and all(_bounded_int(limits[k],1,4*1024**3) for k in ("rss_bytes","workspace_bytes")),
+            "invalid protected operator phase/budget timings")
+    if exceeded is not None:
+        require(type(exceeded) is dict and set(exceeded)=={"resource","observed","limit"}
+                and exceeded["resource"] in limits and raw["status"]=="failed"
+                and raw["exception_type"]=="TrialBudgetExceeded"
+                and type(exceeded["limit"]) is int and exceeded["limit"]==limits[exceeded["resource"]]
+                and _bounded_int(exceeded["observed"],exceeded["limit"]+1,1<<63),
+                "invalid protected operator budget observation")
+    return {"record_version":raw["version"],"reported_status":raw["status"],
+            "reported_phase":raw["phase"],"exception_category":_exception_category(raw["exception_type"],nullable=raw["status"]!="failed"),
+            "reported_completed_windows":raw["completed_windows"],"reported_completed_decisions":raw["completed_decisions"],
+            "reported_elapsed_ms":raw["elapsed_ms"],"reported_phase_elapsed_ms":timings,
+            "reported_budget_limits":limits,"reported_budget_exceeded":exceeded,
+            "reported_recovery_verified":raw["recovery_verified"],"reported_terminal_ack":raw["terminal_ack"]}
+
+
 def _sdk_diagnostic(raw:dict[str,Any],label:str,policy_sha:str)->dict[str,Any]:
     require(set(raw)=={"version","status","entrant","phase","failure_class","sdk_trace_sha256","selector_trace_sha256",
             "sdk_rows","selector_rows","admitted_decisions","terminal_ack","policy_sha256",
@@ -1027,8 +1106,13 @@ def _failure_diagnostics(root:Path,acl:Any,pre:dict[str,Any],pre_sha:str,label:s
     if sid is None:
         op_state,sdk_state="invalid-or-unreadable","invalid-or-unreadable";op=sdk=None
     else:
-        op_state,op=_protected_record(root/"operator"/"private-operator-failure.json",acl,sid,
-                                       lambda raw:_operator_diagnostic(raw,pre["admission_commitment"]),lf=True)
+        op_state,op=_protected_record(root/"private-operator-progress.json",acl,sid,
+                                       lambda raw:_operator_progress_diagnostic(raw,pre["admission_commitment"]))
+        if op_state=="missing":
+            # Historical direct host path remains accepted under the old
+            # exact old schema; invalid new records never become trusted.
+            op_state,op=_protected_record(root/"operator"/"private-operator-failure.json",acl,sid,
+                                           lambda raw:_operator_diagnostic(raw,pre["admission_commitment"]),lf=True)
         sdk_state,sdk=_protected_record(root/"participant"/"private-sdk-status.json",acl,sid,
                                          lambda raw:_sdk_diagnostic(raw,label,pre["policy_sha256"]))
     # Validation of source shape and exact frozen identity does not prove
