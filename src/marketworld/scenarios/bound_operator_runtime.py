@@ -676,6 +676,7 @@ def _run_bound_operator(
                     stimulus=prepared.stimulus(),
                     expected_stimulus_sha256=prepared.core.record()["stimulus_manifest_sha256"],
                     check_budget=check_budget, endogenous=endogenous,
+                    group_entrant_actions=local is not None,
                 )
                 bridge.publish_history(
                     [{"day": p.day, "reference_ticks": p.reference_ticks, "index_levels": p.index_levels}
