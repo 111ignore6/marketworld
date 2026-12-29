@@ -1,0 +1,10 @@
+{
+  "run_id": 52567713424,
+  "job_id": 162651310724,
+  "activation_commit": "5ccfd719769639114bcaf1b9211dfd008c378c72",
+  "source_commit": "deb75056cd7fabbac59cbad7bc4c7fc6e2862d25",
+  "status": "failed-retained",
+  "exception": "ValueError: hardlink ACL/file identity differs",
+  "source_line": 63,
+  "scope": "native owner direct-shape mimic assertion failed before actual V14 genesis; no safe artifact due early throw; strict raw ACL equality unproven, no market run"
+}
