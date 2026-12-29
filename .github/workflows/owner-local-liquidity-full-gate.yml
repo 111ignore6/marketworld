@@ -1,0 +1,93 @@
+name: One completed owner full sample with separate prospective liquidity diagnostic
+on:
+  push:
+    branches: [evidence/owner-local-liquidity-full-gate-approved-v1]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: owner-local-liquidity-full-gate-v1
+  cancel-in-progress: false
+jobs:
+  actual:
+    runs-on: windows-latest
+    timeout-minutes: 85
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.10'
+          architecture: x64
+      - name: Verify actual prior owner full and optional native short evidence, then run one same known sample
+        shell: pwsh
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference="Stop"
+          if ($env:GITHUB_RUN_ATTEMPT -ne "1") {throw "no automatic repeat full owner sample"}
+          $driver="7cc27c85cd032b4d217321e45ce1a1c5f3616861"
+          $driverTree="a3543575b6c1604f1b081b311e4ed06ca8a4cc02"
+          $addonCommit="97de326a39d92cbeee36195c9db4f8daeb335b50"
+          $addonTree="c095ee47ec0e758ce22bf8d26f5c2b787f537c4e"
+          if ((git rev-parse "HEAD^") -ne $driver -or (git rev-parse "$driver^{tree}") -ne $driverTree -or (git rev-parse "$addonCommit^{tree}") -ne $addonTree) {throw "exact driver or addon source differs"}
+          $fullc="67a19e933c2e09ea151c6042d21242c9f4976216"
+          $fullpath="docs/research/windows-owner-portable-full-sample-green-v1/safe-full-package-acceptance.json"
+          $full=Join-Path $env:RUNNER_TEMP "prior-full-safe"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$full.zip" $fullc $fullpath
+          if ($LASTEXITCODE -ne 0) {throw "prior exact full safe evidence unavailable"}
+          Expand-Archive "$full.zip" $full
+          $f="$full\$fullpath"
+          if ((Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLowerInvariant() -ne "577a1d2c9d14a58dab5ce018cb9740ca39724e96b3e0b0f0f701c4b98c059e51") {throw "prior full raw safe bytes differ"}
+          $prior=Get-Content -LiteralPath $f -Raw | ConvertFrom-Json -AsHashtable
+          if ($prior.status -ne "verified-owner-local-engineering" -or $prior.owner_seed -ne 123456789 -or $prior.actual_market_windows -ne 720 -or $prior.actual_decisions -ne 180 -or $prior.actual_terminal_ack -ne $true -or $prior.actual_financial_outcomes.fully_flat -ne $true -or $prior.package_sha256 -ne "b0ecb168d08edaf0d92ce68122079f96adb833841f92dd03e57ce93b6face01d") {throw "prior accepted full package/sample differs"}
+          $shortc="27c6b5ea2ca948b520c603d78f44cd41c63e85bd"
+          $shortpath="docs/research/owner-local-liquidity-native-short-green-v1/native-liquidity-smoke.json"
+          $short=Join-Path $env:RUNNER_TEMP "prior-short-safe"
+          if ((git rev-parse "$shortc^{tree}") -ne "31211c476c7831502f2d2692f3c7b37f2a4750d2") {throw "prior short evidence tree differs"}
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$short.zip" $shortc $shortpath
+          if ($LASTEXITCODE -ne 0) {throw "prior exact native short safe evidence unavailable"}
+          Expand-Archive "$short.zip" $short
+          $q="$short\$shortpath"
+          if ((Get-FileHash -LiteralPath $q -Algorithm SHA256).Hash.ToLowerInvariant() -ne "9e59162d63d6f93ca672bd48fa4a049e11fbbc23a07fe069442272246d7a2c89") {throw "native short raw safe bytes differ"}
+          $s=Get-Content -LiteralPath $q -Raw | ConvertFrom-Json -AsHashtable
+          if ($s.status -ne "verified-native-short-owner-liquidity-addon-not-full" -or $s.actual_owner_prepared_no_market -ne $true -or $s.actual_real_acl_sibling_freeze -ne $true -or $s.actual_uncompleted_diagnostic_rejected -ne $true -or $s.original_primary_bytes_unchanged -ne $true -or $s.original_package_files_unchanged -ne $true -or $s.original_portable_risk_exact_equal -ne $true -or $s.native_fixture_closed_cuts -ne 5 -or $s.native_addon_tests_passed -ne 8 -or $s.diagnostic_policy_sha256 -ne "9ab949248e200d1ed54f7a1b8999ac00711e159ff0da3bde5daf08390d63edb7") {throw "actual native no-market/short parity proof differs"}
+          $outer=Join-Path $env:RUNNER_TEMP "exact-delivered-package-outer.zip"
+          $headers=@{Authorization="Bearer $env:GH_READ_TOKEN";Accept="application/vnd.github+json"}
+          Invoke-WebRequest -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/18156914830/zip" -OutFile $outer
+          Remove-Item Env:GH_READ_TOKEN
+          if ((Get-FileHash -LiteralPath $outer -Algorithm SHA256).Hash.ToLowerInvariant() -ne "d0caab405b8a912f414be110c9f8b0df2b405bd0ac896830931b30b8d83b1728") {throw "exact original outer artifact differs"}
+          $pkg=Join-Path $env:RUNNER_TEMP "exact delivered portable"
+          Expand-Archive $outer $pkg
+          $zip=Join-Path $pkg "MarketWorld-endogenous-owner-win-x64.zip"
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne "b0ecb168d08edaf0d92ce68122079f96adb833841f92dd03e57ce93b6face01d") {throw "unchanged delivered package ZIP differs"}
+          $addon=Join-Path $env:RUNNER_TEMP "exact-offline-addon"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$addon.zip" $addonCommit src tools/endogenous_product
+          if ($LASTEXITCODE -ne 0) {throw "exact addon archive failed"}
+          Expand-Archive "$addon.zip" $addon
+          $drivers=Join-Path $env:RUNNER_TEMP "exact-full-liquidity-gate-driver"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$drivers.zip" $driver tools/endogenous_product/native_owner_liquidity_full_gate.py tools/endogenous_product/native_owner_liquidity_supervisor.py
+          if ($LASTEXITCODE -ne 0) {throw "exact driver archive failed"}
+          Expand-Archive "$drivers.zip" $drivers
+          $d="$drivers\tools\endogenous_product\native_owner_liquidity_full_gate.py"
+          $g="$drivers\tools\endogenous_product\native_owner_liquidity_supervisor.py"
+          if ((Get-FileHash -LiteralPath $d -Algorithm SHA256).Hash.ToLowerInvariant() -ne "880b7934b84de2d37ae949ee4ca6602f482ab16ad4bfbfcefb7bcc345baa724d" -or (Get-FileHash -LiteralPath $g -Algorithm SHA256).Hash.ToLowerInvariant() -ne "bdeadd3eed6c7a8d71bd33c21fa42bba57abcb2052713405f64f01d00abc82de") {throw "exact driver hashes differ"}
+          python -I -B -X utf8 -c "import ast,sys,pathlib;[ast.parse(pathlib.Path(p).read_text(encoding='utf8')) for p in sys.argv[1:]]" $d $g
+          if ($LASTEXITCODE -ne 0) {throw "driver/supervisor syntax gate failed"}
+          $out=Join-Path $env:RUNNER_TEMP "owner-full-liquidity-proof"
+          python -I -B -X utf8 $d $zip $out $addon
+          if ($LASTEXITCODE -ne 0) {throw "owner primary or separate optional diagnostic gate failed; no repeat"}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: owner-full-liquidity-safe-proof
+          path: |
+            ${{ runner.temp }}/owner-full-liquidity-proof/safe/safe-owner-liquidity-completed-session-gate.json
+            ${{ runner.temp }}/owner-full-liquidity-proof/safe/safe-local-product-status.json
+            ${{ runner.temp }}/owner-full-liquidity-proof/safe/safe-independent-local-result.json
+            ${{ runner.temp }}/owner-full-liquidity-proof/safe/safe-liquidity-diagnostic.json
+          if-no-files-found: warn
+          retention-days: 90
+# Explicit one known engineering seed, no hidden ranking or new model/market science sample.
