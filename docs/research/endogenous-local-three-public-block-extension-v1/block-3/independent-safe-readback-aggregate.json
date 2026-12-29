@@ -1,0 +1,230 @@
+{
+  "index": 3,
+  "seed": 169673649,
+  "run_id": 52568157563,
+  "run_head": "438b3e4936c6f22d1cb603449d944b5c555af5bc",
+  "activation_commit": "b107092fe8bf7a85631183d2e4f63fe46bc0e699",
+  "block_sha256": "b9b16882ba95102eae583d403ad215951982924ef1a5c5a878d4721ddc2ee46c",
+  "technical_green": 4,
+  "attempted": 4,
+  "blocked": 0,
+  "rank_eligible": false,
+  "score_eligible": false,
+  "no_reroll": true,
+  "raw_wave_status_sha256": "bf314f4ff9bd3b49e18f336eec20f65afccddac8b8e66958b5ac9e591b226dcb",
+  "raw_wave_artifact_sha256": "2401e8d9178bd82681f55cfa4a2088dbc6bfa3e5e0dc0398a9b80e170df94e96",
+  "slots": [
+    {
+      "label": "HOLD",
+      "technical_status": "independently-replayed-local-participant-unranked",
+      "technical_green": true,
+      "actual_cash_only_return_percent": 0,
+      "actual_720_180_181_721_ACK": [
+        720,
+        180,
+        181,
+        721,
+        true
+      ],
+      "actual_cash_minor": 100000000,
+      "flat": true,
+      "actual_paid_fee_minor": 0,
+      "actual_turnover_minor": 0,
+      "actual_accepted_actions": 0,
+      "actual_positive_paid_receipts": 0,
+      "explicit_holds": 180,
+      "actual_all_market_trades": 32580,
+      "actual_all_market_shares": 2253412,
+      "actual_paid_symbol_window_cells": 14290,
+      "actual_two_sided_symbol_window_points": 14384,
+      "public_symbol_window_points": 14400,
+      "held_market_points": 0,
+      "held_quote_supported_market_points": 0,
+      "held_full_exit_market_points": 0,
+      "complete_grid_quote_mark_mdd": {
+        "decision": 0,
+        "market": 0
+      },
+      "complete_grid_hypothetical_full_exit_mdd": {
+        "decision": 0,
+        "market": 0
+      },
+      "target_actual_paid_vwap_bp": 607.052037465535,
+      "target_ref_change_bp": 51.37695092621267,
+      "host_wall_s": 739.068117,
+      "primary_wall_s": 222.80066269999998,
+      "selector_wall_s": 0.507161300000007,
+      "sealed_db_bytes": 17428480,
+      "host_peak_tree_rss_bytes": 302477312,
+      "primary_peak_tree_rss_bytes": 358858752,
+      "host_peak_workspace_bytes": 150297005,
+      "artifact_id": 18166890256,
+      "zip_sha256": "b90968ddcace5634b99005eace537bdb1a7c5f290fdc9a40a18f25e4d87b2f4c",
+      "raw_sha": {
+        "safe-independent-local-result.json": "218abdadab4d19d15d19547ea7a947d691f227ce1b8f81481b1234edcb38028d",
+        "safe-independent-selector-parity.json": "69b9fb1c31075856be39aee5166222ff5ae6888b180bf712008309471240e062",
+        "safe-local-slot-status.json": "091b7b96347fbceb9c8ea17589f7544b406f7501c465fbc85ae8cd6cb646fc3d",
+        "safe-preimport.json": "3f951d075eed847ea1f92247556a3a9b08ae73536375841c27df7ad33077099d"
+      }
+    },
+    {
+      "label": "A",
+      "technical_status": "independently-replayed-local-participant-unranked",
+      "technical_green": true,
+      "actual_cash_only_return_percent": 11.981479,
+      "actual_720_180_181_721_ACK": [
+        720,
+        180,
+        181,
+        721,
+        true
+      ],
+      "actual_cash_minor": 111981479,
+      "flat": true,
+      "actual_paid_fee_minor": 261907,
+      "actual_turnover_minor": 523815194,
+      "actual_accepted_actions": 198,
+      "actual_positive_paid_receipts": 198,
+      "explicit_holds": 95,
+      "actual_all_market_trades": 32747,
+      "actual_all_market_shares": 2186655,
+      "actual_paid_symbol_window_cells": 14303,
+      "actual_two_sided_symbol_window_points": 14381,
+      "public_symbol_window_points": 14400,
+      "held_market_points": 592,
+      "held_quote_supported_market_points": 114,
+      "held_full_exit_market_points": 533,
+      "complete_grid_quote_mark_mdd": {
+        "decision": null,
+        "market": null
+      },
+      "complete_grid_hypothetical_full_exit_mdd": {
+        "decision": null,
+        "market": null
+      },
+      "target_actual_paid_vwap_bp": 529.8917623080538,
+      "target_ref_change_bp": 51.37695092621267,
+      "host_wall_s": 647.9022694,
+      "primary_wall_s": 136.98842309999998,
+      "selector_wall_s": 0.5057901000000129,
+      "sealed_db_bytes": 17465344,
+      "host_peak_tree_rss_bytes": 302465024,
+      "primary_peak_tree_rss_bytes": 376057856,
+      "host_peak_workspace_bytes": 151741273,
+      "artifact_id": 18165002236,
+      "zip_sha256": "b5dc23fbbacdd1ecf42c24946d1b636173c07b680bcada9ea07a68b9235b9db9",
+      "raw_sha": {
+        "safe-independent-local-result.json": "9b5b0f8e7d808e66aa82d05ea7dcbfe309cbeb9f2ebc28c82d5926bf10b38427",
+        "safe-independent-selector-parity.json": "1ede590124a291bc97974d3ab56b9a5ba1268b4490adbdc976971069769dc181",
+        "safe-local-slot-status.json": "468069f1a015efb8a2f970e4bc5b49785442d7db461a9152096a13999866c8d4",
+        "safe-preimport.json": "3f951d075eed847ea1f92247556a3a9b08ae73536375841c27df7ad33077099d"
+      }
+    },
+    {
+      "label": "B",
+      "technical_status": "independently-replayed-local-participant-unranked",
+      "technical_green": true,
+      "actual_cash_only_return_percent": 8.583034,
+      "actual_720_180_181_721_ACK": [
+        720,
+        180,
+        181,
+        721,
+        true
+      ],
+      "actual_cash_minor": 108583034,
+      "flat": true,
+      "actual_paid_fee_minor": 88067,
+      "actual_turnover_minor": 176134065,
+      "actual_accepted_actions": 46,
+      "actual_positive_paid_receipts": 46,
+      "explicit_holds": 145,
+      "actual_all_market_trades": 33022,
+      "actual_all_market_shares": 2848876,
+      "actual_paid_symbol_window_cells": 14304,
+      "actual_two_sided_symbol_window_points": 14365,
+      "public_symbol_window_points": 14400,
+      "held_market_points": 492,
+      "held_quote_supported_market_points": 59,
+      "held_full_exit_market_points": 436,
+      "complete_grid_quote_mark_mdd": {
+        "decision": null,
+        "market": null
+      },
+      "complete_grid_hypothetical_full_exit_mdd": {
+        "decision": null,
+        "market": null
+      },
+      "target_actual_paid_vwap_bp": 607.867552140037,
+      "target_ref_change_bp": 51.37695092621267,
+      "host_wall_s": 716.9026578999999,
+      "primary_wall_s": 224.1553723999998,
+      "selector_wall_s": 1.0106150999999954,
+      "sealed_db_bytes": 17420288,
+      "host_peak_tree_rss_bytes": 301416448,
+      "primary_peak_tree_rss_bytes": 374300672,
+      "host_peak_workspace_bytes": 151239276,
+      "artifact_id": 18166564329,
+      "zip_sha256": "a8afc64ab6b1ef2067590ffafc6556499993f9bdbd48f883c48dab75594cd62f",
+      "raw_sha": {
+        "safe-independent-local-result.json": "96882d5e6a1cf567d57d4bba27d08e9de853670cb16fd6dd39f013a95ccf0f3c",
+        "safe-independent-selector-parity.json": "0487cd79897131ae96b489b1bbe3fc16080f59c3114bab4984ca99a5cceda2cd",
+        "safe-local-slot-status.json": "455ef390f1b8a6cecfcdb774a330620cac222d1eed9a1101513e29b2d3e12597",
+        "safe-preimport.json": "3f951d075eed847ea1f92247556a3a9b08ae73536375841c27df7ad33077099d"
+      }
+    },
+    {
+      "label": "RANDOM",
+      "technical_status": "independently-replayed-local-participant-unranked",
+      "technical_green": true,
+      "actual_cash_only_return_percent": 6.714023,
+      "actual_720_180_181_721_ACK": [
+        720,
+        180,
+        181,
+        721,
+        true
+      ],
+      "actual_cash_minor": 106714023,
+      "flat": true,
+      "actual_paid_fee_minor": 92841,
+      "actual_turnover_minor": 185683314,
+      "actual_accepted_actions": 70,
+      "actual_positive_paid_receipts": 70,
+      "explicit_holds": 150,
+      "actual_all_market_trades": 32647,
+      "actual_all_market_shares": 2294114,
+      "actual_paid_symbol_window_cells": 14301,
+      "actual_two_sided_symbol_window_points": 14384,
+      "public_symbol_window_points": 14400,
+      "held_market_points": 684,
+      "held_quote_supported_market_points": 60,
+      "held_full_exit_market_points": 667,
+      "complete_grid_quote_mark_mdd": {
+        "decision": null,
+        "market": null
+      },
+      "complete_grid_hypothetical_full_exit_mdd": {
+        "decision": null,
+        "market": null
+      },
+      "target_actual_paid_vwap_bp": 607.5417472442532,
+      "target_ref_change_bp": 51.37695092621267,
+      "host_wall_s": 831.6163155,
+      "primary_wall_s": 230.27032570000006,
+      "selector_wall_s": 1.011762600000111,
+      "sealed_db_bytes": 17387520,
+      "host_peak_tree_rss_bytes": 303722496,
+      "primary_peak_tree_rss_bytes": 372408320,
+      "host_peak_workspace_bytes": 150162436,
+      "artifact_id": 18167886323,
+      "zip_sha256": "dcfb3f71440eb76afca47d063709916d1a1f3473628438f3e4f383870a6b7758",
+      "raw_sha": {
+        "safe-independent-local-result.json": "e1e2eeb3578323fdda89dc276888e1908c073655c6137876e1581a27b00eea53",
+        "safe-independent-selector-parity.json": "767b023d3a781ef205f2a785a2e040915ce71ed90d672d7766b069be59f95ab9",
+        "safe-local-slot-status.json": "3b5167a8ec8af954781749d11f0741f3dad19e000b850b051892804701fcd418",
+        "safe-preimport.json": "3f951d075eed847ea1f92247556a3a9b08ae73536375841c27df7ad33077099d"
+      }
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+import io,zipfile,json,hashlib,base64,urllib.request
+def h(b):return hashlib.sha256(b).hexdigest()
+def need(ok,detail):
+ if not ok:raise ValueError(detail)
+raw=urllib.request.urlopen(URL,timeout=60).read()
+need(h(raw)==ZIP_SHA,"raw safe slot ZIP digest")
+with zipfile.ZipFile(io.BytesIO(raw)) as z:
+ need(z.testzip() is None,"safe slot ZIP CRC")
+ names=z.namelist()
+ need(len(names)==len(set(names)) and all(n.rsplit("/",1)[-1] in {"safe-local-slot-status.json","safe-independent-local-result.json","safe-independent-selector-parity.json","safe-native-session-failure.json","safe-outer-local-failure.json","safe-preimport.json"} for n in names),"safe member set")
+ bs={n.rsplit("/",1)[-1]:z.read(n) for n in names}
+out={"index":3,"seed":169673649,"label":LABEL,"job_conclusion":JOB_CONCLUSION,"artifact_id":ARTIFACT_ID,"zip_sha":h(raw),"zip_bytes":len(raw),"member_count":len(names),"raw_sha":{n:h(v) for n,v in bs.items()},"technical_green":False}
+if JOB_CONCLUSION=="success":
+ need(set(bs)=={"safe-local-slot-status.json","safe-independent-local-result.json","safe-independent-selector-parity.json","safe-preimport.json"},"complete raw safe slot")
+ status=json.loads(bs["safe-local-slot-status.json"]);praw=bs["safe-independent-local-result.json"];sraw=bs["safe-independent-selector-parity.json"];primary=json.loads(praw);selector=json.loads(sraw);pi=json.loads(bs["safe-preimport.json"]);pre=json.loads(PRE_RAW)
+ pre_sha=h(PRE_RAW.encode())
+ need(pre_sha==EXPECTED_PRE_SHA,"actual StageA raw precommit identity")
+ need(h(LAUNCHER_RAW.encode())=="a07a92209dbda50cb649da1a148909d71d78099ad49c93bd9c2d2eb3da50acb9","exact trusted launcher")
+ scope={"__name__":"trusted_exact_launcher"}
+ exec(compile(LAUNCHER_RAW,"exact-launcher","exec"),scope)
+ # Inventory and private client trace are not uploaded; the native primary validates their bytes.
+ # Here verify public digest format, primary/selector/status/precommit crosslinks; no raw-inventory-access claim.
+ need(scope["hx"](primary["inventory_sha256"]) and scope["hx"](primary["client_trace_sha256"]),"private-record digest format")
+ scope["verify_safe_result"](praw,pre,pre_sha,{"client_trace_sha256":primary["client_trace_sha256"]},primary["inventory_sha256"])
+ scope["verify_selector_result"](sraw,label=LABEL,pre=pre,pre_sha=pre_sha,primary_raw=praw,client_sha=primary["client_trace_sha256"],selector_sha=status["selector_trace_sha256"],selector_verifier_sha="40dfbd75577737485e908927992a467eadee6b1b2ca14378decf7d5d3d674296")
+ need(set(status)=={"actual_execution_category","actual_host_process","actual_participant_exit_code","actual_selector_verifier_process","actual_verifier_process","block_sha256","independent_result_sha256","label","no_reroll","policy_sha256","precommit_sha256","ranking_eligible","score_eligible","selector_parity_sha256","selector_trace_sha256","status","version"},"exact native status fields")
+ need(status["label"]==LABEL and status["block_sha256"]==BLOCK_SHA and status["precommit_sha256"]==pre_sha and status["policy_sha256"]==pre["policy_sha256"] and status["version"]=="marketworld-endogenous-local-native-slot-status-v2" and status["status"]=="independently-replayed-local-participant-unranked","actual native status exact slot")
+ need(status["independent_result_sha256"]==h(praw) and status["selector_parity_sha256"]==h(sraw) and status["actual_execution_category"]==primary["actual_execution_category"] and status["no_reroll"] is True and status["ranking_eligible"] is False and status["score_eligible"] is False and type(status["actual_participant_exit_code"]) is int and status["actual_participant_exit_code"]==0,"actual native status crosslinks")
+ for k in ("actual_host_process","actual_verifier_process","actual_selector_verifier_process"):
+  proc=status[k]
+  need(proc["actual_process_exit_code"]==0 and proc["failure"] is None and proc["resource_samples"]>0 and proc["peak_sampled_tree_rss_bytes"]<=1<<30 and proc["peak_workspace_bytes"]<=1<<30,"actual native process resource/exit "+k)
+ need(pi["all_raw_package_files_equal"] is True and pi["package_files_checked"]==309 and pi["package_sha256"]=="dcc9fa7ff79261ba2307685bc25c40664e9e9585492e069bff53a8c289dd6f25","exact native source/install preimport")
+ f=primary["actual_financial_outcomes"];e=primary["actual_execution_summary"];counts=primary["actual_action_counts"];risk=primary["risk_support_diagnostics"];market=primary["market_wide_diagnostics"];liq=market["pooled_counts_and_paid_totals"]
+ flat=f["fully_flat"] is True and f["holdings_flat"] is True and f["orders_flat"] is True and e["actual_nonzero_position_count"]==e["actual_open_order_count"]==0
+ need(f["actual_settled_cash_minor"]==e["actual_cash_minor"] and f["actual_paid_fee_minor"]==e["actual_own_paid_fee_minor"]==primary["actual_independent_paid_aggregate"]["entrant_paid_fee_minor"] and f["actual_paid_turnover_minor"]==e["actual_own_turnover_minor"] and primary["verified_own_receipts"]==e["actual_own_receipt_count"] and primary["positive_paid_receipts"]==e["actual_positive_paid_receipts"],"financial/fee/receipt exact crosslinks")
+ if flat:need(f["actual_cash_only_pnl_minor"]==e["actual_cash_minor"]-100_000_000,"flat actual cash P&L")
+ need(selector["actual_action_count"]==counts["entrant_actions"],"selector regenerated action count")
+ out.update(technical_green=True,technical_status=status["status"],actual_720_180_181_721_ACK=[primary["actual_market_windows"],primary["actual_decisions"],primary["independently_verified_own_cuts"],primary["verified_risk_paid_cuts"],primary["actual_terminal_ack"]],flat=flat,financial=f,settlement=e,actual_cash_only_return_percent=((e["actual_cash_minor"]-100_000_000)/1_000_000 if flat else None),action_counts=counts,receipt_count=primary["verified_own_receipts"],positive_paid_receipts=primary["positive_paid_receipts"],hold_count=selector["actual_explicit_hold_count"],risk_market_grid=risk["market_grid"],risk_decision_grid=risk["decision_grid"],risk_drawdown_quote=risk["complete_grid_quote_mark_mdd"],risk_drawdown_exit=risk["complete_grid_hypothetical_full_exit_mdd_not_realized"],liquidity=liq,target_paid_vwap=market["descriptive_public_physical_target_response"],resources=primary["resources"],host=status["actual_host_process"],primary_process=status["actual_verifier_process"],selector_process=status["actual_selector_verifier_process"],actor_generations=primary["endogenous_actor_replay"]["actual_independent_actor_generations"],safe_projectors_crosslinks_verified=True)
+else:
+ out["safe_failure_records"]={n:json.loads(v) for n,v in bs.items() if n.endswith("failure.json") or n=="safe-local-slot-status.json"}
+print("RESULT="+json.dumps({"summary":out,"files":{n:v.decode() for n,v in bs.items()},"raw_zip_base64":base64.b64encode(raw).decode()},sort_keys=True))

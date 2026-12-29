@@ -1,0 +1,710 @@
+{
+  "action_counts": {
+    "background_formal_actions": 146777,
+    "entrant_accepted": 70,
+    "entrant_actions": 70,
+    "entrant_party_fills": 70,
+    "entrant_rejected": 0
+  },
+  "actor_generations": 84000,
+  "actual_720_180_181_721_ACK": [
+    720,
+    180,
+    181,
+    721,
+    true
+  ],
+  "actual_cash_only_return_percent": 6.714023,
+  "artifact_id": 18167886323,
+  "financial": {
+    "actual_cash_only_pnl_minor": 6714023,
+    "actual_last_trade_mark_equity_minor": 106714023,
+    "actual_paid_fee_minor": 92841,
+    "actual_paid_turnover_minor": 185683314,
+    "actual_settled_cash_minor": 106714023,
+    "fully_flat": true,
+    "holdings_flat": true,
+    "hypothetical_exit_equity_minor": 106714023,
+    "orders_flat": true,
+    "terminal_fully_immediately_executable": true,
+    "terminal_quote_supported": true
+  },
+  "flat": true,
+  "hold_count": 150,
+  "host": {
+    "actual_process_exit_code": 0,
+    "failure": null,
+    "label": "host",
+    "peak_db_bytes": 64946176,
+    "peak_sampled_tree_rss_bytes": 303722496,
+    "peak_workspace_bytes": 150162436,
+    "resource_samples": 1650,
+    "scope": "sampled trusted same-owner process tree; not hostile sandbox",
+    "wall_seconds": 831.6163155
+  },
+  "index": 3,
+  "job_conclusion": "success",
+  "label": "RANDOM",
+  "liquidity": {
+    "actual_trade_count": 32647,
+    "actual_turnover_minor": 6758004566,
+    "actual_volume_shares": 2294114,
+    "ask_missing_points": 8,
+    "bid_missing_points": 8,
+    "crossed_two_sided_points": 0,
+    "distinct_market_windows_with_any_trade": 720,
+    "halted_points": 0,
+    "locked_two_sided_points": 0,
+    "neither_side_points": 0,
+    "nonhalted_ordered_two_sided_points": 14384,
+    "nonhalted_points": 14400,
+    "nonhalted_two_sided_points": 14384,
+    "public_symbol_window_points": 14400,
+    "traded_symbol_window_cells": 14301,
+    "two_sided_points": 14384
+  },
+  "member_count": 4,
+  "positive_paid_receipts": 70,
+  "primary_process": {
+    "actual_process_exit_code": 0,
+    "failure": null,
+    "label": "verifier",
+    "peak_db_bytes": 17387520,
+    "peak_sampled_tree_rss_bytes": 372408320,
+    "peak_workspace_bytes": 58575381,
+    "resource_samples": 457,
+    "scope": "sampled trusted same-owner process tree; not hostile sandbox",
+    "wall_seconds": 230.27032570000006
+  },
+  "raw_sha": {
+    "safe-independent-local-result.json": "e1e2eeb3578323fdda89dc276888e1908c073655c6137876e1581a27b00eea53",
+    "safe-independent-selector-parity.json": "767b023d3a781ef205f2a785a2e040915ce71ed90d672d7766b069be59f95ab9",
+    "safe-local-slot-status.json": "3b5167a8ec8af954781749d11f0741f3dad19e000b850b051892804701fcd418",
+    "safe-preimport.json": "3f951d075eed847ea1f92247556a3a9b08ae73536375841c27df7ad33077099d"
+  },
+  "receipt_count": 70,
+  "resources": {
+    "host_recorded_elapsed_wall_seconds": 827.7168939000001,
+    "host_recorded_pre_compaction_database_bytes": 64946176,
+    "host_sampled_peak_operator_process_rss_bytes": 216494080,
+    "host_sampled_peak_operator_root_workspace_bytes": 92396973,
+    "independently_verified_sealed_database_bytes": 17387520,
+    "scope": "host process/root samples and host elapsed record; not independent total-process or system peak, not a market-clock duration"
+  },
+  "risk_decision_grid": {
+    "best_level_depth_and_age": {
+      "ask": {
+        "fresh_depth_bps_of_required": {
+          "count": 1351,
+          "max": 71950000,
+          "median": 1038541,
+          "min": 86
+        },
+        "fully_stale_top_held_cells": 0,
+        "newest_age_ticks": {
+          "count": 1351,
+          "max": 0,
+          "median": 0,
+          "min": 0
+        },
+        "oldest_age_ticks": {
+          "count": 1351,
+          "max": 0,
+          "median": 0,
+          "min": 0
+        },
+        "own_equal_top_held_cells": 0,
+        "own_top_present_held_cells": 0,
+        "own_would_supply_missing_or_improve_top_held_cells": 0,
+        "partly_stale_top_held_cells": 0,
+        "top_present_held_cells": 1351,
+        "total_depth_bps_of_required": {
+          "count": 1351,
+          "max": 71950000,
+          "median": 1038541,
+          "min": 86
+        }
+      },
+      "bid": {
+        "fresh_depth_bps_of_required": {
+          "count": 1352,
+          "max": 76310000,
+          "median": 1267340,
+          "min": 86
+        },
+        "fully_stale_top_held_cells": 0,
+        "newest_age_ticks": {
+          "count": 1352,
+          "max": 0,
+          "median": 0,
+          "min": 0
+        },
+        "oldest_age_ticks": {
+          "count": 1352,
+          "max": 0,
+          "median": 0,
+          "min": 0
+        },
+        "own_equal_top_held_cells": 0,
+        "own_top_present_held_cells": 0,
+        "own_would_supply_missing_or_improve_top_held_cells": 0,
+        "partly_stale_top_held_cells": 0,
+        "top_present_held_cells": 1352,
+        "total_depth_bps_of_required": {
+          "count": 1352,
+          "max": 76310000,
+          "median": 1267340,
+          "min": 86
+        }
+      }
+    },
+    "by_public_instrument_aggregate": {
+      "F01": {
+        "exit_residual_points": 0,
+        "held_points": 84,
+        "quote_unsupported_points": 32
+      },
+      "F04": {
+        "exit_residual_points": 0,
+        "held_points": 20,
+        "quote_unsupported_points": 6
+      },
+      "F05": {
+        "exit_residual_points": 0,
+        "held_points": 74,
+        "quote_unsupported_points": 32
+      },
+      "F06": {
+        "exit_residual_points": 0,
+        "held_points": 171,
+        "quote_unsupported_points": 59
+      },
+      "F07": {
+        "exit_residual_points": 4,
+        "held_points": 42,
+        "quote_unsupported_points": 15
+      },
+      "F09": {
+        "exit_residual_points": 0,
+        "held_points": 48,
+        "quote_unsupported_points": 11
+      },
+      "F10": {
+        "exit_residual_points": 0,
+        "held_points": 6,
+        "quote_unsupported_points": 4
+      },
+      "F11": {
+        "exit_residual_points": 0,
+        "held_points": 48,
+        "quote_unsupported_points": 0
+      },
+      "F12": {
+        "exit_residual_points": 0,
+        "held_points": 92,
+        "quote_unsupported_points": 26
+      },
+      "F13": {
+        "exit_residual_points": 0,
+        "held_points": 146,
+        "quote_unsupported_points": 52
+      },
+      "F14": {
+        "exit_residual_points": 0,
+        "held_points": 39,
+        "quote_unsupported_points": 4
+      },
+      "F15": {
+        "exit_residual_points": 0,
+        "held_points": 156,
+        "quote_unsupported_points": 0
+      },
+      "F16": {
+        "exit_residual_points": 0,
+        "held_points": 116,
+        "quote_unsupported_points": 25
+      },
+      "F17": {
+        "exit_residual_points": 0,
+        "held_points": 158,
+        "quote_unsupported_points": 78
+      },
+      "F18": {
+        "exit_residual_points": 0,
+        "held_points": 72,
+        "quote_unsupported_points": 32
+      },
+      "F19": {
+        "exit_residual_points": 0,
+        "held_points": 48,
+        "quote_unsupported_points": 0
+      },
+      "F20": {
+        "exit_residual_points": 0,
+        "held_points": 32,
+        "quote_unsupported_points": 7
+      }
+    },
+    "cash_only_points": 10,
+    "fully_immediately_executable_points_including_cash_only": 177,
+    "grid_points": 181,
+    "held_fully_immediately_executable_points": 167,
+    "held_not_fully_immediately_executable_points": 4,
+    "held_points": 171,
+    "held_quote_supported_points": 22,
+    "held_quote_unsupported_points": 149,
+    "held_symbol_cells": 1352,
+    "held_symbol_count_histogram": {
+      "0": 10,
+      "2": 1,
+      "3": 6,
+      "4": 6,
+      "5": 6,
+      "6": 12,
+      "7": 12,
+      "8": 54,
+      "9": 50,
+      "10": 24
+    },
+    "hypothetical_exit_fee_minor_per_held_point_not_actual_or_summed": {
+      "count": 171,
+      "max": 17140,
+      "median": 15016,
+      "min": 1357
+    },
+    "hypothetical_exit_gross_minor_per_held_point_not_actual_or_summed": {
+      "count": 171,
+      "max": 34279587,
+      "median": 30032393,
+      "min": 2714246
+    },
+    "independent_quote_mark_less_full_hypothetical_exit_twice_minor_per_held_joint_point": {
+      "count": 21,
+      "max": 90988,
+      "median": 72324,
+      "min": 5026
+    },
+    "nonexclusive_unsupported_reason_held_symbol_cells": {
+      "ask_age_only_best_level_below_required": 0,
+      "ask_missing": 1,
+      "ask_total_best_level_below_required": 205,
+      "bid_age_only_best_level_below_required": 0,
+      "bid_missing": 0,
+      "bid_total_best_level_below_required": 180,
+      "halted": 0,
+      "independent_locked_or_crossed_two_sided_top": 0
+    },
+    "nonexclusive_unsupported_reason_points": {
+      "ask_age_only_best_level_below_required": 0,
+      "ask_missing": 1,
+      "ask_total_best_level_below_required": 114,
+      "bid_age_only_best_level_below_required": 0,
+      "bid_missing": 0,
+      "bid_total_best_level_below_required": 112,
+      "halted": 0,
+      "independent_locked_or_crossed_two_sided_top": 0
+    },
+    "quote_supported_points_including_cash_only": 32,
+    "quote_unsupported_held_symbol_cells": 383,
+    "residual_fraction_floored_bps_per_held_symbol_cell": {
+      "count": 1352,
+      "max": 9929,
+      "median": 0,
+      "min": 0
+    },
+    "residual_unsold_held_symbol_cells": 4,
+    "signed_last_trade_mark_less_full_hypothetical_exit_minor_per_held_full_point": {
+      "count": 167,
+      "max": 511272,
+      "median": 46072,
+      "min": 3669
+    },
+    "small_entrant_involved_print_held_symbol_cells": 0,
+    "unsupported_held_symbol_cells_that_would_pass_if_own_top_included_diagnostic_only": 0,
+    "unsupported_points_that_would_pass_if_own_top_included_diagnostic_only": 0
+  },
+  "risk_drawdown_exit": {
+    "decision": null,
+    "market": null
+  },
+  "risk_drawdown_quote": {
+    "decision": null,
+    "market": null
+  },
+  "risk_market_grid": {
+    "best_level_depth_and_age": {
+      "ask": {
+        "fresh_depth_bps_of_required": {
+          "count": 5403,
+          "max": 71960000,
+          "median": 1018800,
+          "min": 86
+        },
+        "fully_stale_top_held_cells": 0,
+        "newest_age_ticks": {
+          "count": 5403,
+          "max": 0,
+          "median": 0,
+          "min": 0
+        },
+        "oldest_age_ticks": {
+          "count": 5403,
+          "max": 0,
+          "median": 0,
+          "min": 0
+        },
+        "own_equal_top_held_cells": 0,
+        "own_top_present_held_cells": 0,
+        "own_would_supply_missing_or_improve_top_held_cells": 0,
+        "partly_stale_top_held_cells": 0,
+        "top_present_held_cells": 5403,
+        "total_depth_bps_of_required": {
+          "count": 5403,
+          "max": 71960000,
+          "median": 1018800,
+          "min": 86
+        }
+      },
+      "bid": {
+        "fresh_depth_bps_of_required": {
+          "count": 5407,
+          "max": 76310000,
+          "median": 1166111,
+          "min": 86
+        },
+        "fully_stale_top_held_cells": 0,
+        "newest_age_ticks": {
+          "count": 5407,
+          "max": 0,
+          "median": 0,
+          "min": 0
+        },
+        "oldest_age_ticks": {
+          "count": 5407,
+          "max": 0,
+          "median": 0,
+          "min": 0
+        },
+        "own_equal_top_held_cells": 0,
+        "own_top_present_held_cells": 0,
+        "own_would_supply_missing_or_improve_top_held_cells": 0,
+        "partly_stale_top_held_cells": 0,
+        "top_present_held_cells": 5407,
+        "total_depth_bps_of_required": {
+          "count": 5407,
+          "max": 76310000,
+          "median": 1166111,
+          "min": 86
+        }
+      }
+    },
+    "by_public_instrument_aggregate": {
+      "F01": {
+        "exit_residual_points": 0,
+        "held_points": 336,
+        "quote_unsupported_points": 119
+      },
+      "F04": {
+        "exit_residual_points": 0,
+        "held_points": 80,
+        "quote_unsupported_points": 33
+      },
+      "F05": {
+        "exit_residual_points": 0,
+        "held_points": 296,
+        "quote_unsupported_points": 121
+      },
+      "F06": {
+        "exit_residual_points": 0,
+        "held_points": 684,
+        "quote_unsupported_points": 232
+      },
+      "F07": {
+        "exit_residual_points": 17,
+        "held_points": 168,
+        "quote_unsupported_points": 55
+      },
+      "F09": {
+        "exit_residual_points": 0,
+        "held_points": 192,
+        "quote_unsupported_points": 55
+      },
+      "F10": {
+        "exit_residual_points": 0,
+        "held_points": 24,
+        "quote_unsupported_points": 14
+      },
+      "F11": {
+        "exit_residual_points": 0,
+        "held_points": 192,
+        "quote_unsupported_points": 0
+      },
+      "F12": {
+        "exit_residual_points": 0,
+        "held_points": 368,
+        "quote_unsupported_points": 99
+      },
+      "F13": {
+        "exit_residual_points": 0,
+        "held_points": 584,
+        "quote_unsupported_points": 200
+      },
+      "F14": {
+        "exit_residual_points": 0,
+        "held_points": 156,
+        "quote_unsupported_points": 22
+      },
+      "F15": {
+        "exit_residual_points": 0,
+        "held_points": 624,
+        "quote_unsupported_points": 0
+      },
+      "F16": {
+        "exit_residual_points": 0,
+        "held_points": 464,
+        "quote_unsupported_points": 141
+      },
+      "F17": {
+        "exit_residual_points": 0,
+        "held_points": 632,
+        "quote_unsupported_points": 343
+      },
+      "F18": {
+        "exit_residual_points": 0,
+        "held_points": 288,
+        "quote_unsupported_points": 136
+      },
+      "F19": {
+        "exit_residual_points": 0,
+        "held_points": 192,
+        "quote_unsupported_points": 0
+      },
+      "F20": {
+        "exit_residual_points": 0,
+        "held_points": 128,
+        "quote_unsupported_points": 32
+      }
+    },
+    "cash_only_points": 37,
+    "fully_immediately_executable_points_including_cash_only": 704,
+    "grid_points": 721,
+    "held_fully_immediately_executable_points": 667,
+    "held_not_fully_immediately_executable_points": 17,
+    "held_points": 684,
+    "held_quote_supported_points": 60,
+    "held_quote_unsupported_points": 624,
+    "held_symbol_cells": 5408,
+    "held_symbol_count_histogram": {
+      "0": 37,
+      "2": 4,
+      "3": 24,
+      "4": 24,
+      "5": 24,
+      "6": 48,
+      "7": 48,
+      "8": 216,
+      "9": 200,
+      "10": 96
+    },
+    "hypothetical_exit_fee_minor_per_held_point_not_actual_or_summed": {
+      "count": 684,
+      "max": 17140,
+      "median": 15010,
+      "min": 1357
+    },
+    "hypothetical_exit_gross_minor_per_held_point_not_actual_or_summed": {
+      "count": 684,
+      "max": 34279587,
+      "median": 30020363.5,
+      "min": 2713652
+    },
+    "independent_quote_mark_less_full_hypothetical_exit_twice_minor_per_held_joint_point": {
+      "count": 56,
+      "max": 90988,
+      "median": 67530.5,
+      "min": 5026
+    },
+    "nonexclusive_unsupported_reason_held_symbol_cells": {
+      "ask_age_only_best_level_below_required": 0,
+      "ask_missing": 5,
+      "ask_total_best_level_below_required": 830,
+      "bid_age_only_best_level_below_required": 0,
+      "bid_missing": 1,
+      "bid_total_best_level_below_required": 783,
+      "halted": 0,
+      "independent_locked_or_crossed_two_sided_top": 0
+    },
+    "nonexclusive_unsupported_reason_points": {
+      "ask_age_only_best_level_below_required": 0,
+      "ask_missing": 5,
+      "ask_total_best_level_below_required": 481,
+      "bid_age_only_best_level_below_required": 0,
+      "bid_missing": 1,
+      "bid_total_best_level_below_required": 486,
+      "halted": 0,
+      "independent_locked_or_crossed_two_sided_top": 0
+    },
+    "quote_supported_points_including_cash_only": 97,
+    "quote_unsupported_held_symbol_cells": 1602,
+    "residual_fraction_floored_bps_per_held_symbol_cell": {
+      "count": 5408,
+      "max": 10000,
+      "median": 0,
+      "min": 0
+    },
+    "residual_unsold_held_symbol_cells": 17,
+    "signed_last_trade_mark_less_full_hypothetical_exit_minor_per_held_full_point": {
+      "count": 667,
+      "max": 511272,
+      "median": 45423,
+      "min": -28140
+    },
+    "small_entrant_involved_print_held_symbol_cells": 6,
+    "unsupported_held_symbol_cells_that_would_pass_if_own_top_included_diagnostic_only": 0,
+    "unsupported_points_that_would_pass_if_own_top_included_diagnostic_only": 0
+  },
+  "safe_projectors_crosslinks_verified": true,
+  "seed": 169673649,
+  "selector_process": {
+    "actual_process_exit_code": 0,
+    "failure": null,
+    "label": "selector-verifier",
+    "peak_db_bytes": 17387520,
+    "peak_sampled_tree_rss_bytes": 58032128,
+    "peak_workspace_bytes": 58576460,
+    "resource_samples": 2,
+    "scope": "sampled trusted same-owner process tree; not hostile sandbox",
+    "wall_seconds": 1.011762600000111
+  },
+  "settlement": {
+    "actual_cash_minor": 106714023,
+    "actual_nonzero_position_count": 0,
+    "actual_open_order_count": 0,
+    "actual_own_fee_remainder": 6570,
+    "actual_own_paid_fee_minor": 92841,
+    "actual_own_receipt_count": 70,
+    "actual_own_turnover_minor": 185683314,
+    "actual_positive_paid_receipts": 70,
+    "actual_terminal_records_sha256": "fe329f09c24a62c86d4d8236ff24a87fb6325855cc063d492badfef1c1a996e7",
+    "category": "own-fills-positive-fee",
+    "fee_execution_binding_sha256": "7bbf18ed35e6492dac266348a0fd32f0a2e499f66c268d5807918404021f8593",
+    "independent_own_receipts_sha256": "1930c82ebf7008b0482d315307ff81840367fe28cad238d7e3120227f7a981b1",
+    "independent_terminal_fee_state_sha256": "e5c82aedbbe63bdb010a167c26ffec580c260ef46d409283e98ca87c65c7c00c",
+    "plan_commitment": "5f14c0abb95c55fcb9b817a4b1b44cf055c6f63523ceefdb12d526a3b34d95d3",
+    "ranking_eligible": false,
+    "score_eligible": false,
+    "terminal_completion_profile": "trusted-owner-bound-preview-completion-v1",
+    "transport_commitment": "7278f0671486dd33ad0a180483bab94a8accd17f983d578d81d1d22f7c09e756",
+    "version": "marketworld-bound-local-preview-actual-outcome-v1"
+  },
+  "target_paid_vwap": {
+    "causal_inference": false,
+    "complete_actual_vwap_target_symbols": 4,
+    "equal_symbol_mean_actual_vwap_change_bps": 607.5417472442532,
+    "equal_symbol_mean_published_reference_change_bps": 51.37695092621267,
+    "per_public_target_symbol": {
+      "F01": {
+        "actual_daily_vwap_pre_post_change_bps": 760.383181977709,
+        "post": {
+          "actual_paid_turnover_minor": 11332202,
+          "actual_paid_volume_shares": 3367,
+          "actually_traded_symbol_days": 3,
+          "equal_day_mean_actual_daily_vwap_minor": 3357.827694565728,
+          "equal_day_mean_published_day_close_reference_minor": 4376.333333333333,
+          "expected_symbol_days": 3
+        },
+        "pre": {
+          "actual_paid_turnover_minor": 10670117,
+          "actual_paid_volume_shares": 3422,
+          "actually_traded_symbol_days": 3,
+          "equal_day_mean_actual_daily_vwap_minor": 3120.546580710683,
+          "equal_day_mean_published_day_close_reference_minor": 4325,
+          "expected_symbol_days": 3
+        },
+        "published_reference_pre_post_change_bps": 118.6897880539499
+      },
+      "F06": {
+        "actual_daily_vwap_pre_post_change_bps": 722.5936666266314,
+        "post": {
+          "actual_paid_turnover_minor": 6548987,
+          "actual_paid_volume_shares": 2083,
+          "actually_traded_symbol_days": 3,
+          "equal_day_mean_actual_daily_vwap_minor": 3144.625536950184,
+          "equal_day_mean_published_day_close_reference_minor": 4075.6666666666665,
+          "expected_symbol_days": 3
+        },
+        "pre": {
+          "actual_paid_turnover_minor": 9542227,
+          "actual_paid_volume_shares": 3266,
+          "actually_traded_symbol_days": 3,
+          "equal_day_mean_actual_daily_vwap_minor": 2932.7097852617735,
+          "equal_day_mean_published_day_close_reference_minor": 4028.3333333333335,
+          "expected_symbol_days": 3
+        },
+        "published_reference_pre_post_change_bps": 117.50103434009102
+      },
+      "F11": {
+        "actual_daily_vwap_pre_post_change_bps": 22.3294228596566,
+        "post": {
+          "actual_paid_turnover_minor": 8640825,
+          "actual_paid_volume_shares": 2565,
+          "actually_traded_symbol_days": 3,
+          "equal_day_mean_actual_daily_vwap_minor": 3368.7000875727554,
+          "equal_day_mean_published_day_close_reference_minor": 3407,
+          "expected_symbol_days": 3
+        },
+        "pre": {
+          "actual_paid_turnover_minor": 5271839,
+          "actual_paid_volume_shares": 1569,
+          "actually_traded_symbol_days": 3,
+          "equal_day_mean_actual_daily_vwap_minor": 3361.194733720466,
+          "equal_day_mean_published_day_close_reference_minor": 3412.3333333333335,
+          "expected_symbol_days": 3
+        },
+        "published_reference_pre_post_change_bps": -15.629578978216275
+      },
+      "F16": {
+        "actual_daily_vwap_pre_post_change_bps": 924.8607175130159,
+        "post": {
+          "actual_paid_turnover_minor": 3608970,
+          "actual_paid_volume_shares": 1451,
+          "actually_traded_symbol_days": 3,
+          "equal_day_mean_actual_daily_vwap_minor": 2482.9018595109146,
+          "equal_day_mean_published_day_close_reference_minor": 2211,
+          "expected_symbol_days": 3
+        },
+        "pre": {
+          "actual_paid_turnover_minor": 6870190,
+          "actual_paid_volume_shares": 3044,
+          "actually_traded_symbol_days": 3,
+          "equal_day_mean_actual_daily_vwap_minor": 2272.7080222915038,
+          "equal_day_mean_published_day_close_reference_minor": 2214.3333333333335,
+          "expected_symbol_days": 3
+        },
+        "published_reference_pre_post_change_bps": -15.053439710973958
+      }
+    },
+    "post_public_days": [
+      10,
+      11,
+      12
+    ],
+    "pre_public_days": [
+      3,
+      4,
+      5
+    ],
+    "public_target_symbols": [
+      "F01",
+      "F06",
+      "F11",
+      "F16"
+    ],
+    "scope": "all paid trade parties per day; equal-day daily VWAP then equal-symbol relative change; missing day null; last published reference not traded price; no H0 comparison",
+    "status": "descriptive_single_shocked_arm_not_causal"
+  },
+  "technical_green": true,
+  "technical_status": "independently-replayed-local-participant-unranked",
+  "zip_bytes": 24239,
+  "zip_sha": "dcfb3f71440eb76afca47d063709916d1a1f3473628438f3e4f383870a6b7758"
+}
