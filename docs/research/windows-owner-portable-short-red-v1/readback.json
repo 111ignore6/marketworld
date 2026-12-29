@@ -1,0 +1,17 @@
+{
+  "run_id": 52554069081,
+  "job_id": 162604413584,
+  "build_job_id": 162603690932,
+  "run_head": "1ac5549381c1615c301374607cc49e8dae2a3384",
+  "candidate_artifact_id": 18156914830,
+  "candidate_outer_sha256": "d0caab405b8a912f414be110c9f8b0df2b405bd0ac896830931b30b8d83b1728",
+  "short_safe_artifact_id": 18158112277,
+  "short_safe_zip_sha256": "8689cf858500963b07b5b657d81cd668063f15ba1177d35a14b0a13def43f689",
+  "short_safe_status_sha256": "398ffdf3c76c79ca2f45ede92f7ce99c42d4c2c4faa5acf7a9ef58b7a0de0d8c",
+  "phase": "static-verified then legacy free simulator startup no announce",
+  "log_failure": "RuntimeError: host did not announce (test_endogenous_product_portable.py line 157 -> read_json_first)",
+  "package_build_success": true,
+  "new_owner_market_started": false,
+  "legacy_market_completion": false,
+  "why": "Actual failure cause not yet proven. Test harness used list argv with cmd /C embedded quotation unlike previous verified PR56 command-string adapter. Corrected harness will reuse unchanged actual package."
+}
