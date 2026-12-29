@@ -1,0 +1,174 @@
+{
+  "version": "windows-delivered-legacy-million-requalification-safe-readback-v1",
+  "run_id": 52560817341,
+  "run_head": "d8b4db3772db867d64ec123a1abb437ecf4b184c",
+  "job_id": 162627267156,
+  "run_conclusion": "failure",
+  "artifact_id": 18161997168,
+  "artifact_sha256": "f4d005bfec8b82e5b6f1d37d99e8bbd3f4d2cad5ab37f21492463cd88fde18e4",
+  "exact_raw_artifact_crc_verified": true,
+  "scope": "One native Windows run through exact delivered legacy runtime; 100/1000, 600 formal windows, fixed engineering seed42 supply_crisis, no actual current endogenous market extreme or formal score/leaderboard qualification.",
+  "conclusion": "Underlying actual legacy market and independent recovery successful; outer resource gate successful. Workflow remains RED due to wrapper-only post-completion latency readback KeyError, no rerun.",
+  "postprocessing_error": {
+    "function": "read_latency",
+    "line": 61,
+    "exception_class": "KeyError",
+    "missing_field": "decision_wall_seconds",
+    "detail": "Fast-forward default TrialTiming is not externally_budgeted; per-window field not emitted, actual external process budget enforced independently. Aggregate measured decision mean available; percentiles absent; no estimation or rerun."
+  },
+  "readback": {
+    "actual_decision_mean_ms": 1.616257666664751,
+    "actual_driver_green": true,
+    "actual_driver_status": "completed_recovered",
+    "actual_durable_actions": 1086713,
+    "actual_outer_green": true,
+    "actual_outer_monitor": {
+      "guard_failure": null,
+      "sampled_max_live_tree_cpu_seconds": 625.140625,
+      "sampled_peak_run_workspace_bytes": 776773365,
+      "sampled_peak_tree_rss_bytes": 346001408,
+      "samples": 672,
+      "scope": "1s observed entire live process-tree RSS/CPU and run-dir workspace incl logs; sampled, not hard quota or exact total CPU"
+    },
+    "actual_wrapper_exit_code": 0,
+    "background_actions": 1086121,
+    "checkpoint": {
+      "committed_automatic": 599,
+      "due_automatic": 599,
+      "scope": "formal_advances_and_terminal",
+      "terminal_written": true
+    },
+    "driver_checks": {
+      "actual_external_trader": true,
+      "complete": true,
+      "configuration": true,
+      "counts": true,
+      "fixed_limits": true,
+      "independent_score": true,
+      "million_actions": true,
+      "no_checkpoint_skip": true,
+      "recovery": true,
+      "terminal_compaction": true
+    },
+    "entrant_actions": 592,
+    "filling_actions": 190787,
+    "formal_phase_mean_window_ms": 649.31093,
+    "independent_score": {
+      "downside_deviation": 3.5174574865316874e-8,
+      "end_tick": 601,
+      "final_equity_minor": 100001594,
+      "initial_equity_minor": 100000000,
+      "maximum_drawdown": 0.00000204,
+      "metric_version": "marketworld-equity-v1",
+      "observation_count": 602,
+      "period_count": 601,
+      "period_ticks": 1,
+      "period_volatility": 1.0563144485402269e-7,
+      "positive_period_ratio": 0.46422628951747086,
+      "start_tick": 0,
+      "total_return": 0.00001593999999993656
+    },
+    "last_partial_phase": {
+      "checkpoint_committed_automatic": 599,
+      "checkpoint_due_automatic": 599,
+      "completed_windows": 600,
+      "elapsed_seconds": 670.5933024999999,
+      "execution_receipt_submit_cancel_actions": 1086713,
+      "phase": "final_report_ready"
+    },
+    "latency_percentiles": null,
+    "latency_percentiles_available": false,
+    "legacy_only": true,
+    "nested_phase_cpu_not_additive": {
+      "checkpoint_prefix_restore": {
+        "calls": 4,
+        "cpu_seconds": 138.53125,
+        "wall_seconds": 139.5332410000002
+      },
+      "hash_verification": {
+        "calls": 6,
+        "cpu_seconds": 122.59375,
+        "wall_seconds": 123.39920119999977
+      },
+      "matching_and_decisions": {
+        "calls": 1,
+        "cpu_seconds": 349.25,
+        "wall_seconds": 396.8351935999999
+      },
+      "seal_and_independent_replay": {
+        "calls": 1,
+        "cpu_seconds": 269.203125,
+        "wall_seconds": 272.4714367
+      },
+      "sqlite_commit_sync": {
+        "calls": 9095,
+        "cpu_seconds": 23.484375,
+        "wall_seconds": 63.35330229999897
+      },
+      "sqlite_transaction_body": {
+        "calls": 9094,
+        "cpu_seconds": 263.21875,
+        "wall_seconds": 266.8492912000032
+      }
+    },
+    "outer_elapsed": 674.7473583,
+    "package_sha256": "b0ecb168d08edaf0d92ce68122079f96adb833841f92dd03e57ce93b6face01d",
+    "peak_observed_rss_bytes": 346001408,
+    "peak_observed_workspace_bytes": 777095515,
+    "raw_sha": {
+      "experiment/public-evidence.json": "9b5ae49a3c5a3e4303ee9ce9d9cb7844c1ef2bfb96df8c546af3289f356e0ecf",
+      "safe-delivered-million.json": "a52c5dca223d00d7341af3e1850f2dbb305fdab2158a414ade183ac496b640b0"
+    },
+    "retained_database_bytes": 64536576,
+    "retained_workspace_before_report_bytes": 64976122,
+    "same_historical_semantics": true,
+    "source_commit": "2d1b98c4c33e10dd36eae12406fc0207dd77ea10",
+    "state_fingerprint": "5cbdf7fcb3daa7f6ac17cc1351066640305ae702bbfb006902b6fe44cf079765",
+    "terminal_compaction": {
+      "after_free_pages": 0,
+      "after_pages": 15756,
+      "before_free_pages": 81461,
+      "before_pages": 97316,
+      "chunks": 41,
+      "fully_reclaimed": true,
+      "page_budget": 262144,
+      "page_size": 4096,
+      "reclaimed_bytes": 334069760,
+      "remaining_free_bytes": 0
+    },
+    "worker_storage": {
+      "durable_submit_cancel_actions": 1086713,
+      "retained_database_bytes": 64536576,
+      "retained_database_bytes_per_submit_cancel_action": 59.386954973392236,
+      "retained_workspace_before_report_bytes": 64976122,
+      "sampled_peak_rss_bytes": 313131008,
+      "sampled_peak_sqlite_sidecar_bytes": 378051200,
+      "sampled_peak_workspace_bytes": 777095515,
+      "sqlite_freelist_pages": 0,
+      "sqlite_nonfree_page_bytes": 64536576,
+      "sqlite_page_count": 15756,
+      "sqlite_page_size_bytes": 4096,
+      "sqlite_reusable_page_bytes": 0
+    },
+    "worker_timing": {
+      "completed_decision_wall_seconds": 0.9697545999988506,
+      "decision_budget_seconds": 30,
+      "elapsed_since_formal_start_including_failure_cleanup": null,
+      "external_decision_enforced": true,
+      "formal_window_seconds": 389.58655799999997,
+      "http_listener_start_seconds": null,
+      "http_ready_wait_seconds": null,
+      "mode": "fast-forward",
+      "preformal_setup_seconds": 1.1094158000000789,
+      "process_spawn_seconds": 0,
+      "schedule": null,
+      "seal_and_independent_replay_seconds": 272.4718223,
+      "terminal_finalize_seconds": 7.183806300000015,
+      "transport": "process"
+    },
+    "worker_wall": 670.593967,
+    "wrapper_failure_class": "KeyError",
+    "wrapper_phase": "driver-readback",
+    "wrapper_status": "failed"
+  }
+}

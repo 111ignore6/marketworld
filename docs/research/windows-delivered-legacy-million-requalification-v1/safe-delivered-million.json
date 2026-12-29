@@ -1,0 +1,59 @@
+{
+  "background_group_traders": 256,
+  "background_traders": 1000,
+  "checkpoint_layout": "lab-equity-history-v1",
+  "companies": 100,
+  "durability": {
+    "journal_mode": "delete",
+    "synchronous": "FULL"
+  },
+  "existing_driver_status": "completed_recovered",
+  "existing_public_evidence_sha256": "9b5ae49a3c5a3e4303ee9ce9d9cb7844c1ef2bfb96df8c546af3289f356e0ecf",
+  "failure_class": "KeyError",
+  "formal_windows": 600,
+  "history_mode": "reference",
+  "installed_package_bytes": 122920665,
+  "last_partial_phase": {
+    "checkpoint_committed_automatic": 599,
+    "checkpoint_due_automatic": 599,
+    "completed_windows": 600,
+    "elapsed_seconds": 670.5933024999999,
+    "execution_receipt_submit_cancel_actions": 1086713,
+    "phase": "final_report_ready"
+  },
+  "liquidity_profile": "legacy",
+  "outer_elapsed_seconds": 674.7473583,
+  "outer_monitor": {
+    "guard_failure": null,
+    "sampled_max_live_tree_cpu_seconds": 625.140625,
+    "sampled_peak_run_workspace_bytes": 776773365,
+    "sampled_peak_tree_rss_bytes": 346001408,
+    "samples": 672,
+    "scope": "1s observed entire live process-tree RSS/CPU and run-dir workspace incl logs; sampled, not hard quota or exact total CPU"
+  },
+  "outer_wall_limit_seconds": 960,
+  "package_bytes": 54059940,
+  "package_sha256": "b0ecb168d08edaf0d92ce68122079f96adb833841f92dd03e57ce93b6face01d",
+  "phase": "driver-readback",
+  "process_exit_code": 0,
+  "range_codec": "zstd-9",
+  "ranking_eligible": false,
+  "required_durable_submit_cancel_actions": 1000000,
+  "sampled_tree_rss_limit_bytes": 1073741824,
+  "scenario": "supply_crisis",
+  "scope": "one legacy/reference-history economic engine stress, not new fixed20/100 account-carry participant benchmark",
+  "seed": 42,
+  "source_commit": "2d1b98c4c33e10dd36eae12406fc0207dd77ea10",
+  "source_tree": "45ca96ce07317fed2455ac56f73234b463af8368",
+  "status": "failed",
+  "terminal_copy_seal": false,
+  "tool_sha256": {
+    "examples/entrants/economic_execution_probe.py": "05c09bfae3eae4adcfd701f9baffd40df0a0fe607e49493b2f07342b1bdfbb74",
+    "tools/economic_extended_million_acceptance.py": "c77d8a4f12ff7cebbd91b4c5cf230ac563559a4925e39bcdfb0cf76f2316f313"
+  },
+  "trade_days": 100,
+  "verified_count_fusion": true,
+  "version": "marketworld-delivered-legacy-million-requalification-v1",
+  "worker_wall_limit_seconds": 900,
+  "workspace_limit_bytes": 1073741824
+}
