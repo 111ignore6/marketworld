@@ -29,11 +29,31 @@ def arm(kind,scenario):
               "paid_trades":180,"paid_shares":180,"paid_turnover_minor":18000,"two_sided_unhalted_windows":720,
               "paid_and_two_sided_windows":180,"median_spread_bps":r(1),"median_gross_bid_depth_shares":r(100),
               "median_gross_ask_depth_shares":r(100)} for s in SYMBOLS}
-    cov={"whole_formal":whole,"periods":periods,"formal_paid_trades":3600,"formal_paid_shares":3600,"formal_paid_turnover_minor":360000}
+    role_n={"maker":32,"value":20,"noise":16,"momentum":16,"liquidity":16}
+    roles={};diag={};formal={};flow={};subs=0
+    for role,n in role_n.items():
+        maker=role=="maker";g=n*840;fg=n*720
+        fs=3600 if maker else 900;historical=200 if maker else 50;total=fs+historical
+        gross=0 if maker else total;positive=0 if maker else fs
+        roles[role]={"generations":g,"no_intent":g-total,"intents":total,"submitted":total,
+                     "accepted":total,"buy_submitted":total//2,"sell_submitted":total-total//2,
+                     "submitted_quantity":total,"submitted_notional":100*total,"fills_on_actions":gross}
+        diag[role]={"generations":g,"no_candidate":g-total,"submissions":total,"accepted":total,"rejected":0,
+                    "accepted_with_immediate_fill":gross,"accepted_without_immediate_fill":total-gross}
+        formal[role]={"generations":fg,"no_candidate":fg-fs,"submissions":fs,"accepted":fs,"rejected":0,
+                      "accepted_with_immediate_fill":positive,"accepted_without_immediate_fill":fs-positive}
+        if role=="value":
+            formal[role]["value_immediate_paid_trades"]=900
+            formal[role]["value_immediate_paid_shares"]=900
+        flow[role]={"resting_paid_trades":3600,"resting_paid_shares":3600,"resting_paid_turnover_minor":360000} if maker else {
+                   "taker_paid_trades":900,"taker_paid_shares":900,"taker_paid_turnover_minor":90000}
+        subs+=total
+    cov={"whole_formal":whole,"periods":periods,"formal_paid_trades":3600,"formal_paid_shares":3600,"formal_paid_turnover_minor":360000,
+         "formal_role_paid_flow":flow}
     cp={"actor_information_sha256":X,"actor_audit":{},"actual_semantic_action_tape_sha256":X}
     actor={"actual_independent_actor_generations":84000,"actor_audit":{"profile":"endogenous-public-value-v1","logical_tick":840,"market_tick":840,
-             "roles":{k:{"generations":n,"submitted":0} for k,n in (("maker",26880),("value",16800),("noise",13440),("momentum",13440),("liquidity",13440))}},
-           "actual_verified_submits":0,"actual_verified_cancels":0,"actual_terminal_sequence":1000,
+             "roles":roles},"actual_verified_submits":subs,"actual_verified_cancels":0,"actual_terminal_sequence":944+subs,
+           "formal_720_actor_diagnostics":formal,"all_840_actor_diagnostics":diag,
            "independent_actor_replay_state_fingerprint":X,"independent_actor_replay_fee_state_sha256":X,
            "actual_paid_coverage":cov,"semantic_actual_checkpoints":{"312":cp,"360":cp}}
     return {"arm_kind":kind,"actual_completed_tick":841,"actual_market_windows":720,"actual_explicit_hold_applications":180,
@@ -166,6 +186,61 @@ class Tests(unittest.TestCase):
         row["paid_opportunity_blocks"]=14;row["paid_opportunity_fraction"]=r(14,18)
         row["paid_and_two_sided_windows"]=15
         self.assertTrue(period_value(row,(10,11,12))["block_gate"])
+    def test_zero_whole_paid_and_zero_submit_old_false_accept_now_rejected(self):
+        res,f=fixture()
+        for side in ("H","H0"):
+            ar=res[side];x=ar["actual_actor_replay"];cov=x["actual_paid_coverage"]
+            for s in SYMBOLS:
+                for k in ("paid_symbol_days","traded_windows","paid_trades","paid_shares","paid_turnover_minor","paid_and_two_sided_windows"):
+                    cov["whole_formal"][s][k]=0
+            for k in ("formal_paid_trades","formal_paid_shares","formal_paid_turnover_minor"):cov[k]=0
+            for k in ("actual_formal_trades","actual_formal_volume","actual_formal_turnover_minor","actual_all_history_formal_trades"):ar[k]=0
+            x["actual_verified_submits"]=0
+            for role,c in x["actor_audit"]["roles"].items():
+                for k in ("submitted","accepted","buy_submitted","sell_submitted","submitted_quantity","submitted_notional","fills_on_actions"):c[k]=0
+        with self.assertRaises(ValueError):verify_result(res,f,design_sha=X,cohort_sha=X,slot=1,inventory_sha=X)
+    def test_disjoint_selected_paid_periods_cannot_exceed_whole_even_if_totals_constant(self):
+        res,f=fixture()
+        cov=res["H"]["actual_actor_replay"]["actual_paid_coverage"]["whole_formal"]
+        for k in ("traded_windows","paid_trades","paid_shares","paid_and_two_sided_windows"):
+            cov["F01"][k]-=160;cov["F02"][k]+=160
+        cov["F01"]["paid_turnover_minor"]-=16000;cov["F02"]["paid_turnover_minor"]+=16000
+        cov["F01"]["paid_symbol_days"]=10
+        with self.assertRaisesRegex(ValueError,"disjoint selected paid/quote periods exceed whole formal symbol"):
+            verify_result(res,f,design_sha=X,cohort_sha=X,slot=1,inventory_sha=X)
+    def test_receipt_gross_fills_can_exceed_submits_and_formal_side_reconciles(self):
+        res,f=fixture()
+        # One accepted historical order can match two trades; don't impose a
+        # count inequality between trade receipts and submit count. Increment
+        # the all-history trade count and actual taker gross fill count by one.
+        a=res["H"];a["actual_all_history_formal_trades"]+=1
+        a["actual_actor_replay"]["actor_audit"]["roles"]["value"]["fills_on_actions"]+=1
+        self.assertTrue(verify_result(res,f,design_sha=X,cohort_sha=X,slot=1,inventory_sha=X)["actual_primary_success"])
+        a["actual_actor_replay"]["actual_paid_coverage"]["formal_role_paid_flow"]["maker"]["resting_paid_turnover_minor"]-=1
+        with self.assertRaisesRegex(ValueError,"actual paid taker/resting totals"):
+            verify_result(res,f,design_sha=X,cohort_sha=X,slot=1,inventory_sha=X)
+    def test_fixed_wave_first_pair_technical_outcome_controls_later(self):
+        bad={"slot":1,"state":"technical_failed","shared_integrity_failure":True}
+        early={"slot":2,"state":"verified","actual_primary_success":False}
+        later=[{"slot":i,"state":"unattempted","reason":"shared_technical_abort","blocking_slot":1} for i in (3,4)]
+        validate_wave([bad,early,*later])
+        with self.assertRaises(ValueError):validate_wave([bad,dict(later[0],slot=2),*later])
+        with self.assertRaises(ValueError):validate_wave([bad,early,{"slot":3,"state":"verified"},later[-1]])
+        # Scientific failure alone must never block later slots; actual valid
+        # result has technical state verified even if primary was unsuccessful.
+        validate_wave([{"slot":1,"state":"verified","actual_primary_success":False},early,
+                       {"slot":3,"state":"verified"},{"slot":4,"state":"verified"}])
+    def test_zero_exit_outer_rejection_remains_technical_red(self):
+        p={"label":"host","actual_process_exit_code":0,"resource_samples":2,"peak_sampled_tree_rss_bytes":100,
+           "peak_pair_workspace_bytes":200,"peak_per_arm_workspace_bytes":{"H":20,"H0":20},"peak_per_arm_db_bytes":{"H":2,"H0":2},
+           "wall_seconds":1.0,"failure":None,"measurement_scope":"fictional"}
+        status={"version":NATIVE_STATUS,"cohort_sha256":X,"slot":1,"arm_order":["H0","H"],"actual_host_process":p,
+                "actual_verifier_process":None,"status":"host-result-rejected-retained-no-retry","ranking_eligible":False,
+                "score_eligible":False,"no_reroll":True}
+        self.assertEqual(verified_receipt(status,X,1,0,None,verified=False)["actual_host_exit_code"],0)
+        v=dict(p,label="verifier");status["actual_verifier_process"]=v;status["status"]="verifier-result-rejected-retained-no-retry"
+        self.assertEqual(verified_receipt(status,X,1,0,0,verified=False)["actual_verifier_exit_code"],0)
+        with self.assertRaises(ValueError):verified_receipt(status,X,1,0,0,verified=True)
     def test_technical_receipt_cannot_be_relabelled_verified(self):
         p={"label":"host","actual_process_exit_code":1,"resource_samples":2,"peak_sampled_tree_rss_bytes":100,
            "peak_pair_workspace_bytes":200,"peak_per_arm_workspace_bytes":{"H":0,"H0":20},"peak_per_arm_db_bytes":{"H":0,"H0":2},

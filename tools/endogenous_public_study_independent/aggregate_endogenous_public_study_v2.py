@@ -202,12 +202,78 @@ def verify_arm(a,kind):
         quote_support(r,720,r["traded_windows"])
         for i,k in enumerate(("paid_trades","paid_shares","paid_turnover_minor")):
             need(integer(r[k]),"actual formal paid total");totals[i]+=r[k]
-        need(r["paid_turnover_minor"]>=r["paid_shares"]>=r["paid_trades"]>=r["traded_windows"],
+        need((r["paid_turnover_minor"]==0)==(r["paid_shares"]==0)==(r["paid_trades"]==0)==(r["traded_windows"]==0)==(r["paid_symbol_days"]==0)
+             and r["paid_turnover_minor"]>=r["paid_shares"]>=r["paid_trades"]>=r["traded_windows"],
              "impossible whole-formal matched quantities")
     need(totals==[a["actual_formal_trades"],a["actual_formal_volume"],a["actual_formal_turnover_minor"]]
          ==[cov["formal_paid_trades"],cov["formal_paid_shares"],cov["formal_paid_turnover_minor"]]
          and integer(a["actual_all_history_formal_trades"]) and a["actual_all_history_formal_trades"]>=totals[0],
          "cross-verifier actual paid total differs")
+    # Reconcile the exact actor audit with actual settled receipts. Each fill
+    # counted in fills_on_actions is a newly matched Trade in the taker submit
+    # receipt, not a buy/sell double count. A single submit can match many fills.
+    role_count={"maker":32,"value":20,"momentum":16,"noise":16,"liquidity":16}
+    formal_diag=x["formal_720_actor_diagnostics"];all_diag=x["all_840_actor_diagnostics"]
+    flow=cov["formal_role_paid_flow"]
+    need(set(formal_diag)==set(all_diag)==set(flow)==set(role_count),"exact role evidence coverage")
+    all_submits=all_accepted=all_fills=0
+    formal_submits=formal_accepted=formal_positive_actions=0
+    for role,role_n in role_count.items():
+        c=audit["roles"][role];d=all_diag[role];fd=formal_diag[role]
+        need(all(integer(y) for y in c.values()) and all(integer(y) for y in d.values()) and all(integer(y) for y in fd.values()),
+             "negative or noninteger actual role counters")
+        gens=role_n*840;fgens=role_n*720
+        no=c["no_intent"];intents=c["intents"];sub=c.get("submitted",0);accept=c.get("accepted",0);fills=c.get("fills_on_actions",0)
+        need(c["generations"]==gens and 0<=no<=gens and gens-no<=intents<=(gens-no)*(2 if role=="maker" else 1)
+             and 0<=accept<=sub<=intents and c.get("buy_submitted",0)+c.get("sell_submitted",0)==sub
+             and c.get("submitted_quantity",0)>=sub and c.get("submitted_notional",0)>=c.get("submitted_quantity",0)
+             and (accept>0 or fills==0),"actual role candidate/submission/receipt arithmetic differs")
+        need(d["generations"]==gens and d["no_candidate"]==no
+             and d.get("submissions",0)==sub and d.get("accepted",0)==accept
+             and d.get("rejected",0)==sub-accept
+             and d.get("accepted_with_immediate_fill",0)+d.get("accepted_without_immediate_fill",0)==accept
+             and d.get("accepted_with_immediate_fill",0)<=fills,
+             "all history and formal actual role diagnostics disagree")
+        need(fd["generations"]==fgens and fd["no_candidate"]<=no
+             and fd.get("submissions",0)<=sub and fd.get("accepted",0)<=accept
+             and fd.get("rejected",0)<=d.get("rejected",0)
+             and fd.get("accepted",0)+fd.get("rejected",0)==fd.get("submissions",0)
+             and fd.get("accepted_with_immediate_fill",0)+fd.get("accepted_without_immediate_fill",0)==fd.get("accepted",0)
+             and fd.get("accepted_with_immediate_fill",0)<=d.get("accepted_with_immediate_fill",0)
+             and fd.get("accepted_without_immediate_fill",0)<=d.get("accepted_without_immediate_fill",0),
+             "formal subset actual role diagnostics disagree")
+        f=flow[role]
+        need(set(f)<={"taker_paid_trades","taker_paid_shares","taker_paid_turnover_minor",
+                      "resting_paid_trades","resting_paid_shares","resting_paid_turnover_minor"}
+             and all(integer(y) for y in f.values()),"actual paid role flow schema")
+        for side in ("taker","resting"):
+            ft,fq,fn=[f.get(side+"_"+q,0) for q in ("paid_trades","paid_shares","paid_turnover_minor")]
+            need((ft==0)==(fq==0)==(fn==0) and fn>=fq>=ft,
+                 "impossible paid taker/resting role flow")
+            # A fill received by a resting order may originate at a preceding
+            # history cut. Require an actual accepted submit in the whole arm.
+            need(not ft or accept>0,"positive role paid flow without accepted historical/formal order")
+        need(fd.get("accepted_with_immediate_fill",0)<=f.get("taker_paid_trades",0)<=fills
+             and (f.get("taker_paid_trades",0)>0)==(fd.get("accepted_with_immediate_fill",0)>0),
+             "formal taker trade count disagrees with actual immediate-fill actions")
+        if role=="value":
+            need(fd.get("value_immediate_paid_trades",0)==f.get("taker_paid_trades",0)
+                 and fd.get("value_immediate_paid_shares",0)==f.get("taker_paid_shares",0),
+                 "formal value taking flow differs from actual receipt trades")
+        all_submits+=sub;all_accepted+=accept;all_fills+=fills
+        formal_submits+=fd.get("submissions",0);formal_accepted+=fd.get("accepted",0)
+        formal_positive_actions+=fd.get("accepted_with_immediate_fill",0)
+    need(all_submits==x["actual_verified_submits"] and all_fills==a["actual_all_history_formal_trades"]
+         and (all_fills==0 or all_accepted>0) and sum(r["traded_windows"] for r in whole.values())<=formal_positive_actions<=totals[0]
+         and formal_positive_actions<=formal_accepted<=formal_submits<=all_submits,
+         "actual gross paid trade count, paid symbol-window cells and actor submits disagree")
+    for side in ("taker","resting"):
+        need([sum(flow[r].get(side+"_"+k,0) for r in role_count) for k in ("paid_trades","paid_shares","paid_turnover_minor")]==totals,
+             "actual paid taker/resting totals differ from actual matched paid totals")
+    # Full timeline has genesis, registration, start, 841 advances, and every
+    # verified action; additional checkpoint events may increase the sequence.
+    need(x["actual_terminal_sequence"] >= 1+101+1+841+all_submits+x["actual_verified_cancels"],
+         "actual terminal sequence cannot contain all verified lifecycle/actions")
     coverage={}
     for label,days in PERIODS.items():
         p=cov["periods"][label];need(set(p["symbols"])==set(SYMBOLS),"paid period universe")
@@ -216,6 +282,18 @@ def verify_arm(a,kind):
              and p["target_all_75_percent_blocks"] is all(mapping[s]["block_gate"] for s in TARGET),
              "target paid/quote diagnostic boolean differs")
         coverage[label]=mapping
+    # These three date ranges are disjoint. Their positive support and paid
+    # quantities must be subsets of the independently certified whole horizon,
+    # never a separate internally-plausible but contradictory result island.
+    for symbol in SYMBOLS:
+        per=[coverage[name][symbol] for name in PERIODS]
+        limits={"trades":"paid_trades","volume":"paid_shares","turnover":"paid_turnover_minor",
+                "traded_windows":"traded_windows","covered":"paid_symbol_days",
+                "two_sided_unhalted_windows":"two_sided_unhalted_windows",
+                "paid_and_two_sided_windows":"paid_and_two_sided_windows"}
+        for k,whole_key in limits.items():
+            need(sum(d[k] for d in per)<=whole[symbol][whole_key],
+                 "disjoint selected paid/quote periods exceed whole formal symbol "+symbol+" "+k)
     return coverage,resource
 
 def verify_result(result,slot_record,*,design_sha,cohort_sha,slot,inventory_sha):
@@ -343,7 +421,10 @@ def process_resource(p,*,success):
         need(type(v) is dict and set(v)=={"H0","H"} and all(integer(i) for i in v.values()),
              "actual per-arm resource sample shape")
     if success:
-        need(process_exit(p)==0 and p["resource_samples"]>0 and p["failure"] is None,"process not successful despite verified slot")
+        need(process_exit(p)==0 and p["resource_samples"]>0 and p["failure"] is None
+             and all(0<p[k]<=GIB for k in ("peak_sampled_tree_rss_bytes","peak_pair_workspace_bytes"))
+             and all(0<v<=GIB for k in ("peak_per_arm_workspace_bytes","peak_per_arm_db_bytes") for v in p[k].values()),
+             "process not successful or actual resource ceiling failed despite verified slot")
     return {k:p[k] for k in ("resource_samples","peak_sampled_tree_rss_bytes","peak_pair_workspace_bytes",
             "peak_per_arm_workspace_bytes","peak_per_arm_db_bytes","wall_seconds","measurement_scope")}
 
@@ -358,12 +439,19 @@ def verified_receipt(r,cohort,slot,host_exit,verifier_exit,*,verified):
     if verified:
         need(host_exit==verifier_exit==0 and status=="independently-replayed-engineering-slot","actual native verification did not complete")
     else:
-        need(status in ("host-failed-retained-no-retry","verifier-failed-retained-no-retry"),"technical failure receipt status differs")
+        need(status in ("host-failed-retained-no-retry","verifier-failed-retained-no-retry",
+                        "host-result-rejected-retained-no-retry","verifier-result-rejected-retained-no-retry"),"technical failure receipt status differs")
         if status=="host-failed-retained-no-retry":
             need((host_exit!=0 or r["actual_host_process"]["failure"] is not None) and verifier_exit is None,"host failure actual exit/measurement differs")
-        else:
+        elif status=="verifier-failed-retained-no-retry":
             need(host_exit==0 and (verifier_exit!=0 or r["actual_verifier_process"]["failure"] is not None),
                  "actual verifier failure exit/measurement differs")
+        elif status=="host-result-rejected-retained-no-retry":
+            need(host_exit==0 and r["actual_host_process"]["failure"] is None and r["actual_verifier_process"] is None,
+                 "actual zero-exit host artifact rejection differs")
+        else:
+            need(host_exit==verifier_exit==0 and r["actual_host_process"]["failure"] is None
+                 and r["actual_verifier_process"]["failure"] is None,"actual zero-exit verifier result rejection differs")
     return {"actual_host_exit_code":host_exit,"actual_verifier_exit_code":verifier_exit,
             "native_supervisor_status":status,"host_resource_sample":process_resource(r["actual_host_process"],success=verified),
             "verifier_resource_sample":process_resource(r["actual_verifier_process"],success=verified)}
@@ -438,6 +526,20 @@ def summarize(rows,*,design_sha,cohort_sha,assessment_sha,reducer_sha):
             "slots":rows,"resources":res,"ranking_eligible":False,"score_eligible":False,"real_hour":False,
             "scope":"four fixed prospective public model-engineering pairs; no replacement, no outcome selection, no hidden benchmark, no population significance or live agent decision-value qualification"}
 
+def validate_wave(rows):
+    need([r["slot"] for r in rows]==[1,2,3,4],"fixed wave identity")
+    for r in rows[:2]:
+        if r["state"]=="unattempted":
+            need(r["reason"]=="not_yet_attempted" and r["blocking_slot"] is None,
+                 "first-wave slot cannot be canceled solely by peer technical rejection")
+    if not all(r["state"]=="verified" for r in rows[:2]):
+        need(all(r["state"]=="unattempted" for r in rows[2:]),"later wave attempted before both first-wave technical certifications")
+    for r in rows[2:]:
+        if r["state"]=="unattempted" and r["reason"]=="shared_technical_abort":
+            b=r["blocking_slot"]
+            need(type(b) is int and b in (1,2) and rows[b-1]["state"]=="technical_failed" and rows[b-1]["shared_integrity_failure"],
+                 "later wave shared abort lacks first-wave shared technical defect")
+
 def aggregate(design,cohort,manifest,root,*,design_sha,cohort_sha,assessment_sha,reducer_sha):
     frozen=fixed_study(design,cohort,design_sha,cohort_sha)
     keys(manifest,{"version","design_sha256","cohort_sha256","aggregator_sha256","slots"})
@@ -476,7 +578,7 @@ def aggregate(design,cohort,manifest,root,*,design_sha,cohort_sha,assessment_sha
             keys(r,{"slot","seed","state","reason","blocking_slot"})
             if r["reason"]=="shared_technical_abort":
                 b=r["blocking_slot"]
-                need(type(b) is int and b<slot and any(x["slot"]==b and x["state"]=="technical_failed" and x["shared_integrity_failure"] for x in rows),
+                need(type(b) is int and b in (1,2) and slot in (3,4) and any(x["slot"]==b and x["state"]=="technical_failed" and x["shared_integrity_failure"] for x in rows),
                      "unattempted slot has no prior shared technical barrier")
             else:
                 need(r["reason"]=="not_yet_attempted" and r["blocking_slot"] is None,"unattempted slot reason not allowed")
@@ -484,6 +586,7 @@ def aggregate(design,cohort,manifest,root,*,design_sha,cohort_sha,assessment_sha
                  "reason":r["reason"],"blocking_slot":r["blocking_slot"]}
         else:raise ValueError("unknown fixed slot disposition")
         rows.append(row)
+    validate_wave(rows)
     return summarize(rows,design_sha=design_sha,cohort_sha=cohort_sha,assessment_sha=assessment_sha,reducer_sha=reducer_sha)
 
 def main():
