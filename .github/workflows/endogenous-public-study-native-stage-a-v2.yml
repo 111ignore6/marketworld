@@ -1,0 +1,101 @@
+# INERT template outside .github/workflows. Root renders only after exact pre-seed
+# design publication and separate four-slot, no-exchange Stage A approval.
+name: Endogenous public study Windows Stage A nominal freeze
+on:
+  push:
+    branches: [evidence/endogenous-public-study-native-stage-a-approved-v2]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: endogenous-public-study-stage-a-one-freeze-v2
+  cancel-in-progress: false
+jobs:
+  freeze:
+    if: ${{ true }} # root approved exact non-exchange Stage A
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.10'
+          architecture: x64
+      - name: Exact published design, no-exchange approval and native runtime
+        shell: pwsh
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference="Stop"
+          if ($env:GITHUB_RUN_ATTEMPT -ne "1") {throw "no rerun"}
+          $hc="702169e7c92f62c5aa6f849456e9380d66828ff0";$ht="093feeb9f0a7567a85c46fec373d4666f49f3821"
+          $dc="6f595845703e31d89abfef34b7b78075581f5a4d";$dt="0fe4e298e010a24ec704c5306110b4fbbb32f743"
+          $ac="f935b2f3d1e0e3298d88cfec1aa3e006fff590de";$at="d19e768c6fe26bdaf20d49f6881d99cd205877f1"
+          $vc="1d310d1629a833402f38449b713ef526bb5877a2";$vt="f357c8431378ba2e8132e73e58b504b8491d0440"
+          $gc="9e3d6750eed251af2153c79fc61c4aaaafbcb6d6";$gt="5a478a8052b63e0ef592467af8b2b847b6310637"
+          $bc="6f9b9641207cb543e5f12ef4c88cec7a3af5e9da";$bt="f8bca3ecff210aade9a81a52726048eb4242b9fd"
+          $bv="d8efc22f025a0b284e99881e8191161573e13c37";$bvt="92233c8917eef34dcb7fc60ca4ddcf85e354aeb5"
+          $designSha="61920817302d5e36697c3b6170c3ba19be8f0360b105219eaaaad8986410f6a4"
+          $approvalSha="718c79547aa713028e4f1718a9ad13568c985871aa0ffe9363b42bba6175ef01"
+          foreach ($pair in @(@($hc,$ht),@($dc,$dt),@($ac,$at),@($vc,$vt),@($gc,$gt),@($bc,$bt),@($bv,$bvt))) {
+            if ((git rev-parse "$($pair[0])^{tree}") -ne $pair[1]) {throw "exact external source tree differs"}
+          }
+          function Archive([string]$commit,[string]$label,[string[]]$paths) {
+            $out="$env:RUNNER_TEMP\$label"
+            git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output="$out.zip" $commit @paths
+            if ($LASTEXITCODE -ne 0) {throw "exact git archive failed"}
+            Expand-Archive "$out.zip" $out
+            return $out
+          }
+          $hpath="tools/endogenous_public_study_native"
+          $hr=Archive $hc "endogenous-harness" @("$hpath/native_driver.py","$hpath/native_stage_a.ps1","$hpath/native_stage_b.ps1","$hpath/native_stage_a_workflow_inert.yml.txt","$hpath/native_stage_b_workflow_inert.yml.txt")
+          $runnerDir="$hr\$hpath"
+          $bp="tools/public_known_hold_pair_native/native_driver.py"
+          $base=Archive $bc "endogenous-prior-helper" @($bp)
+          Copy-Item "$base\$bp" "$runnerDir\prior_native_driver.py"
+          $vp="tools/endogenous_public_study_independent"
+          $v=Archive $vc "endogenous-new-verifier" @("$vp/verify_endogenous_public_study_v2.py","$vp/endogenous_actor_replay_v1.py")
+          $bvp="tools/public_known_hold_pair_independent"
+          $vbase=Archive $bv "endogenous-base-verifier" @("$bvp/verify_public_known_hold_pair_v1.py","$bvp/public_known_hold_pair_metrics_v1.py")
+          $verifierDir="$env:RUNNER_TEMP\endogenous-verifier-dir"
+          New-Item -ItemType Directory $verifierDir | Out-Null
+          Copy-Item "$v\$vp\*.py","$vbase\$bvp\*.py" $verifierDir
+          $gp="tools/endogenous_public_study_independent/aggregate_endogenous_public_study_v2.py"
+          $g=Archive $gc "endogenous-aggregate" @($gp)
+          $aggregate="$g\$gp"
+          if ((Get-FileHash $aggregate -Algorithm SHA256).Hash.ToLowerInvariant() -ne "29ab418a30472400c14c47cc72656b08b8b3e1c6ceb4b66974a9d8884dd4c12d") {throw "exact independent aggregate reducer differs"}
+          $dp="docs/research/endogenous-public-study-preseed-v2.json"
+          $dr=Archive $dc "endogenous-design" @($dp)
+          $design="$dr\$dp"
+          $ap="docs/research/endogenous-public-study-native-stage-a-approval-v2.json"
+          $ar=Archive $ac "endogenous-stage-a-approval" @($ap)
+          $approval="$ar\$ap"
+          if ((Get-FileHash $design -Algorithm SHA256).Hash.ToLowerInvariant() -ne $designSha -or (Get-FileHash $approval -Algorithm SHA256).Hash.ToLowerInvariant() -ne $approvalSha) {throw "exact design/approval raw bytes differ"}
+          $owner=Get-Content $approval -Raw | ConvertFrom-Json -AsHashtable
+          if ($owner.design_commit -ne $dc) {throw "approval not bound to published design commit"}
+          $prior="$env:RUNNER_TEMP\exact-prior-runtime.zip"
+          $headers=@{Authorization="Bearer $env:GH_READ_TOKEN";Accept="application/vnd.github+json"}
+          Invoke-WebRequest -Headers $headers -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/18076524963/zip" -OutFile $prior
+          Remove-Item Env:GH_READ_TOKEN
+          & "$runnerDir\native_stage_a.ps1" -PriorRuntimeZip $prior -Design $design -ExpectedDesignSha $designSha -StageAApproval $approval -ExpectedStageAApprovalSha $approvalSha -ExternalRunnerDir $runnerDir -ExternalVerifierDir $verifierDir -ExternalAggregateFile $aggregate -OutputRoot "$env:RUNNER_TEMP\endogenous-native-freeze"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: success()
+        with:
+          name: endogenous-public-study-four-slot-frozen-no-market
+          path: ${{ runner.temp }}/endogenous-native-freeze/bundle/
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: failure()
+        with:
+          name: endogenous-public-study-stage-a-red-safe-only
+          path: |
+            ${{ runner.temp }}/endogenous-native-freeze/bundle/safe-dependency-closure.json
+            ${{ runner.temp }}/endogenous-native-freeze/bundle/expected-artifacts.json
+            ${{ runner.temp }}/endogenous-native-freeze/bundle/safe-preimport.json
+            ${{ runner.temp }}/endogenous-native-freeze/bundle/frozen-plan/safe-freeze-summary.json
+          if-no-files-found: warn
+# No actual exchange, DB, raw nominal ledger, Stage B dispatch or implicit approval.
