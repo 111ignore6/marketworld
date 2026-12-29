@@ -11,6 +11,7 @@ import json
 import os
 import platform
 import queue
+import re
 import subprocess
 import threading
 import time
@@ -144,7 +145,11 @@ def run(archive: Path, output: Path, probe: Path, expected_zip: str):
                            cwd=output, capture_output=True, encoding="utf-8",
                            timeout=timeout, check=False)
         if expect == 0:
-            need(p.returncode == 0, "packaged command failed: " + name)
+            if p.returncode != 0:
+                match = re.search(r"owner-local product command failed: ([A-Za-z][A-Za-z0-9_.]*)", p.stderr)
+                publish("packaged-command-failed", failed_command=name, failed_command_exit_code=p.returncode,
+                        failed_command_class=match.group(1) if match else None)
+                raise RuntimeError("packaged command failed: " + name)
         else:
             need(p.returncode != 0, "unexpected accepted invalid command: " + name)
         return p.stdout
@@ -187,10 +192,37 @@ def run(archive: Path, output: Path, probe: Path, expected_zip: str):
     # Real inherited guard probe: exactly two actual buys and duplicate rejection.
     # It is intentionally partial. Keep all raw stdout/stderr and DB private.
     paced_root = output / "实际 旧节奏 guard"
+    expected_paced = {
+        "paced_http_research.py": "1a899265c056e7a570ffd70f9cc089ca821f91c1b24dd6c60dc0f5b95ba871d2",
+        "paced_http_product.py": "e7c853dedaa5c3d37311910bb57ead8f6dbf442e23fd7b73604bf86133b3d144",
+    }
+    actual_paced = {name: sha(app / "runtime/packages/marketworld/scenarios" / name)
+                    for name in expected_paced}
+    publish("legacy-paced-source-preflight", legacy_paced_expected_source_sha256=expected_paced,
+            legacy_paced_actual_source_sha256=actual_paced,
+            legacy_paced_source_match=actual_paced==expected_paced)
+    need(actual_paced == expected_paced, "legacy paced exact final source differs")
     paced = subprocess.run([str(app / "runtime/python.exe"), "-I", "-B", "-X", "utf8",
                             str(probe), str(paced_root)],
                            cwd=output, env=env, capture_output=True, timeout=300, check=False)
-    need(paced.returncode == 0, "legacy guarded paced actual probe failed")
+    if paced.returncode != 0:
+        # Bounded known traceback classes and exact test milestone fields only.
+        stderr = paced.stderr.decode("utf-8", errors="replace")
+        errors = re.findall(r"(?m)^([A-Za-z][A-Za-z0-9_.]*(?:Error|Exception))(?::|$)", stderr)
+        lines = [int(x) for x in re.findall(r'guarded_paced_portable_probe_final_v1\.py", line (\d+)', stderr)]
+        milestone = {}
+        if (paced_root / "result.json").is_file():
+            actual = json.loads((paced_root / "result.json").read_bytes())
+            allowed = ("verified","same_batch_duplicate","prior_id_reuse","durable_before_corrected_round1",
+                       "durable_before_corrected_round2","corrected_round1","corrected_round2",
+                       "exact_whole_batch_retry","round1_actual_fill","round2_actual_fill",
+                       "two_decisions_completed_and_third_pending","host_alive_before_intentional_stop",
+                       "contract_alive","intentional_partial_stop","no_completed_result","elapsed_seconds")
+            milestone = {k:actual[k] for k in allowed if k in actual}
+        publish("legacy-paced-probe-failed", legacy_paced_process_exit_code=paced.returncode,
+                legacy_paced_failure_class=errors[-1] if errors else None,
+                legacy_paced_failure_lines=lines[-3:], legacy_paced_milestone=milestone)
+        raise RuntimeError("legacy guarded paced actual probe failed")
     pg = json.loads((paced_root / "result.json").read_bytes())
     need(pg["verified"] and pg["intentional_partial_stop"] and pg["no_completed_result"]
          and pg["same_batch_duplicate"] == pg["prior_id_reuse"] == 409
@@ -244,6 +276,7 @@ def run(archive: Path, output: Path, probe: Path, expected_zip: str):
     log1 = output / "private-owner-product.stdout"
     log2 = output / "private-owner-product.stderr"
     start = time.perf_counter()
+    publish("owner-actual-run-starting")
     with log1.open("xb") as stdout, log2.open("xb") as stderr:
         proc = subprocess.Popen(cmd(comspec, app / "ProductEndogenousSession.cmd",
                                     "--session", session, "--precommit-sha256", precommit,
@@ -262,7 +295,25 @@ def run(archive: Path, output: Path, probe: Path, expected_zip: str):
                 except (OSError, ValueError):
                     pass
                 time.sleep(.5)
-            need(progress is not None, "actual owner product did not reach 24 windows/6 decisions")
+            if progress is None:
+                diagnostic = {}
+                try:
+                    p = json.loads(progress_file.read_bytes())
+                    diagnostic = {k:p.get(k) for k in ("phase","status","exception_type","completed_windows","completed_decisions")}
+                except (OSError, ValueError):
+                    pass
+                safe_owner = {}
+                try:
+                    z = json.loads((session / "safe-local-product-status.json").read_bytes())
+                    safe_owner = {k:z.get(k) for k in ("status","failure_class","credential_cleanup_verified","actual_terminal_ack")}
+                    host=z.get("actual_host_process") or {}
+                    safe_owner["host_failure"]=host.get("failure")
+                    safe_owner["host_exit_code"]=host.get("actual_process_exit_code")
+                except (OSError, ValueError):
+                    pass
+                publish("owner-actual-progress-failed", owner_process_exit_code=proc.poll(),
+                        owner_progress_bounded=diagnostic, owner_status_bounded=safe_owner)
+                raise RuntimeError("actual owner product did not reach 24 windows/6 decisions")
             need(progress["phase"] == "actual-formal-windows" and progress["status"] == "progress",
                  "unexpected short proof phase")
             cnt = progress["completed_decisions"]
@@ -313,8 +364,14 @@ def run(archive: Path, output: Path, probe: Path, expected_zip: str):
                     elapsed_seconds=time.perf_counter()-start)
         finally:
             if proc.poll() is None:
-                kill(proc.pid, system, env)
-                proc.wait(timeout=30)
+                try:
+                    invoke("ProductEndogenous.cmd", "request-stop", "--session", session,
+                           "--precommit-sha256",precommit,"--activation-sha256",activation,timeout=60)
+                    proc.wait(timeout=90)
+                except BaseException:
+                    if proc.poll() is None:
+                        kill(proc.pid, system, env)
+                        proc.wait(timeout=30)
 
 
 if __name__ == "__main__":
