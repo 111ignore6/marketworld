@@ -1025,7 +1025,9 @@ def _operator_progress_diagnostic(raw:dict[str,Any],admission:str)->dict[str,Any
             "completed_windows","completed_decisions","elapsed_ms","phase_elapsed_ms",
             "budget_limits","budget_exceeded","recovery_verified","terminal_ack",
             "ranking_eligible","score_eligible"}
-    require(set(raw)==fields and raw["version"]=="marketworld-local-operator-progress-v1"
+    v2=raw.get("version")=="marketworld-local-operator-progress-v2"
+    require(set(raw)==(fields|{"formal_step_timings"} if v2 else fields)
+            and raw["version"] in ("marketworld-local-operator-progress-v1","marketworld-local-operator-progress-v2")
             and raw["admission_commitment"]==admission and raw["ranking_eligible"] is False
             and raw["score_eligible"] is False and raw["status"] in ("progress","failed","complete")
             and type(raw["phase"]) is str and raw["phase"] in OPERATOR_PHASES
@@ -1055,12 +1057,30 @@ def _operator_progress_diagnostic(raw:dict[str,Any],admission:str)->dict[str,Any
                 and type(exceeded["limit"]) is int and exceeded["limit"]==limits[exceeded["resource"]]
                 and _bounded_int(exceeded["observed"],exceeded["limit"]+1,1<<63),
                 "invalid protected operator budget observation")
-    return {"record_version":raw["version"],"reported_status":raw["status"],
+    result={"record_version":raw["version"],"reported_status":raw["status"],
             "reported_phase":raw["phase"],"exception_category":_exception_category(raw["exception_type"],nullable=raw["status"]!="failed"),
             "reported_completed_windows":raw["completed_windows"],"reported_completed_decisions":raw["completed_decisions"],
             "reported_elapsed_ms":raw["elapsed_ms"],"reported_phase_elapsed_ms":timings,
             "reported_budget_limits":limits,"reported_budget_exceeded":exceeded,
             "reported_recovery_verified":raw["recovery_verified"],"reported_terminal_ack":raw["terminal_ack"]}
+    if v2:
+        steps=raw["formal_step_timings"]
+        maximum={"background_market":720,"public_feed_observation":900,"fee_cuts":180,
+                 "participant_wait":180,"action_application":1440,"budget_resource_sample":1000000,
+                 "audit_trace_io":2160}
+        formal_ms=timings.get("actual-formal-windows",0)
+        require(type(steps) is dict and set(steps)==set(maximum)
+                and all(type(v) is dict and set(v)=={"calls","exclusive_ms"}
+                        and _bounded_int(v["calls"],0,maximum[k])
+                        and _bounded_int(v["exclusive_ms"],0,formal_ms)
+                        and (v["calls"]>0 or v["exclusive_ms"]==0)
+                        for k,v in steps.items())
+                and sum(v["exclusive_ms"] for v in steps.values())<=formal_ms+1  # integer-ms clock rounding
+                and ("actual-formal-windows" in timings or not any(v["calls"] for v in steps.values())),
+                "invalid protected exclusive formal step timings")
+        result["reported_formal_step_timings"]=steps
+        result["reported_formal_unclassified_ms"]=max(0,formal_ms-sum(v["exclusive_ms"] for v in steps.values()))
+    return result
 
 
 def _sdk_diagnostic(raw:dict[str,Any],label:str,policy_sha:str)->dict[str,Any]:
