@@ -1,0 +1,61 @@
+{
+  "version": "marketworld-fresh-public-cohort-v2-stage-a-independent-readback-v1",
+  "run_id": 52543422652,
+  "artifact_id": 18154775300,
+  "run_head": "33434f40861b564428d8b1ef0f0e5968382669cb",
+  "actual_native_preimport": {
+    "all_raw_package_files_equal": true,
+    "package_files_checked": 309,
+    "package_sha256": "dcc9fa7ff79261ba2307685bc25c40664e9e9585492e069bff53a8c289dd6f25"
+  },
+  "all_manifest_files_verified": true,
+  "approval_sha256": "2a2a927a53f93e71a3f065c7a92b53d7eda274b727723d0de58e7980bd213f2b",
+  "block_sha256": "72078ea551dbfbb1efa9795d9c7f7e109cf35b9d4558bb647c752bc6034c047f",
+  "control_key_commitment": "39f4a571fb4889d616c9d4f1a96b543b32f1df5c76d4b5372201ddbe53351280",
+  "design_sha256": "e6953b8f96cfadade867c5dc8818b817ea915192572cc018f01cdb15444f85d7",
+  "launch_authorized": false,
+  "manifest_sha256": "867c236f63fdacf1648b1de41c5530853ee4de2d660c3f39253aad93210b76b3",
+  "material": {
+    "counter": 0,
+    "nonce": "7d40b8012f12660df855321d557a46e4c2b4deb0472c009c750bf7c1ffe9c990",
+    "seed": 553928196
+  },
+  "members": 73,
+  "no_exchange_no_DB": true,
+  "nominal_baseline_ledger_sha256": "dbc2621c77b9156962a73bc0912ef587b19f88dbcb28746427622990d80ca020",
+  "nominal_shocked_ledger_sha256": "a7d4443960f14d1064be9f3d25011ca06eaffd6b9188447f8f63ad637f9b42ab",
+  "same_precommit_except_policy": true,
+  "slots": [
+    {
+      "label": "HOLD",
+      "policy_commit": "de226a6b90edc8bd64811f17563155742f29f431",
+      "policy_sha256": "ee8f56ab57da0bcb39556318df23dcde1d65ac4a5291c6584ee2a128d7738ca7",
+      "precommit_sha256": "061198ac1be6bc23d6305f2251e0e9af6513a0927a614242e6b45114d89790d0"
+    },
+    {
+      "label": "A",
+      "policy_commit": "07f84ffc4ec5128a0ef19fe770f44ff7fb04a406",
+      "policy_sha256": "8baebae3bd358783ffd696c443087a9b0f4bf8eecf20e2382126c6baa7ab0239",
+      "precommit_sha256": "c57cb3a50dea248c1de02b324c55f689f58449cf7663f84b62e9a76f7dd50546"
+    },
+    {
+      "label": "B",
+      "policy_commit": "ad4c424679f3861cd5c10eb58d073286c869a8c8",
+      "policy_sha256": "4c1496dc64db673969cbbd3bb7f64fc300fafa17caec276282b0d130c4e71d9f",
+      "precommit_sha256": "32cb422edeb79588827d79a3ce11ba1301c7ceac1a6f687bdb6d4a2c0f01ea4c"
+    },
+    {
+      "label": "RANDOM",
+      "policy_commit": "de226a6b90edc8bd64811f17563155742f29f431",
+      "policy_sha256": "036150ecaa7736d011e3062b226e6d7069f3df77be468807c9e2a8d8ef7b1317",
+      "precommit_sha256": "003fd4755c86bcc820a600b926253086d4fbe3e5ac471a440942692ba5b35f5c"
+    }
+  ],
+  "source_commit": "2d1b98c4c33e10dd36eae12406fc0207dd77ea10",
+  "source_tree": "45ca96ce07317fed2455ac56f73234b463af8368",
+  "zip_bytes": 11409039,
+  "zip_sha256": "e0944fae977fd13b37920e4ee51f6bdf1c263917825a3cc0ec022821963ed44a",
+  "computed_independently_from_raw_zip": true,
+  "no_actual_sessions": true,
+  "ranking_eligible": false
+}
