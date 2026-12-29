@@ -285,6 +285,7 @@ class BoundFormalEngine:
             {} if self._endogenous is not None else dict(public.reference_ticks),
             self._context.config.seed, tick,
             group_traders=self._formal_group_traders,
+            experimental_large_groups=self._formal_group_traders == 128,
             sentiments={symbol: sent[industry] for symbol, industry in self._industries.items()},
             maker_policy="inventory-v1", maker_quote_anchor_policy="reference-on-untraded-v1",
             willingness_policy="bounded-willingness-v1", role_sizing_policy="role-notional-sizing-v1",
