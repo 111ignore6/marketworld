@@ -1,0 +1,14 @@
+# Fresh matched public four-policy block — all four actual technical GREEN
+
+Actual [run52544360333](https://github.com/111ignore6/marketworld/actions/runs/52544360333), exact headc1e0fe62ddffda6f3673c7caad595ae3f3e74989. StageA raw verified e0944fae977fd13b37920e4ee51f6bdf1c263917825a3cc0ec022821963ed44a, block72078ea551dbfbb1efa9795d9c7f7e109cf35b9d4558bb647c752bc6034c047f. One fresh public deterministic matched seed553928196, independent draw rederived against exact preseed design and published entropy, all four separate single-entrant worlds, no reroll or rank. Native wave-status exact safe ZIP SHA6f7fc8590a1a4d513b17ed7f35cafaaf604c458aca1eb479cec059d9d0f764ae, raw status SHA0678cd2d7e34f8820b391e0850bac2fd91247ea80cf377b0bf4794709694f586, explicitly first success second success (no blocked/skip). Four jobs all exit0 host, participant, independent primary and selector, actual 720/180/181 own/721 risk/terminal ACK, group128/history16 policy. Raw original four safe ZIPs, original safe JSON bytes and separately computed crosslink summaries retained. The independent-safe-readback-aggregate.json is a derivative readback from four actual safe results; not new raw independent DB replay or formal scoring.
+
+| Policy (fixed admission order) | Actual cash-only return | Accepted/fills | Explicit holds | Own paid fee minor | Held quote support | Held full immediate executable | Host outer sec |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| HOLD | 0% | 0 | 180 | 0 | N/A no exposure | N/A no exposure | 868.65 |
+| A | +16.378511% | 186 | 115 | 237367 | 125/588 | 525/588 | 747.62 |
+| B | +10.533273% | 35 | 155 | 72123 | 37/496 | 476/496 | 709.38 |
+| RANDOM | +5.792758% | 60 | 152 | 73260 | 133/696 | 689/696 | 640.67 |
+
+All terminal positions and orders flat, so returns are actual settled cash-only, not hypothetical exit/mark. No rank, LLM skill or generalization from one seed. HOLD zero risk MDD is cash-only; active complete-grid risk MDD null (quote/full-exit support incomplete). Overall two-sided counts 57545/57600 symbol-window cells across four worlds, paid cells56673/57600, actual paid trades131706 and shares8124781 across four. Position-specific quote support requires each held symbol's fresh two-sided top depth, not merely displayed quote existence; BBO coverage high despite low active-held support. Four-symbol narrow descriptive paid VWAP rose D3–5→D10–12, not broad market index return, no causal claim. Broad market full-period index return unavailable in safe output. Random positive may reflect regime, exposure and chance, not demonstrated skill. No single-run million action proof, actual blind holdout, real-hour or user's local PC qualification.
+
+All raw safe result fieldsets and exact frozen precommit/selector/primary crosslinks independently revalidated from original returned artifacts; underlying protected raw DB/trace independently replayed in respective native jobs, not uploaded.
