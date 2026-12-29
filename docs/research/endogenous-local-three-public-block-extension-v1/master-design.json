@@ -1,0 +1,185 @@
+{
+  "version": "marketworld-endogenous-three-public-block-extension-v1",
+  "scope": "Prospective descriptive replication; 3 additional matched public seeds x four frozen separate worlds. No formal rank, no blind holdout, no use of prior exploratory return as prospective evidence.",
+  "original": {
+    "run_id": 52544360333,
+    "archive_commit": "aa79db4dea938afcca300801256ad74f3928f3d6",
+    "block_sha256": "72078ea551dbfbb1efa9795d9c7f7e109cf35b9d4558bb647c752bc6034c047f",
+    "seed": 553928196,
+    "original_five_red_lineage": {
+      "original_A_artifact_id": 18122671339,
+      "original_A_precommit_sha256": "96bb78b00a08bce2aa4fe2dac7941d39f77dd4be8c24a99f8ed95103634ae109",
+      "original_A_safe_status_sha256": "305fe89ecab1bbb730f1792cc14a7f912da6845495832a4233fe41dd47528376",
+      "original_A_safe_zip_sha256": "c6b6a2b356c638b9e0b652f4f55e50725c3769b67fe62afbcb9530c509f72390",
+      "original_A_state": "technical_failed",
+      "original_B_state": "unattempted",
+      "original_HOLD_state": "verified",
+      "original_RANDOM_state": "unattempted",
+      "original_block_sha256": "717404721d62ef213bbd671479f81dbaae677cb6a5d075f2e33f538274904ae9",
+      "original_design_sha256": "b6ce93bb0375ac4d1d6118c45a903ed70a6306e964091a77b6c6e6a7adcd5464",
+      "original_job_id": 162303064941,
+      "original_run_head": "3acdc4a34ecc1eaf046b36bba395ceedc1294c2a",
+      "original_run_id": 52465101195,
+      "original_safe_readback_commit": "2fcbe9d7389c3de1e269002c0f92189c54eef531",
+      "original_wave_artifact_id": 18121124765,
+      "original_wave_safe_zip_sha256": "ff334f53509ad8aebbb425fe14ed4570ffcfc7a458f90051a8746d0c595f2d27",
+      "original_wave_status_sha256": "53cf4fe21d7f6c58275682a0382394526443b2f9c079f80cadee521b578d9440",
+      "prior_diagnostic_A_safe_status_sha256": "16cc58bb3c4aeae94a7123150f64dbe4fec4caf30bfc35936012240ccf20d487",
+      "prior_diagnostic_A_safe_zip_sha256": "fa6c887f5389ed952ddbc2df839d70e43360a52ba29a286c384c0603f8c071f3",
+      "prior_diagnostic_A_state": "technical_failed",
+      "prior_diagnostic_artifact_id": 18124364429,
+      "prior_diagnostic_block_sha256": "8102fc918020c02fdfa41448791e56e7d72794fca440020b5931b856f6b80d64",
+      "prior_diagnostic_job_id": 162323891925,
+      "prior_diagnostic_run_id": 52471460130,
+      "prior_diagnostic_safe_readback_commit": "c88c45fb53662346521a967fd6e80cd3ad902dcc",
+      "prior_digest_confirmation_block_sha256": "1b9595c80d70ed4f73a9481d3aefe2ae4548eeab26a880a73b87b7549be14777",
+      "prior_digest_confirmation_readback_commit": "1c76e3ca0590523ac8e3dc602faf99d95e7de34c",
+      "prior_digest_confirmation_run_id": 52520034170,
+      "prior_digest_confirmation_safe_artifact_id": 18144884683,
+      "prior_digest_confirmation_state": "technical_failed",
+      "prior_digest_confirmation_status_sha256": "5a0e4831f2ee1f9808ffe302de9b56a0e2f9f3fbfb58dad829f086e31387bcf9",
+      "prior_digest_confirmation_zip_sha256": "5785c927122bd499b02a399127b234c8eb8aaa08a4e05167ebf228c3becab7e0",
+      "prior_group_checkpoint_confirmation_block_sha256": "764b1728bbdd18f8d68517ef07bba0f177a1289d1c95a7077dc5de4b01f71cd1",
+      "prior_group_checkpoint_confirmation_readback_commit": "ceb66f2feb963044a852941f0bf8066d5505165c",
+      "prior_group_checkpoint_confirmation_run_id": 52536323144,
+      "prior_group_checkpoint_confirmation_safe_artifact_id": 18150453245,
+      "prior_group_checkpoint_confirmation_state": "technical_failed",
+      "prior_group_checkpoint_confirmation_status_sha256": "da574275deaee8f031fdf51b62cc2d24ca7b28991a7b3595fda25c317d3c3470",
+      "prior_group_checkpoint_confirmation_zip_sha256": "27d0f442d308ab16e592fe98ba6313055f94d7bb143ecb5df01acda367e4f203",
+      "prior_integrated_confirmation_block_sha256": "db2393edd26b3548dda383fa369fae88289f6f67bf02f0b8eb7e9c72d91b22ca",
+      "prior_integrated_confirmation_readback_commit": "ec2cb92526f773629f43982cc16ecdd5e3baff32",
+      "prior_integrated_confirmation_run_id": 52527015226,
+      "prior_integrated_confirmation_safe_artifact_id": 18149525417,
+      "prior_integrated_confirmation_state": "technical_failed",
+      "prior_integrated_confirmation_status_sha256": "0a6e530cd49a750ca9abad4ba8c63a3bb2bb3b77ab6b863a34bf114f018ff0f2",
+      "prior_integrated_confirmation_zip_sha256": "90e2c745da1b63fce5a848a1aa9098a75402ae4d4e21055a87b60772efb69e63",
+      "required_native_checkpoint_probe_artifact_id": 18148754539,
+      "required_native_checkpoint_probe_readback_commit": "cfb94d7cc8f87fb88b701c0f9a13b4bc0e2043d7",
+      "required_native_checkpoint_probe_run_id": 52534812525,
+      "required_native_checkpoint_probe_status_sha256": "6911650f471787db56c9345d94a639b971185adb6dc0bdac9d30d4f8615a48d5",
+      "required_native_checkpoint_probe_zip_sha256": "74c65409b4de8d3fab6368af731dfb699e4f18da69543d3c09d98f044e551440",
+      "required_native_formal_group_abba_artifact_id": 18148324590,
+      "required_native_formal_group_abba_readback_commit": "715f1fe004fafc49f0015b47228e34d3cdec98c7",
+      "required_native_formal_group_abba_run_id": 52533111487,
+      "required_native_formal_group_abba_zip_sha256": "c8ddd8f3686a1e80c5d9b56e546f9deba10359b567fdec464be5bfeaac6efae0",
+      "required_production_first_window_regression_readback_commit": "dd5b6b2906d99b0f0d08437df703e21a1000db4f",
+      "required_production_first_window_regression_result_sha256": "f976773541789502a257bede39b27cbca70032aab3e7f2ecd617c3fd75192218",
+      "required_separate_native_short_probe_run_id": 52525654491
+    }
+  },
+  "native": {
+    "source_commit": "2d1b98c4c33e10dd36eae12406fc0207dd77ea10",
+    "source_tree": "45ca96ce07317fed2455ac56f73234b463af8368",
+    "profile_policy_sha256": "a82d565696e19124ce9ddd2eba797e5d8f6f515b8d5dc89940ad34b0eb74450d",
+    "local_operational_policy_sha256": "d6621fa5ae3275bafd8a5cba1c7899e451c90c8f8151e13a0f96ca9e8bb50ad3",
+    "template_sha256": "2f6d211acd96bdb3643d51b59734061c552ac0a53025ad5d4d0f7f4137e918f5",
+    "script_sha256": "db615a56669c5370773badfba930055e0ebf0731caca7ccbfd1956c13ea27eb0",
+    "launcher_sha256": "a07a92209dbda50cb649da1a148909d71d78099ad49c93bd9c2d2eb3da50acb9",
+    "sdk_sha256": "f01cb96dc85588888260f3b7820bf23480ec46870e0f362e19b483f94bb1a9c8",
+    "verifier_sha256": "6765c364ebae6dfe4c8155383431f174394b9c5d32590522fa2bedced118c19e",
+    "selector_verifier_sha256": "40dfbd75577737485e908927992a467eadee6b1b2ca14378decf7d5d3d674296",
+    "policies": [
+      {
+        "label": "HOLD",
+        "policy_commit": "de226a6b90edc8bd64811f17563155742f29f431",
+        "policy_sha256": "ee8f56ab57da0bcb39556318df23dcde1d65ac4a5291c6584ee2a128d7738ca7"
+      },
+      {
+        "label": "A",
+        "policy_commit": "07f84ffc4ec5128a0ef19fe770f44ff7fb04a406",
+        "policy_sha256": "8baebae3bd358783ffd696c443087a9b0f4bf8eecf20e2382126c6baa7ab0239"
+      },
+      {
+        "label": "B",
+        "policy_commit": "ad4c424679f3861cd5c10eb58d073286c869a8c8",
+        "policy_sha256": "4c1496dc64db673969cbbd3bb7f64fc300fafa17caec276282b0d130c4e71d9f"
+      },
+      {
+        "label": "RANDOM",
+        "policy_commit": "de226a6b90edc8bd64811f17563155742f29f431",
+        "policy_sha256": "036150ecaa7736d011e3062b226e6d7069f3df77be468807c9e2a8d8ef7b1317"
+      }
+    ],
+    "host_internal_budget_seconds": 1200,
+    "history_days": 120,
+    "formal_windows": 720,
+    "decision_rounds": 180,
+    "paid_cuts": 181,
+    "risk_points": 721,
+    "profile": "endogenous-public-value-v1",
+    "participant_profile": "endogenous-local-participant-v1",
+    "history_group": 16,
+    "formal_group": 128,
+    "real_hour": false,
+    "execution": "actual native loopback Windows single-entrant sessions; same owner not hostile sandbox, no simulated receipts",
+    "old_design_commit": "1be2784f612d7b67f304348c331303dda32b7493",
+    "old_design_tree": "d0ee5ad8fc4793ce90f9d33eae0d96940b0b7acb",
+    "old_design_path": "docs/research/endogenous-local-fresh-public-cohort-v2/design.json",
+    "old_design_sha256": "e6953b8f96cfadade867c5dc8818b817ea915192572cc018f01cdb15444f85d7",
+    "harness_commit": "75c7f5a4b52411822f79e60274152a212b743925",
+    "harness_tree": "dd1535ec5c1de36491ae1f5813a71f9cb35074a5",
+    "primary_commit": "e5b003ca382d08dd2ac888b52a7cd677b7a98378",
+    "primary_tree": "e20014151eb231eae12c3f03968aeb5da708a838",
+    "selector_commit": "7901b515e5aab4f5799c410d7420844ee123eefb",
+    "selector_tree": "fce21846bf19e253a3d5607210ba3a7edfe1f587",
+    "prior_stage_a_workflow_commit": "33434f40861b564428d8b1ef0f0e5968382669cb",
+    "prior_stage_b_workflow_commit": "c1e0fe62ddffda6f3673c7caad595ae3f3e74989"
+  },
+  "draw": {
+    "source": "one OS cryptographic 32-byte draw strictly after immutable master design publication and readback",
+    "indices": [
+      1,
+      2,
+      3
+    ],
+    "derivation": "child_input=SHA256(domain || raw SHA256(master raw bytes) || one raw 32-byte draw || uint32be(index) || uint32be(outer_counter)). Existing frozen leaf design derive_material rule obtains seed/nonce and control key from child_input; first valid deterministic outer counter per index, in fixed index order. Legacy freeze approval public_entropy_hex is this derived input, NOT an additional OS draw.",
+    "domain_hex": "6d61726b6574776f726c642d70726f73706563746976652d74687265652d626c6f636b2d7631006368696c642d696e70757400",
+    "reject_seeds": [
+      0,
+      314159265,
+      738126777,
+      1248887837,
+      1493478953,
+      1514957202,
+      1658093171,
+      553928196
+    ],
+    "exclude_prior_indices": true,
+    "retain_all_draw_bytes_and_derivation": true,
+    "no_redraw": true,
+    "do_not_inspect_economics_before_all_fixed": true
+  },
+  "execution": {
+    "stage_a": "3 separate native freeze/no exchange, no DB, exact leaf design/approval/manifest/slot raw independent verification and master re-derivation. Only verified blocks are eligible; failed freeze remains failed; no extra seed.",
+    "stage_b": "One activation commit binds all eligible blocks, per-block H+A then B+R only if both first-wave native technical gate passes; other blocks stay independent; no fail-fast or new draws; failed/blocked/missing retained, all economic outcomes regardless of profit or no fill retain.",
+    "labels": [
+      "HOLD",
+      "A",
+      "B",
+      "RANDOM"
+    ],
+    "fixed_waves": [
+      [
+        "HOLD",
+        "A"
+      ],
+      [
+        "B",
+        "RANDOM"
+      ]
+    ],
+    "max_parallel_native_jobs": 6,
+    "no_retry": true,
+    "no_outcome_dependent_stop": true,
+    "no_replacement": true,
+    "no_policy_change": true,
+    "no_paid_external_cost": true,
+    "outputs": "safe-only raw per-slot status/primary/selector/preimport and failed/blocked wave status; exact ZIP hashes, all crosslinks, independent readback committed; no private market databases or credentials."
+  },
+  "analysis": {
+    "unit": "one matched public seed (not an individual tick/trade)",
+    "primary": "actual flat terminal cash net paid fees percent and paired A/B minus HOLD and RANDOM in pp. Nonflat or incomplete invalid technical status => no return imputation.",
+    "secondary": "fees/turnover/actual accepted orders/positive paid receipts/explicit holds; all-market paid trades/shares, paid-symbol-window and two-sided coverage; actual held-quantity support and full exit numerators/denominators, full-grid MDD only if complete grid, else null. Narrow four target nominal vs actual paid VWAP D3-5/D10-12 descriptive scenario evidence, not broad or causal. No unverified standardized liquidity addon.",
+    "aggregate": "Per-seed records; complete pair n/3, median/range/sign counts of paired actual differences and all individual results; failures/blocked disclosed. Original seed separately exploratory, no post-hoc pooled prospective claim. No formal significance with n=3, no composite score/rank, no missing-value imputation."
+  }
+}

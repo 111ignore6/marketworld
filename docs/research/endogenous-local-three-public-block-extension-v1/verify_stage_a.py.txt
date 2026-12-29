@@ -1,0 +1,61 @@
+# Variables URL, ZIP_SHA, DESIGN_SHA, APPROVAL_SHA supplied by authorized verifier; no download URL retained.
+import io,zipfile,json,hashlib,urllib.request
+def h(b):return hashlib.sha256(b).hexdigest()
+def can(o):return json.dumps(o,sort_keys=True,separators=(',',':'),ensure_ascii=True,allow_nan=False).encode()
+def ck(v,msg): 
+ if not v:raise ValueError(msg)
+raw=urllib.request.urlopen(URL,timeout=60).read()
+ck(h(raw)==ZIP_SHA,"artifact zip digest")
+with zipfile.ZipFile(io.BytesIO(raw)) as z:
+ ck(z.testzip() is None,"zip CRC")
+ names=[n for n in z.namelist() if not n.endswith("/")]
+ ck(len(names)==len(set(names)) and all(not n.startswith("/") and ".." not in n.split("/") for n in names),"safe unique names")
+ mfraw=z.read("freeze-manifest.json");mf=json.loads(mfraw);manifest=mf["files"]
+ ck(set(names)==set(manifest)|{"freeze-manifest.json"},"exact manifest entries")
+ for n,d in manifest.items():
+  b=z.read(n);ck(len(b)==d["bytes"] and h(b)==d["sha256"],"manifest file mismatch "+n)
+ B=lambda n:z.read("frozen-local/"+n)
+ D=lambda n:json.loads(B(n))
+ rawd=B("design.json");drawa=B("freeze-approval.json");design=json.loads(rawd);a=json.loads(drawa)
+ ck(h(rawd)==DESIGN_SHA and h(drawa)==APPROVAL_SHA,"external raw design/approval")
+ blockraw=B("block.json");block=json.loads(blockraw);blocksha=h(blockraw);summary=D("safe-freeze-summary.json")
+ ck(block["design_sha256"]==DESIGN_SHA and block["freeze_approval_sha256"]==APPROVAL_SHA and summary["block_sha256"]==blocksha,"block identity")
+ ck(block["launch_authorized"] is False and block["no_exchange_no_DB"] is True and block["ranking_eligible"] is False and block["score_eligible"] is False,"no exchange")
+ ck(not any(n.endswith((".db",".sqlite",".sqlite3")) for n in names),"no DB")
+ ck(design["a_confirmation"]["run_id"]==52538927785 and design["a_confirmation"]["readback_commit"]=="09dcda036e90a4b7207a3a37bfa303b830ce7067" and design["prior_red_lineage"]["prior_group_checkpoint_confirmation_run_id"]==52536323144,"five RED and green provenance")
+ dig=bytes.fromhex(DESIGN_SHA);ent=bytes.fromhex(a["public_entropy_hex"]);ck(len(ent)==32 and h(ent)==a["public_entropy_sha256"] and ent.hex()==EXPECTED_CHILD_INPUT,"derived child input from master draw")
+ sr=design["rules"]["seed_rule"];kr=design["rules"]["random_control_key_rule"]
+ for counter in range(2**32):
+  suffix=dig+ent+counter.to_bytes(4,"big")
+  seed=int.from_bytes(hashlib.sha256(bytes.fromhex(sr["seed_domain_hex"])+suffix).digest()[:4],"big")&0x7fffffff
+  if seed not in sr["reject"]:break
+ mat={"counter":counter,"seed":seed,"nonce":h(bytes.fromhex(sr["nonce_domain_hex"])+suffix)}
+ key=hashlib.sha256(bytes.fromhex(kr["domain_hex"])+dig+ent).digest();kom=h(bytes.fromhex(kr["commitment_domain_hex"])+key)
+ ck(mat==a["approved_material"]==block["material"] and mat==EXPECTED_MATERIAL and seed==EXPECTED_MATERIAL['seed'],"material exact")
+ ck(key.hex()==a["approved_control_key_hex"] and key==B("random-control-key.bin") and kom==a["approved_control_key_commitment"]==block["control_key_commitment"],"random key exact")
+ for n,sha in block["common_file_sha256"].items():ck(h(B(n))==sha,"common hash "+n)
+ ck(h(B("source-lock.json"))==block["source_lock_sha256"],"source lock")
+ loc=D("local-admission-envelope.json");lc=D("local-public-contract-core.json")
+ ck(loc["local_operational_policy_sha256"]==design["local_operational_policy_sha256"]==h(can(lc["local_operational_policy"])),"local group identity")
+ ck(loc["local_operational_policy_sha256"]=="d6621fa5ae3275bafd8a5cba1c7899e451c90c8f8151e13a0f96ca9e8bb50ad3","group SHA")
+ expected=json.loads(z.read("expected-artifacts.json"));ck(expected==block["source_artifacts"],"source identity")
+ ck(expected["source_commit"]==design["source_commit"]=="2d1b98c4c33e10dd36eae12406fc0207dd77ea10" and expected["source_tree"]==design["source_tree"]=="45ca96ce07317fed2455ac56f73234b463af8368","final source commit/tree")
+ ck(h(z.read("source.zip"))==expected["source_zip_sha256"] and h(z.read("runtime-win-cp312-hashes.txt"))==expected["runtime_hash_lock_sha256"],"source/runtime hashes")
+ wheels=[n for n in names if n.startswith("host/") and n.endswith(".whl")];ck(len(wheels)==1 and h(z.read(wheels[0]))==expected["host_wheel_sha256"],"host wheel hash")
+ deps=[n for n in names if n.startswith("wheelhouse/") and n.endswith(".whl")];ck(len(deps)==20,"runtime wheel count")
+ for prefix,code in (("external-runner/",a["runner_files_sha256"]),("external-verifier/",a["verifier_files_sha256"])):
+  ck({n[len(prefix):] for n in names if n.startswith(prefix)}==set(code),"exact code set")
+  for n,s in code.items():ck(h(z.read(prefix+n))==s,"code hash "+n)
+ ck(h(can(a["verifier_files_sha256"]))==design["verifier_sha256"],"primary bundle")
+ labels=[x["label"] for x in design["policies"]];ck(labels==["HOLD","A","B","RANDOM"] and block["slots"]==summary["slots"],"fixed four slots")
+ slotcommon=[]
+ for pol,slot in zip(design["policies"],block["slots"],strict=True):
+  n="precommit-"+pol["label"]+".json";pre=D(n);ck(slot==dict(pol,precommit_sha256=h(B(n))) and pre["policy_sha256"]==pol["policy_sha256"],"slot precommit")
+  ck(pre["local_operational_policy_sha256"]==design["local_operational_policy_sha256"] and pre["sdk_sha256"]==design["sdk_sha256"] and pre["verifier_sha256"]==design["verifier_sha256"],"slot local/sdk/verifier")
+  slotcommon.append({k:v for k,v in pre.items() if k!="policy_sha256"})
+ ck(all(x==slotcommon[0] for x in slotcommon),"same market all slots")
+ ck(summary["no_exchange_no_DB"] is True and summary["launch_authorized"] is False and summary["verified_runtime"]["runtime_wheels_checked"]==20,"native precursor")
+ pi=json.loads(z.read("safe-preimport.json"));dep=json.loads(z.read("safe-dependency-closure.json"))
+ ck(pi["all_raw_package_files_equal"] and dep["runtime_dependency_count"]==20 and dep["all_active_requirements_satisfied"],"native source/wheel/install/dependency equality")
+ out={"zip_sha256":h(raw),"zip_bytes":len(raw),"manifest_sha256":h(mfraw),"block_sha256":blocksha,"members":len(names),"design_sha256":DESIGN_SHA,"approval_sha256":APPROVAL_SHA,"material":mat,"control_key_commitment":kom,"slots":block["slots"],"same_precommit_except_policy":True,"all_manifest_files_verified":True,"actual_native_preimport":pi,"source_commit":expected["source_commit"],"source_tree":expected["source_tree"],"nominal_baseline_ledger_sha256":block["nominal_baseline_ledger_sha256"],"nominal_shocked_ledger_sha256":block["nominal_shocked_ledger_sha256"],"no_exchange_no_DB":True,"launch_authorized":False}
+ print("RESULT="+json.dumps(out,sort_keys=True))

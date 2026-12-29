@@ -1,0 +1,23 @@
+import hashlib,json
+def h(b):return hashlib.sha256(b).hexdigest()
+def canonical(x):return json.dumps(x,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode()
+def derive(master_raw,leaf_raw,entropy):
+ if len(entropy)!=32:raise ValueError("one 32-byte master draw")
+ m=json.loads(master_raw);d=json.loads(leaf_raw)
+ if h(leaf_raw)!=m["native"]["old_design_sha256"]:raise ValueError("leaf design hash")
+ if m["draw"]["indices"]!=[1,2,3]:raise ValueError("fixed cohort indices")
+ seen=set(m["draw"]["reject_seeds"]);out=[]
+ sr=d["rules"]["seed_rule"];kr=d["rules"]["random_control_key_rule"]
+ for index in m["draw"]["indices"]:
+  for outer in range(2**32):
+   child=hashlib.sha256(bytes.fromhex(m["draw"]["domain_hex"])+bytes.fromhex(h(master_raw))+entropy+index.to_bytes(4,"big")+outer.to_bytes(4,"big")).digest()
+   for inner in range(2**32):
+    suffix=bytes.fromhex(h(leaf_raw))+child+inner.to_bytes(4,"big")
+    seed=int.from_bytes(hashlib.sha256(bytes.fromhex(sr["seed_domain_hex"])+suffix).digest()[:4],"big")&0x7fffffff
+    if seed not in sr["reject"]:break
+   if seed in seen:continue
+   key=hashlib.sha256(bytes.fromhex(kr["domain_hex"])+bytes.fromhex(h(leaf_raw))+child).digest()
+   out.append(dict(index=index,outer_counter=outer,child_input_hex=child.hex(),child_input_sha256=h(child),material=dict(seed=seed,counter=inner,nonce=h(bytes.fromhex(sr["nonce_domain_hex"])+suffix)),control_key_hex=key.hex(),control_key_commitment=h(bytes.fromhex(kr["commitment_domain_hex"])+key)))
+   seen.add(seed);break
+  else:raise ValueError("outer deterministic counter exhausted")
+ return out
